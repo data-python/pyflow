@@ -1,10 +1,12 @@
+import os
+
 from tinydb import TinyDB, Query
 from tinydb.table import Document
-from tinydb.operations import delete
 
-# db = TinyDB('pyflow_data.json')
-# db = TinyDB('pyflow_data.json', indent=2)
-db = TinyDB('pyflow_data.json')
+# 数据文件固定放用户目录，避免打包后 exe 所在目录只读 / cwd 不确定
+DATA_DIR = os.path.join(os.path.expanduser('~'), '.pyflow')
+os.makedirs(DATA_DIR, exist_ok=True)
+db = TinyDB(os.path.join(DATA_DIR, 'pyflow_data.json'), indent=2, ensure_ascii=False)
 _ = Query()
 
 UID_KEY_NAME = "_uid"
@@ -31,7 +33,7 @@ def get_table_last(table_name):
     table = db.table(table_name)
     res = table.all() 
     if len(res) > 0:
-        return res[0]   
+        return res[-1]   
     return None
 
 # 按键值查询

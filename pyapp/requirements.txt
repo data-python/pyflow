@@ -1,15 +1,16 @@
-pywebview==3.6.3
-pyinstaller==4.10
-tinyaes==1.0.3
-PyPDF2==2.2.0
-removebg==0.04
-beautifulsoup4==4.9.2
-requests==2.24.0
-# paramiko==2.11.0
-handright==8.0.0
-Pillow==9.1.1
-gne==0.3.0
-# arrow==1.2.2
-tinydb==4.7.0
-# amzqr==0.0.1
-cup==3.2.27
+# pyflow Python 依赖（Python 3.11+ / 已在 3.13 验证）
+pywebview==6.2.1
+pyinstaller==6.22.3
+tinyaes==1.1.2
+# PyPDF2 已停止维护，改用 pypdf
+pypdf==7.2.0
+removebg==0.4
+beautifulsoup4==4.15.0
+requests==2.34.2
+paramiko==5.1.0
+handright==8.2.0
+Pillow==10.4.0
+gne==0.4.3
+tinydb==4.9.0
+# cup 依赖 netifaces（无 3.13 wheel，需本地编译），项目内并未 import，先移除
+# cup==3.2.27

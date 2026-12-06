@@ -3,10 +3,16 @@
 </template>
 
 <script setup>
-// @fix loadForeign 
-// https://juejin.cn/post/6933463466111926286
-import { onMounted, ref } from 'vue';
+import { onMounted, onBeforeUnmount, ref } from 'vue';
 import * as monaco from 'monaco-editor';
+
+import EditorWorker from 'monaco-editor/editor/editor.worker?worker';
+
+self.MonacoEnvironment = {
+  getWorker() {
+    return new EditorWorker();
+  },
+};
 
 const props = defineProps({
   modelValue: String,
@@ -34,6 +40,12 @@ onMounted(() => {
     emit('update:modelValue', value);
   });
 });
+
+onBeforeUnmount(() => {
+  // monaco 实例与 model 不手动销毁会常驻内存
+  instance?.getModel()?.dispose();
+  instance?.dispose();
+});
 </script>
 
 <style scoped>
@@ -41,4 +53,3 @@ onMounted(() => {
   height: 100%;
 }
 </style>
-

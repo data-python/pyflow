@@ -58,11 +58,12 @@ onMounted(() => {
   editor = new Vditor('vditor', {
     mode: 'wysiwyg',
     height: 500,
+    // 用 public 下的本地资源，桌面端不依赖 unpkg
+    cdn: './vditor',
     outline: {
       enable: true,
       position: 'right',
     },
-    debugger: true,
     typewriterMode: true,
     preview: {
       markdown: {

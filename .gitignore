@@ -25,14 +25,14 @@ dist-ssr
 
 pyenv
 __pycache__
-pyapp/spec
 /build
 /buildCEF
 
 # /pyapp/test/
-package-lock.json
 pyflow_data.json
 
 .vscode
 *@bak.py
 *@notok.py
+# vditor 运行时资源（由 npm run prepare:vditor 生成）
+public/vditor

@@ -9,7 +9,7 @@
 
 <script setup>
 import {ref} from "vue"
-import JSONEditor from '../components/JSONEditor.vue';
+import JSONEditor from '../components/JsonEditor.vue';
 const code = ref(`{
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$ref": "#/definitions/mySchema",

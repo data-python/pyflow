@@ -1,28 +1,36 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 '''
-FilePath: /PyWebView/vue-pywebview-pyinstaller/pyapp/api/api.py
-Author: 潘高
-LastEditors: 潘高
-Date: 2022-03-21 17:01:39
-LastEditTime: 2022-03-23 15:40:25
+FilePath: pyapp/api.py
 Description: 本地API，供前端JS调用
-usage: 调用window.pywebview.api.<methodname>(<parameters>)从Javascript执行
+usage: 调用 window.pywebview.api.<methodname>(<parameters>) 从 Javascript 执行
 '''
 
 import getpass
 import os
-import webview
+import shutil
+import subprocess
+import sys
 from decimal import Decimal
 
+import webview
+
+from utils.convert_json_to_csv_utils import convert_json_to_csv
+from utils.deploy_fe_project_utils import deploy_fe_project
+from utils.extract_news_utils import extract_html, extract_news
+from utils.extract_urls_utils import extract_url
+from utils.handright_utils import get_handwrite
 from utils.pdf_outline_utils import gen_pdf_outlines
 from utils.remove_bg_utils import remove_bg
-from utils.convert_json_to_csv_utils import convert_json_to_csv
-from utils.extract_urls_utils import extract_url
-from utils.deploy_fe_project_utils import deploy_fe_project
-from utils.handright_utils import get_handwrite
-from utils.extract_news_utils import extract_news, extract_html
 from utils.tinydb_utils import *
+
+
+def python_executable():
+    '''执行用户脚本用的解释器：开发态用自己的 venv，打包态退回系统 python'''
+    if not getattr(sys, 'frozen', False):
+        return sys.executable
+    return shutil.which('python') or shutil.which('python3') or 'python'
+
 
 class API:
 
@@ -30,73 +38,63 @@ class API:
         return getpass.getuser()
 
     def getSum(self, a, b):
-        # print(str(a), str(b))
         return str(Decimal(str(a)) + Decimal(str(b)))
 
     def readContent(self, filePath):
-        file_object = open(filePath, encoding='utf-8')
-        all_the_text = ""
-        try:
-            all_the_text = file_object.read()
-        finally:
-            file_object.close()
-        return all_the_text
-      
-    # 执行字符串  
-    def execCodeStr(self, str):
-        exec(str)
+        with open(filePath, encoding='utf-8') as file_object:
+            return file_object.read()
+
+    # 执行字符串
+    def execCodeStr(self, code):
+        exec(code)
         return '代码执行成功'
 
     def execPyFile(self, pyFilePath, *argv):
-        print(argv)
-        argvStr = ''
-        for arg in argv:
-             argvStr = argvStr + ' "' + arg + '"'
-        
-        cmd = 'python ' + pyFilePath + argvStr
+        argv = [str(arg) for arg in argv if arg is not None]
+        cmd = [python_executable(), pyFilePath, *argv]
         print(cmd)
-        return True if os.system(cmd) == 0 else False
+
+        # 用 Popen 而不是 os.system，避免路径带空格时被拆开，也不阻塞事件循环太久
+        try:
+            code = subprocess.call(cmd)
+        except OSError as ex:
+            print(f'执行失败: {ex}')
+            return False
+        return code == 0
 
     def makeDir(self, dir):
-        os.makedirs(dir)
+        os.makedirs(dir, exist_ok=True)
         return dir
-    
+
     def writeFile(self, filePath, content):
-        file = open(filePath, mode='w', encoding="utf-8")
-        return file.write(content)
+        with open(filePath, mode='w', encoding='utf-8') as file:
+            return file.write(content)
 
     def openFiles(self):
-        result = self.window.create_file_dialog(webview.OPEN_DIALOG, allow_multiple=True)
-        return result
+        return self.window.create_file_dialog(webview.FileDialog.OPEN, allow_multiple=True)
 
     def openPicFile(self):
         file_types = ('Image Files (*.png;*.jpg)', 'All files (*.*)')
-        result = self.window.create_file_dialog(webview.OPEN_DIALOG, file_types=file_types)
-        return result
+        return self.window.create_file_dialog(webview.FileDialog.OPEN, file_types=file_types)
 
     def openJsonFile(self):
         file_types = ('Json Files (*.json)', 'All files (*.*)')
-        result = self.window.create_file_dialog(webview.OPEN_DIALOG, file_types=file_types)
-        return result
+        return self.window.create_file_dialog(webview.FileDialog.OPEN, file_types=file_types)
 
     def openPdfFile(self):
         file_types = ('Pdf files (*.pdf)', 'All files (*.*)')
-        result = self.window.create_file_dialog(webview.OPEN_DIALOG, file_types=file_types)
-        return result
+        return self.window.create_file_dialog(webview.FileDialog.OPEN, file_types=file_types)
 
     def openPyFile(self):
         file_types = ('Python files (*.py)', 'All files (*.*)')
-        result = self.window.create_file_dialog(webview.OPEN_DIALOG, file_types=file_types)
-        return result
+        return self.window.create_file_dialog(webview.FileDialog.OPEN, file_types=file_types)
 
     def openFontFile(self):
         file_types = ('font files (*.ttf)', 'All files (*.*)')
-        result = self.window.create_file_dialog(webview.OPEN_DIALOG, file_types=file_types)
-        return result
+        return self.window.create_file_dialog(webview.FileDialog.OPEN, file_types=file_types)
 
     def openFolder(self):
-        result = self.window.create_file_dialog(webview.FOLDER_DIALOG)
-        return result
+        return self.window.create_file_dialog(webview.FileDialog.FOLDER)
 
     def genPdfOutlines(self, pdfPath):
         return gen_pdf_outlines(pdfPath)
@@ -115,13 +113,13 @@ class API:
 
     def handwrite(self, text, fontPath, outPath):
         return get_handwrite(text, fontPath, outPath)
-    
+
     def extractNews(self, url):
         return extract_news(url)
-    
+
     def extractHTML(self, html):
         return extract_html(html)
-    
+
     # 查询全部
     def listTable(self, table_name):
         return list_table(table_name)
@@ -133,7 +131,7 @@ class API:
     # 获取第一个元素
     def getTableFirst(self, table_name):
         return get_table_first(table_name)
-    
+
     # 获取最后一个元素
     def getTableLast(self, table_name):
         return get_table_last(table_name)
@@ -145,7 +143,6 @@ class API:
     # 插入一条数据
     def insertTable(self, table_name, data):
         return insert_table(table_name, data)
-
 
     # 插入多条数据
     def insertTableMul(self, table_name, array):
@@ -165,7 +162,7 @@ class API:
 
     # 删除表格
     def deleteTable(self, table_name):
-        return elete_table(table_name)
+        return delete_table(table_name)
 
     # 按ID删除
     def removeTable(self, table_name, id):
@@ -178,5 +175,3 @@ class API:
     # 按IDs批量删除
     def removeTableBatch(self, table_name, ids):
         return remove_table_batch(table_name, ids)
-
-    
