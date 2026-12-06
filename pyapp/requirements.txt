@@ -1,4 +1,4 @@
-# pyflow Python 依赖（Python 3.11+ / 已在 3.13 验证）
+# pyflow Python 依赖（Python 3.11+，3.13 已验证）
 pywebview==6.2.1
 pyinstaller==6.22.3
 tinyaes==1.1.2
@@ -8,9 +8,10 @@ removebg==0.4
 beautifulsoup4==4.15.0
 requests==2.34.2
 paramiko==5.1.0
-handright==8.2.0
-Pillow==10.4.0
+Pillow==13.0.0
 gne==0.4.3
 tinydb==4.9.0
-# cup 依赖 netifaces（无 3.13 wheel，需本地编译），项目内并未 import，先移除
-# cup==3.2.27
+
+# handright 不在这里：它的元数据还钉着 pillow<11，和上面的 Pillow 13 冲突，
+# 单独用 requirements-handright.txt + --no-deps 安装（见 README）
+# cup 依赖 netifaces（新 Python 无轮子、需本地编译），项目内也没 import，已移除

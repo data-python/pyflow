@@ -19,11 +19,8 @@ const routes = Object.keys(pages).map((path)=>{
     }
 })
 
-console.log(routes)
-// const routes = [
-//     { path: '/', component: () => import('./pages/index.vue') },
-//     { name: 'about', path: '/about', component: () => import('./pages/index.vue') },
-// ]
+// 注意：别在这里 console.log(routes)，pywebview 的 debug 模式会把 console 参数
+// 序列化成 Python 对象，路由表里的 loader 函数会让它深度递归到 RecursionError
 routes.push({
     path: '/:pathMatch(.*)*',
     name: 'notFound',

@@ -43,7 +43,8 @@ npm run dev         # 启动前端（固定 3000 端口）
 npm run start       # 另开一个终端启动客户端，开发模式自动连 localhost:3000
 ```
 
-`npm run init` 做的事：`npm install` → `python -m venv pyenv` → 按 `pyapp/requirements.txt` 装依赖。
+`npm run init` 做的事：`npm install` → `python -m venv pyenv` → 按 `pyapp/requirements.txt` 装依赖 →
+再按 `pyapp/requirements-handright.txt` 用 `--no-deps` 补装 handright（它的元数据还钉着 `pillow<11`，装之前会把 Pillow 拖回 10.x）。
 `npm run initfix` 可在 paramiko 等个别包装不上时单独补装。
 
 # 软件打包 @build

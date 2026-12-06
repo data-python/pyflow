@@ -7,8 +7,8 @@
   "author": "luo0412",
   "scripts": {
     "init": "npm install && run-script-os",
-    "init:windows": "python -m venv pyenv && .\\pyenv\\Scripts\\python -m pip install -U pip setuptools wheel && .\\pyenv\\Scripts\\pip install -i https://pypi.tuna.tsinghua.edu.cn/simple -r .\\pyapp\\requirements.txt",
-    "init:macos": "python3 -m venv pyenv && ./pyenv/bin/pip install -U pip setuptools wheel && ./pyenv/bin/pip install -i https://pypi.tuna.tsinghua.edu.cn/simple -r ./pyapp/requirements.txt",
+    "init:windows": "python -m venv pyenv && .\\pyenv\\Scripts\\python -m pip install -U pip setuptools wheel && .\\pyenv\\Scripts\\pip install -r .\\pyapp\\requirements.txt && .\\pyenv\\Scripts\\pip install --no-deps -r .\\pyapp\\requirements-handright.txt",
+    "init:macos": "python3 -m venv pyenv && ./pyenv/bin/pip install -U pip setuptools wheel && ./pyenv/bin/pip install -r ./pyapp/requirements.txt && ./pyenv/bin/pip install --no-deps -r ./pyapp/requirements-handright.txt",
     "prepare:vditor": "node scripts/prepare-vditor.mjs",
     "predev": "npm run prepare:vditor",
     "prebuild": "npm run prepare:vditor",
@@ -32,7 +32,7 @@
     "nanoid": "^6.0.2",
     "vditor": "^4.0.1",
     "vue": "^3.5.47",
-    "vue-router": "^4.6.5"
+    "vue-router": "^5.6.1"
   },
   "devDependencies": {
     "@arco-design/web-vue": "^2.59.0",

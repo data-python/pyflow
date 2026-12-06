@@ -11,7 +11,7 @@
 | vite | 2.8 | 8.4.1（rolldown） |
 | @vitejs/plugin-vue | 2.2 | 6.1.1 |
 | vue | 3.2 | 3.5.47 |
-| vue-router | 4 | 4.6.5 |
+| vue-router | 4 | 5.6.1 |
 | @arco-design/web-vue | 2.30 | 2.59.0 |
 | monaco-editor | 0.33 | 0.58.0 |
 | vditor | 3.8.15 | 4.0.1 |
@@ -24,6 +24,9 @@
 - vite 固定 3000 端口、`base: './'`，dev server 与打包后的本地静态服务都能直接加载。
 - 修 `JSONEditor.vue` 对 `../components/JSONEditor.vue` 的大小写错引（Windows 能跑、Linux/CI 会挂）。
 - `index.html` favicon 从 404 的 `/favicon.ico` 改成实际存在的 `./logo.ico`。
+- vue-router 升到 5.6.1（pinia 是可选 peer，本项目不需要），43 个路由全部复测通过。
+- 删掉 `main.js` 里遗留的 `console.log(routes)`：pywebview 的 debug 模式会把 console 参数
+  序列化成 Python 对象，路由表里的 loader 函数会一路递归到 `RecursionError`。
 
 ### Python
 
@@ -34,13 +37,17 @@
 | PyPDF2 | 2.2.0 | pypdf 7.2.0 |
 | requests | 2.24 | 2.34.2 |
 | beautifulsoup4 | 4.9.2 | 4.15.0 |
-| Pillow | 9.1.1 | 10.4.0（handright 8.2 上限） |
+| Pillow | 9.1.1 | 13.0.0（handright 用 --no-deps 安装） |
 | gne | 0.3.0 | 0.4.3 |
 | tinydb | 4.7.0 | 4.9.0 |
 | paramiko | 2.11(注释) | 5.1.0 |
 | cup | 3.2.27 | 移除 |
 
 - `cup` 依赖 netifaces，Python 3.13 没有轮子且需要本地编译，项目里也没有任何 import，直接去掉。
+- `handright` 8.2.0 的元数据还写着 `pillow<11`（2021 年后停止发版），代码只用
+  `Image / ImageFont / ImageDraw`，Pillow 13 下实测正常，所以拆成
+  `requirements-handright.txt` 用 `--no-deps` 单独装，把 Pillow 拉到 13.0.0。
+- 去掉写死的清华 pypi 镜像：本机环境走不通时会直接「找不到包」，改用 pip 自身配置的源。
 - pywebview 6：文件对话框常量换成 `webview.FileDialog.OPEN/FOLDER`；`http_server` 保留；主程序改为 `sys._MEIPASS` 定位 `web/`，不再依赖启动时的工作目录。
 - PDF 大纲改用 `pypdf.PdfReader().outline`，并按层级输出 `#`/`##`，原 `PdfFileReader` 在 PyPDF2 3.x 已删除。
 - 修 `api.py` 的 `elete_table` 拼写错误（删表必崩）、`writeFile`/`readContent` 不关文件、`execPyFile` 用 `os.system('python ...')` 拼字符串（路径带空格就废、打包后还会找不到解释器），改成 `subprocess` + venv 解释器。
@@ -50,6 +57,9 @@
 - 手写体输出文件名清洗非法字符，目录不存在会自动创建。
 - 部署脚本去掉 `os.chdir`（污染全局 cwd），连接失败直接抛错而不是留个 `None` transport，`__del__` 不再二次抛异常。
 - tinydb 数据文件从 cwd 挪到 `~/.pyflow/pyflow_data.json`，打包后不会往只读目录写。
+- `api.window` 改成 `api._window`：pywebview 6 会把 js_api 的**公开**属性递归反射成 JS 函数，
+  `window` 会一路反射进 WinForms / WebView2 的 COM 对象，导致启动日志刷屏
+  `maximum recursion depth exceeded` 和 `0x80010105`/`0x8001010d` 异常；改成下划线私有后 stderr 全空。
 
 ### 打包链
 
@@ -58,9 +68,23 @@
 - pyinstaller 6 下 `.spec` 传参不能再带 `--windowed`，脚本里的 `-w` 去掉，窗口/控制台由 spec 的 `console` 控制。
 - 输出统一到 `build/`（`--distpath build --workpath build/.tmp`），不再和前端 `dist` 打架。
 
+### 版本口径
+
+2026-12-06 核对，**所有依赖都是当前最新稳定版**（`npm view <pkg> version` / `pip index versions <pkg>` 逐个比对）：
+
+- 前端 12 个包全部对齐 latest：vite 8.4.1、@vitejs/plugin-vue 6.1.1、vue 3.5.47、vue-router 5.6.1、
+  arco 2.59.0、monaco 0.58.0、vditor 4.0.1、nanoid 6.0.2、ali-oss 6.23.0、moment 2.31.0、shx 0.4.0、run-script-os 1.1.6
+- Python 侧全部对齐 latest：pywebview 6.2.1、pyinstaller 6.22.3、pypdf 7.2.0、paramiko 5.1.0、
+  Pillow 13.0.0、beautifulsoup4 4.15.0、requests 2.34.2、tinydb 4.9.0、gne 0.4.3、tinyaes 1.1.2、handright 8.2.0（最新版就是 8.2.0）
+- Python 解释器仍是 3.13：`pythonnet 3.2.1`（pywebview 的 Windows 后端）、`pyinstaller 6.22.3`、
+  `Pillow 13.0.0` 都已经有 cp314 支持，升 3.14 理论上可行，但需要在本机另装解释器并重跑全套打包验证，
+  这一轮没有做，现有 3.13 环境是实测通过的。
+
 ### 验证
 
-- `npm run dev` + `npm run start`：窗口正常打开，pywebview 注入成功。
+- `npm run dev` + `npm run start`：窗口正常打开，pywebview 注入成功，stderr 无输出。
+- `npm run init:windows` 从零建 venv 干净装完（Pillow 13 + handright --no-deps），`pip check` 仅剩 handright 的过期元数据提示。
 - puppeteer + 本机 Edge 逐页跑 43 个路由：除 `MdCoolma`（外链 iframe，headless 不加载外网站点）外无报错。
 - `npm run build` 出单文件 exe，启动后内置 http server 正常返回 `index.html`、`assets/*.js`、`vditor/dist/*`。
 - `npm run build:folder` 出文件夹版，`_internal/web/index.html` 就位。
+- PDF 大纲 / JSON→CSV / 手写体三个工具函数单独跑过（含字段带逗号的转义、Pillow 13 下的 handwrite）。

@@ -56,7 +56,7 @@ def WebViewApp():
         min_size=(800, 400),
         text_select=True,
     )   # 创建窗口
-    api.window = window
+    api._window = window
 
     webview.start(
         debug=DEV_MODE,

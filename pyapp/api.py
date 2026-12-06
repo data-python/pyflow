@@ -34,6 +34,11 @@ def python_executable():
 
 class API:
 
+    # pywebview 会把 js_api 的公开属性递归反射成 JS 可调用函数，
+    # window 必须放私有属性（下划线开头会被跳过），否则会一路反射到
+    # WinForms / WebView2 的 COM 对象，日志刷屏 + RecursionError
+    _window = None
+
     def getOwner(self):
         return getpass.getuser()
 
@@ -71,30 +76,30 @@ class API:
             return file.write(content)
 
     def openFiles(self):
-        return self.window.create_file_dialog(webview.FileDialog.OPEN, allow_multiple=True)
+        return self._window.create_file_dialog(webview.FileDialog.OPEN, allow_multiple=True)
 
     def openPicFile(self):
         file_types = ('Image Files (*.png;*.jpg)', 'All files (*.*)')
-        return self.window.create_file_dialog(webview.FileDialog.OPEN, file_types=file_types)
+        return self._window.create_file_dialog(webview.FileDialog.OPEN, file_types=file_types)
 
     def openJsonFile(self):
         file_types = ('Json Files (*.json)', 'All files (*.*)')
-        return self.window.create_file_dialog(webview.FileDialog.OPEN, file_types=file_types)
+        return self._window.create_file_dialog(webview.FileDialog.OPEN, file_types=file_types)
 
     def openPdfFile(self):
         file_types = ('Pdf files (*.pdf)', 'All files (*.*)')
-        return self.window.create_file_dialog(webview.FileDialog.OPEN, file_types=file_types)
+        return self._window.create_file_dialog(webview.FileDialog.OPEN, file_types=file_types)
 
     def openPyFile(self):
         file_types = ('Python files (*.py)', 'All files (*.*)')
-        return self.window.create_file_dialog(webview.FileDialog.OPEN, file_types=file_types)
+        return self._window.create_file_dialog(webview.FileDialog.OPEN, file_types=file_types)
 
     def openFontFile(self):
         file_types = ('font files (*.ttf)', 'All files (*.*)')
-        return self.window.create_file_dialog(webview.FileDialog.OPEN, file_types=file_types)
+        return self._window.create_file_dialog(webview.FileDialog.OPEN, file_types=file_types)
 
     def openFolder(self):
-        return self.window.create_file_dialog(webview.FileDialog.FOLDER)
+        return self._window.create_file_dialog(webview.FileDialog.FOLDER)
 
     def genPdfOutlines(self, pdfPath):
         return gen_pdf_outlines(pdfPath)

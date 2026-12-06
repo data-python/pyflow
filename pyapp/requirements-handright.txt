@@ -1,0 +1,6 @@
+# handright 8.2.0 的 Requires-Dist 还是 pillow<11（2021 年后没再发版），
+# 但代码里只用 Image / ImageFont / ImageDraw，Pillow 13 下实测功能正常，
+# 所以用 --no-deps 单独装，避免把整个项目的 Pillow 版本拖回 10.x。
+#
+# 安装：pip install --no-deps -r pyapp/requirements-handright.txt
+handright==8.2.0
