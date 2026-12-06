@@ -69,37 +69,65 @@ jobs:
           ls -lh build || true
           du -sh build/* 2>/dev/null || true
 
+      # 产物先上传再冒烟：冒烟挂了也能拿到包，不至于白跑一轮
+      - name: 上传产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: ${{ matrix.path }}
+          if-no-files-found: error
+          retention-days: 14
+
       - name: 冒烟（linux，xvfb + 内置 server 探测）
         if: runner.os == 'Linux'
         shell: bash
         run: |
-          set -uo pipefail
+          # runner 默认是 bash -e，这里显式关掉，避免某条探测命令返回非 0 就把脚本带走
+          set +e
+
           sudo apt-get update -qq
-          # ubuntu-24.04 是 libasound2t64，旧镜像是 libasound2，两个都试
+          # Ubuntu 24.04 是 libasound2t64，旧镜像是 libasound2
           sudo apt-get install -y -qq xvfb libnss3 libxkbcommon-x11-0 libgbm1 \
-            libxdamage1 libxcomposite1 libxrandr2 libxtst6 libcups2 || true
-          sudo apt-get install -y -qq libasound2t64 || sudo apt-get install -y -qq libasound2 || true
+            libxdamage1 libxcomposite1 libxrandr2 libxtst6 libcups2 libegl1 libopengl0 \
+            libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-render-util0 \
+            libxcb-shape0 libxcb-xinerama0 libxcb-xkb1
+          sudo apt-get install -y -qq libasound2t64 || sudo apt-get install -y -qq libasound2
 
           APP=$(find build -maxdepth 2 -type f -name 'pyflow-*' -perm -u+x | head -1)
           echo "app=$APP"
-          [ -n "$APP" ] || { echo "没找到可执行文件"; exit 1; }
+          if [ -z "$APP" ]; then echo "没找到可执行文件"; exit 1; fi
 
-          xvfb-run -a "$APP" > /tmp/app.log 2>&1 &
-          sleep 25
+          xvfb-run -a -s "-screen 0 1440x900x24" "$APP" > /tmp/app.log 2>&1 &
+          sleep 10
 
-          PID=$(pgrep -f "$APP" | head -1)
-          PORT=$(ss -ltnp 2>/dev/null | grep "pid=$PID" | awk '{print $4}' | sed 's/.*://' | head -1)
-          echo "pid=$PID port=$PORT"
-          [ -n "$PORT" ] || { echo "没监听端口"; tail -30 /tmp/app.log; exit 1; }
+          # 端口是启动后随机挑的，最多等 90 秒
+          PORT=""
+          for i in $(seq 1 45); do
+            PORT=$(ss -ltnp 2>/dev/null | grep 'pyflow-' | sed -E 's/.*:([0-9]+) .*/\1/' | head -1)
+            if [ -n "$PORT" ]; then break; fi
+            sleep 2
+          done
+          echo "port=$PORT"
+          if [ -z "$PORT" ]; then
+            echo "=== app.log ==="
+            tail -40 /tmp/app.log || true
+            echo "=== 还活着的进程 ==="
+            pgrep -af pyflow- || true
+            exit 1
+          fi
 
           fail=0
           for u in index.html vditor/dist/js/lute/lute.min.js; do
             code=$(curl -s -o /tmp/body -w '%{http_code}' "http://127.0.0.1:$PORT/$u")
-            size=$(stat -c%s /tmp/body)
+            size=$(stat -c%s /tmp/body 2>/dev/null || echo 0)
             echo "$u -> $code ${size}B"
-            [ "$code" = "200" ] && [ "$size" -gt 1000 ] || fail=1
+            if [ "$code" != "200" ] || [ "$size" -lt 1000 ]; then fail=1; fi
           done
-          kill $PID 2>/dev/null || true
+          if [ "$fail" != "0" ]; then
+            echo "=== app.log ==="
+            tail -40 /tmp/app.log || true
+          fi
+          pkill -f "build/pyflow-.*/pyflow-" 2>/dev/null || true
           exit $fail
 
       - name: 冒烟（windows，启动 + 子进程端口探测）
@@ -123,11 +151,3 @@ jobs:
           }
           Stop-Process -Id $kids -Force -ErrorAction SilentlyContinue
           Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
-
-      - name: 上传产物
-        uses: actions/upload-artifact@v4
-        with:
-          name: ${{ matrix.artifact }}
-          path: ${{ matrix.path }}
-          if-no-files-found: error
-          retention-days: 14
