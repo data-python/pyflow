@@ -1,0 +1,70 @@
+import { describe, expect, it, vi } from 'vitest'
+import { render, screen } from '@testing-library/vue'
+import userEvent from '@testing-library/user-event'
+import { createMemoryHistory, createRouter } from 'vue-router'
+import ArcoVue from '@arco-design/web-vue'
+import App from '../../src/App.vue'
+
+const makeRouter = async () => {
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: '/', component: { template: '<div>首页内容</div>' } },
+      { path: '/SysInfo', component: { template: '<div>系统信息页</div>' } },
+    ],
+  })
+  await router.push('/')
+  await router.isReady()
+  return router
+}
+
+const renderApp = async () => {
+  const router = await makeRouter()
+  render(App, {
+    global: { plugins: [router, [ArcoVue, { componentPrefix: '' }]] },
+  })
+  return router
+}
+
+describe('App 外壳', () => {
+  it('渲染侧栏操作按钮与路由出口', async () => {
+    await renderApp()
+
+    expect(screen.getByRole('button', { name: '导航定制' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '腹黑模式' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '手动更新' })).toBeInTheDocument()
+    expect(screen.getByText('首页内容')).toBeInTheDocument()
+  })
+
+  it('点击菜单项跳转到对应路由', async () => {
+    const user = userEvent.setup()
+    const router = await renderApp()
+
+    await user.click(screen.getByText('[0-5]系统信息'))
+
+    expect(router.currentRoute.value.path).toBe('/SysInfo')
+    expect(screen.getByText('系统信息页')).toBeInTheDocument()
+  })
+
+  it('腹黑模式在 body 上开关 arco-theme', async () => {
+    const user = userEvent.setup()
+    await renderApp()
+
+    await user.click(screen.getByRole('button', { name: '腹黑模式' }))
+    expect(document.body).toHaveAttribute('arco-theme', 'dark')
+
+    await user.click(screen.getByRole('button', { name: '停止腹黑' }))
+    expect(document.body).not.toHaveAttribute('arco-theme')
+  })
+
+  it('手动更新打开 releases 页面', async () => {
+    const user = userEvent.setup()
+    const open = vi.spyOn(window, 'open').mockImplementation(() => null)
+    await renderApp()
+
+    await user.click(screen.getByRole('button', { name: '手动更新' }))
+
+    expect(open).toHaveBeenCalledWith('https://github.com/data-python/pyflow/releases')
+    open.mockRestore()
+  })
+})

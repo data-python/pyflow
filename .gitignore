@@ -37,3 +37,10 @@ pyflow_data.json
 *@notok.py
 # vditor 运行时资源（由 npm run prepare:vditor 生成）
 public/vditor
+
+# 测试产物
+coverage
+test-results
+playwright-report
+blob-report
+.pytest_cache
