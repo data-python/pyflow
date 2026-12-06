@@ -63,6 +63,34 @@ npm run init
 开发模式靠 `--dev` 参数（不是 `-X dev`，那个会顺带打开 faulthandler，把 WinForms 里被吞掉的 COM 异常刷到 stderr）。
 需要 devtools 时：`set PYFLOW_DEBUG=1` 再 `npm run start`。
 
+# 测试 @test
+
+```bash
+npm run test            # Vitest 单测（菜单、路由生成、App 外壳、SideItem）
+npm run test:watch      # 单测 watch 模式
+npm run test:cov        # 单测 + 覆盖率，报告在 coverage/index.html
+npm run test:e2e        # Playwright 端到端（自动拉起 dev server）
+npm run test:e2e:install # 首次跑 e2e 前装 chromium
+npm run test:py:deps    # 首次跑 pytest 前把开发依赖装进 pyenv
+npm run test:py         # pytest（pyapp/utils）
+npm run test:all        # 单测 + Python + 端到端
+```
+
+用例位置：
+
+| 目录 | 框架 | 覆盖内容 |
+| --- | --- | --- |
+| `tests/unit` | Vitest + @testing-library/vue（jsdom） | 纯函数、组件渲染、交互 |
+| `tests/e2e` | Playwright（chromium，对应 WebView2） | 首页加载、菜单跳转、暗色模式、404 |
+| `tests/python` | pytest | `pyapp/utils` 下的工具函数 |
+
+约定：
+
+- `pyapp/test/` 里是历史上手工跑的小脚本，不是自动化用例，pytest 只收 `tests/python`。
+- 端到端用例里的 `window.pywebview` 是浏览器里不存在的，统一在 `tests/e2e` 的 `beforeEach` 里打桩。
+- dev server 只监听 `localhost`（在 Windows 上解析到 `::1`），Playwright 的 `baseURL` 因此写 `http://localhost:3000`，不要改成 `127.0.0.1`。
+- 新增工具函数 / 组件时同步补对应用例；只跑单测可用 `npx vitest run tests/unit/menu.test.js` 缩小范围。
+
 # 软件打包 @build
 
 ```bash

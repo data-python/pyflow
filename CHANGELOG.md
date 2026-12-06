@@ -122,6 +122,24 @@
   **限制**：真实 Explorer 拖拽无法自动化（合成 `File` 会被 WebView2 的
   `postMessageWithAdditionalObjects` 拒绝），这一环需要人工拖一次确认。
 
+### 测试框架（2026-12-06 追加）
+
+- 前端补齐测试栈（精确版本）：`vitest 5.1.2` + `@vitest/coverage-v8`、`@testing-library/vue 8.1.0`、
+  `@testing-library/jest-dom 8.0.0`、`@testing-library/user-event 14.6.14`、`@vue/test-utils 2.6.0`、
+  `jsdom 31.0.1`、`@playwright/test 1.65.2`。
+- `vitest.config.js` 复用 `vite.config.js`，`tests/setup.js` 补 jsdom 缺的 `matchMedia` /
+  `ResizeObserver` / `IntersectionObserver`；用例在 `tests/unit`（菜单表、路由生成、App 外壳、SideItem）。
+- 把 `main.js` 里的路由生成抽成 `src/router.js::buildRoutes` 以便脱开 vite 单测；顺手修根路由 name 为空串
+  （`/index` 切完是 `/`，`replace('/','')` 得到 `''`），现在固定为 `index`。
+- `playwright.config.js` 用 `localhost:3000` 而不是 `127.0.0.1`：vite 8 的 dev server 监听 `::1`，
+  写 IPv4 会一直等到 webServer 超时。`tests/e2e` 覆盖首页、菜单跳转、系统信息页、暗色模式、404。
+- Python 侧新增 `pyapp/requirements-dev.txt`（pytest 9.2.0 / pytest-cov 7.1.0 / pytest-mock 3.17.0）、
+  根目录 `pytest.ini`（`testpaths = tests/python`），`tests/python` 覆盖 JSON→CSV、URL 提取、
+  PDF 大纲、手写体文件名清洗、tinydb CRUD。
+- 顺带修 `pdf_outline_utils._walk` 对普通字符串取 `getattr(item, 'title')` 拿到 `str.title` 方法的坑，
+  现在只接受 `isinstance(title, str)` 的书签名。
+- 验证：`vitest run` 14 passed、`pytest` 24 passed、`playwright test` 5 passed；`test:cov` 覆盖率报告正常产出。
+
 ### 验证
 
 - `npm run dev` + `npm run start`：窗口正常打开，pywebview 注入成功，stderr 无输出。

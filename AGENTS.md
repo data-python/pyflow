@@ -10,6 +10,7 @@
 | `pyapp/` | 桌面壳与 Python 工具函数：`main.py`（pywebview 窗口）、`api.py`（暴露给 JS 的接口）、`utils/`（各个小工具的实现） |
 | `pyapp/spec/` | pyinstaller 打包配置，六个 spec 全部入库。历史上 `.gitignore` 忽略过 `pyapp/spec`，导致打包链彻底断裂，不要再把它加回忽略列表 |
 | `scripts/` | `init-python.mjs`（挑解释器 + 建 pyenv + 装依赖）、`prepare-vditor.mjs`（同步 vditor 运行期资源到 `public/vditor`） |
+| `tests/` | 自动化测试：`unit/`（Vitest）、`e2e/`（Playwright）、`python/`（pytest） |
 | `pyenv/`、`dist/`、`build/` | 本地产物，均已忽略 |
 | 运行期数据 | `~/.pyflow/pyflow_data.json`（tinydb），不要在仓库里造数据文件 |
 
@@ -90,6 +91,14 @@ Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Setti
 | --- | --- |
 | 本地启动前端 + 桌面窗口、排查启动异常 | [dev-start](.agents/skills/dev-start/SKILL.md) |
 | 打 exe / 文件夹版 / 预览版，验收产物 | [pack](.agents/skills/pack/SKILL.md) |
+
+## 测试（强制）
+
+- 用例位置固定：前端单测 `tests/unit`、端到端 `tests/e2e`、Python `tests/python`。`pyapp/test/` 是历史手工脚本，不要往里加用例。
+- 常用命令：`npm run test` / `npm run test:cov` / `npm run test:e2e` / `npm run test:py`；首次跑 pytest 先 `npm run test:py:deps`，首次跑 e2e 先 `npm run test:e2e:install`。
+- 改 `pyapp/utils` 的纯逻辑补 pytest；改菜单、路由生成、App 外壳补 Vitest；改用户可见流程补 Playwright。
+- 测试依赖口径与主依赖一致：前端写精确版本进 `devDependencies`，Python 写 `pyapp/requirements-dev.txt`，不要混进运行依赖。
+- Playwright 的 `baseURL` 保持 `http://localhost:3000`：dev server 监听的是 `localhost`（本机解析到 `::1`），写 `127.0.0.1` 会连不上。
 
 ## 临时试验代码
 
