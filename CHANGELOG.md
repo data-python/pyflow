@@ -84,6 +84,20 @@
   在 3.14 + Pillow 13 下都跑通了；pywebview 6.2.1（pythonnet 3.2.1 有 cp314 轮子）、pyinstaller 6.22.3
   也都支持，所以这一轮没有引入任何兼容垫片库，真正卡住的只有 handright 那条过期 `pillow<11`，用 `--no-deps` 绕过。
 
+### 版本锁定与安全（2026-12-06 追加）
+
+- 前端依赖从 `^x.y.z` 改成**精确版本**：版本号就是上面那份"最新稳定版"清单，升级时手工改字面量再重装验证，不再让 `npm install` 自动漂移；Python 侧本来就是 `==`。
+- `npm audit`（国内镜像不实现该接口，需 `--registry=https://registry.npmjs.org`）报出 monaco 0.58.0 依赖的
+  **DOMPurify 3.4.17** 有两条公告（GHSA-qm7q-q8h9-jg8q 等，`SAFE_FOR_TEMPLATES` 绕过，high）。
+  audit 给的修法是降级 monaco 到 0.53.0（破坏性），不能接受。
+- 实际根因是 monaco **vendor 了一份 DOMPurify 副本**（`esm/vs/base/browser/dompurify/dompurify.js`），
+  只加 `overrides` 能让 audit 归零但打进包的还是旧副本。因此：
+  - `overrides.dompurify = 3.5.1` 让依赖树用安全版；
+  - 新增 `scripts/patch-dompurify.mjs` 挂在 `postinstall`，把 monaco 那份 vendored 副本整文件替换为
+    `node_modules/dompurify/dist/purify.es.mjs`（两者导出形态一致，已校验 `export { purify_default as default }`）。
+- 复验：`npm audit` 0 vulnerabilities；产物里 `3.4.17` 已消失、`3.5.1` 出现在 monaco 的 chunk 中；
+  JSON 编辑器页面在无头 Edge 里正常渲染，`npm run build` 出 40.7MB exe 并启动通过。
+
 ### 验证
 
 - `npm run dev` + `npm run start`：窗口正常打开，pywebview 注入成功，stderr 无输出。

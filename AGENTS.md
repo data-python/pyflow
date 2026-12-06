@@ -48,6 +48,9 @@ fix(编辑): 修复 monaco worker 路径在新版包结构下解析失败
 - 最新版确实删掉了用到的语法/API 时，**先改自己的代码适配**；没有官方替代且社区无解时，才允许用成熟库兜底，并在 `CHANGELOG.md` 写明原因与替代方案。
 - 已知例外只有一处：`handright 8.2.0` 元数据仍钉 `pillow<11`，用 `requirements-handright.txt` + `--no-deps` 单独装，`pip check` 因此会报一条过期元数据提示，属故意绕过，功能已实测正常。
 - 依赖清单只有两个来源：`package.json`（前端）与 `pyapp/requirements*.txt`（Python）。不要另建第三份版本表。
+- **前端依赖一律写精确版本**（`"vue": "3.5.47"`，不带 `^`/`~`），Python 侧用 `==`。升级就是改这几个字面量 + 重装 + 重跑验证，不让 `npm install` 自己漂移。
+- 安全审计走官方源：`npm audit --registry=https://registry.npmjs.org`（国内镜像不实现 audit 接口，会直接 404）。
+- `monaco-editor` 自带一份 vendored DOMPurify 副本，不引用 npm 上的包。`scripts/patch-dompurify.mjs` 在 `postinstall` 里把这份副本替换成 `node_modules/dompurify` 的版本，`overrides` 也钉同一版；升级 monaco 后要重新核对补丁是否生效（`grep 'DOMPurify.version'` 看副本版本号）。
 
 ## 版本号（强制）
 
