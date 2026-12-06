@@ -12,6 +12,12 @@ Pillow==13.0.0
 gne==0.4.3
 tinydb==4.9.0
 
+# Linux 侧 pywebview 只有 GTK / Qt 两个后端，GTK 要系统 PyGObject（CI 装不干净），
+# 所以固定走 Qt，这三个包只在 Linux 装，Windows 用系统 WebView2、mac 用 pyobjc。
+PyQt5==5.15.11; sys_platform == "linux"
+PyQtWebEngine==5.15.7; sys_platform == "linux"
+qtpy==2.4.3; sys_platform == "linux"
+
 # handright 不在这里：它的元数据还钉着 pillow<11，和上面的 Pillow 13 冲突，
 # 单独用 requirements-handright.txt + --no-deps 安装（见 README）
 # cup 依赖 netifaces（新 Python 无轮子、需本地编译），项目内也没 import，已移除
