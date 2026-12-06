@@ -67,9 +67,10 @@ Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Setti
   Select-Object ProxyEnable, ProxyServer
 ```
 
-- `ProxyEnable = 0` 或端口为空时不要假设有代理，直接报告网络不通，别反复重试。
-- 启用时只对当前命令临时注入（`$env:HTTPS_PROXY = 'http://127.0.0.1:<端口>'`），或在本仓库范围配置 `git config --local http.https://github.com/.proxy`；不要写进项目配置文件。
-- 端口以注册表实际值为准，示例端口不可沿用。`netsh winhttp show proxy` 是 WinHTTP 代理，与用户代理不是一回事。
+- `ProxyEnable = 0` **不代表没有代理**：代理软件可能起了本地端口却没写系统代理。先探一下 `127.0.0.1:6864`（历史实测可用），再决定。常见端口：`6864`（可用）、`7890`/`10808`/`10809`/`1080`（本机未监听）。
+- 可用时只对当前命令临时注入，或在本仓库范围配置 `git config --local http.https://github.com/.proxy`；不要写进项目配置文件。
+- 端口以实际探测为准，示例端口不可沿用。`netsh winhttp show proxy` 是 WinHTTP 代理，与用户代理不是一回事。
+- 直连和代理都失败时，保留本地提交、明确报告待推送状态，不要反复重试空耗。
 
 ## 代理技能与规则
 
