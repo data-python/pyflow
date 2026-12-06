@@ -117,12 +117,16 @@ jobs:
           fi
 
           fail=0
-          for u in index.html vditor/dist/js/lute/lute.min.js; do
+          # index.html 只有 400 多字节，阈值按各自量级给，别用一个 1000 把入口页判死
+          check_res() {
+            u=$1; min=$2
             code=$(curl -s -o /tmp/body -w '%{http_code}' "http://127.0.0.1:$PORT/$u")
             size=$(stat -c%s /tmp/body 2>/dev/null || echo 0)
-            echo "$u -> $code ${size}B"
-            if [ "$code" != "200" ] || [ "$size" -lt 1000 ]; then fail=1; fi
-          done
+            echo "$u -> $code ${size}B (下限 ${min}B)"
+            if [ "$code" != "200" ] || [ "$size" -lt "$min" ]; then fail=1; fi
+          }
+          check_res index.html 200
+          check_res vditor/dist/js/lute/lute.min.js 1000000
           if [ "$fail" != "0" ]; then
             echo "=== app.log ==="
             tail -40 /tmp/app.log || true
