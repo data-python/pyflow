@@ -74,11 +74,15 @@
   <Card style="margin-top: 10px;">
     <template #title>目录里已有 {{ existing.length }} 张</template>
     <template #extra>
-      <Link @click="refreshExisting">刷新</Link>
+      <Space>
+        <span class="dir-hint" :title="dir">{{ dir }}</span>
+        <Link @click="refreshExisting">刷新</Link>
+      </Space>
     </template>
     <div v-if="!existing.length" class="empty">还没有文件</div>
     <div v-for="f in existing.slice(0, 12)" :key="f.path" class="item">
-      <div class="thumb thumb-empty">IMG</div>
+      <img v-if="f.thumb" :src="f.thumb" class="thumb" alt="" />
+      <div v-else class="thumb thumb-empty">IMG</div>
       <div class="item-main">
         <div class="item-name">{{ f.name }}</div>
         <div class="item-meta">{{ prettySize(f.size) }}</div>
@@ -114,8 +118,14 @@ const prettySize = (n) => {
 
 const refreshExisting = async () => {
   if (!hasApi.value || !ready.value) return
-  const res = await window.pywebview.api.listUploadImages(dir.value)
-  existing.value = res?.files || []
+  try {
+    const res = await window.pywebview.api.listUploadImages(dir.value)
+    existing.value = res?.files || []
+  } catch (err) {
+    // 列表刷新失败不该把上传结果一起吞掉，留着上一次的结果并给出提示
+    console.warn('[ImageDrop] 列目录失败', err)
+    Message.warning('刷新目录失败：' + String(err))
+  }
 }
 
 // pywebview 的 api 是页面加载后才注入的：早于 pywebviewready 调用只会拿到 undefined，
@@ -173,8 +183,13 @@ const savePaths = async (paths) => {
     } else {
       Message.success(`已保存 ${okCount} 张到 ${res?.dir || dir.value}`)
     }
-    await rememberDir()
     await refreshExisting()
+    // 记住目录是锦上添花，失败不能让"已保存"的结果白瞎
+    try {
+      await rememberDir()
+    } catch (err) {
+      console.warn('[ImageDrop] 记录目录失败', err)
+    }
   } catch (err) {
     Message.error(String(err))
   } finally {
@@ -266,8 +281,12 @@ const onDrop = async (e) => {
     if (!okCount) Message.error(list[0]?.error || '没有文件被保存')
     else if (okCount < list.length) Message.warning(`已保存 ${okCount} 张，${list.length - okCount} 个被跳过`)
     else Message.success(`已保存 ${okCount} 张到 ${res?.dir || dir.value}`)
-    await rememberDir()
     await refreshExisting()
+    try {
+      await rememberDir()
+    } catch (err) {
+      console.warn('[ImageDrop] 记录目录失败', err)
+    }
   } catch (err) {
     Message.error(String(err))
   } finally {
@@ -404,6 +423,17 @@ const pickFiles = async () => {
 .empty {
   color: var(--color-text-3);
   font-size: 13px;
+}
+
+.dir-hint {
+  display: inline-block;
+  max-width: 420px;
+  overflow: hidden;
+  color: var(--color-text-3);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  vertical-align: middle;
+  white-space: nowrap;
 }
 </style>
 

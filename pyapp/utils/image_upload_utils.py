@@ -148,16 +148,24 @@ def save_local_images(dir_path, paths):
     return {'dir': str(target), 'results': results}
 
 
-def list_images(dir_path):
+def list_images(dir_path, with_thumb=True, thumb_limit=20):
     '''列出目录里已有的图片，给页面做"已经上传过什么"的展示'''
     target = ensure_dir(dir_path)
     allowed = {e.lstrip('.') for e in EXT_BY_FORMAT.values()}
     files = []
     for p in sorted(target.iterdir(), key=lambda x: x.stat().st_mtime, reverse=True):
-        if p.is_file() and p.suffix.lstrip('.').lower() in allowed:
-            stat = p.stat()
-            files.append({'name': p.name, 'path': str(p), 'size': stat.st_size,
-                          'mtime': int(stat.st_mtime)})
+        if not (p.is_file() and p.suffix.lstrip('.').lower() in allowed):
+            continue
+        stat = p.stat()
+        item = {'name': p.name, 'path': str(p), 'size': stat.st_size,
+                'mtime': int(stat.st_mtime)}
+        # 顺带生成缩略图，页面里才能真的看到图，而不是一排 "IMG" 占位
+        if with_thumb and len(files) < thumb_limit and stat.st_size <= MAX_BYTES:
+            try:
+                item['thumb'] = _thumb_data_url(p.read_bytes())
+            except Exception:  # 单张读失败不影响整个列表
+                pass
+        files.append(item)
     return {'dir': str(target), 'files': files}
 
 

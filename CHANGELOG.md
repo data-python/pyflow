@@ -126,6 +126,10 @@
   （只收 png/jpg/jpeg/gif/webp/bmp，统一提示"不是图片文件"），Pillow 的
   `UnidentifiedImageError` / `OSError` 转成中文短句，文件夹提示"这是一个文件夹，请拖具体图片文件"；
   前端在全部失败时不再报"已保存 0 张"，直接弹出第一条失败原因。
+- "目录里已有"列表改造：`list_images` 顺带生成缩略图（前 20 张、单张 ≤50MB，读失败跳过），
+  列表不再是一排 `IMG` 占位；卡片右上角显示当前目录，避免"存到哪、看的是哪"对不上。
+  上传成功后先刷新列表再写 tinydb——原顺序下 `upsertTable` 一旦抛错，`refreshExisting` 会被跳过，
+  界面就停在空列表；两处 `rememberDir` 都改成失败只 warn。
 
 ### 测试框架（2026-12-06 追加）
 
