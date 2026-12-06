@@ -80,6 +80,12 @@ cd <临时目录>; npm i puppeteer-core; node E:\pyflow\.agents\skills\dev-start
 
 注意两点：伪 api 必须在页面脚本之前注入（`evaluateOnNewDocument`），布尔值要通过参数传给注入函数（闭包变量会被序列化丢掉）；合成的 `drop` 事件无法替代真实拖拽（WebView2 的 `postMessageWithAdditionalObjects` 会拒绝非真实 File），只能验证到 JS 契约这一层。
 
+需要连**真实桥接**一起验时用 `scripts/vue-probe.py`：它把 `dist` 起在 4180，用 pywebview 开真窗口、挂真 `API`，读回 DOM 状态和 api 返回值。比 puppeteer 更接近打包态，适合查"接口能通但页面没渲染"这类问题。
+
+```powershell
+.\pyenv\Scripts\python .agents\skills\dev-start\scripts\vue-probe.py --route /#/ImageDrop
+```
+
 ## 数据与副作用
 
 - tinydb 数据在 `~/.pyflow/pyflow_data.json`，首次运行自动建目录。清数据去那里，不要在仓库里找 `pyflow_data.json`（`.gitignore` 忽略的是旧路径残留）。
