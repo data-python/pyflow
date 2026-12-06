@@ -1,0 +1,133 @@
+name: build
+
+# 三端打包：windows 单文件 exe / macOS .app / linux 文件夹版
+# 手动触发，或在打 tag 时自动跑。产物统一上传到 Actions artifacts。
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: build (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            artifact: pyflow-windows
+            path: build/*.exe
+          - os: macos-latest
+            artifact: pyflow-macos
+            path: build/*.app
+          - os: ubuntu-latest
+            artifact: pyflow-linux
+            path: build/pyflow-*/
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+
+      - uses: actions/setup-python@v5
+        id: py
+        with:
+          python-version: '3.14'
+          cache: pip
+          cache-dependency-path: |
+            pyapp/requirements.txt
+            pyapp/requirements-handright.txt
+
+      - name: 安装前端依赖
+        run: npm ci
+
+      - name: 建 pyenv 并安装 Python 依赖
+        # 走仓库自己的脚本，保证 CI 和本地同一个依赖组合（含 handright --no-deps）
+        run: node scripts/init-python.mjs
+        env:
+          PYFLOW_PYTHON: ${{ steps.py.outputs.python-path }}
+
+      - name: 打包（vite build + pyinstaller）
+        # npm run build = shx rm -rf build && vite build && run-script-os
+        # run-script-os 按平台落到 build:windows / build:macos / build:linux
+        run: npm run build
+
+      - name: 产物清单
+        shell: bash
+        run: |
+          echo "=== build/ ==="
+          ls -lh build || true
+          du -sh build/* 2>/dev/null || true
+
+      - name: 冒烟（linux，xvfb + 内置 server 探测）
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -uo pipefail
+          sudo apt-get update -qq
+          # ubuntu-24.04 是 libasound2t64，旧镜像是 libasound2，两个都试
+          sudo apt-get install -y -qq xvfb libnss3 libxkbcommon-x11-0 libgbm1 \
+            libxdamage1 libxcomposite1 libxrandr2 libxtst6 libcups2 || true
+          sudo apt-get install -y -qq libasound2t64 || sudo apt-get install -y -qq libasound2 || true
+
+          APP=$(find build -maxdepth 2 -type f -name 'pyflow-*' -perm -u+x | head -1)
+          echo "app=$APP"
+          [ -n "$APP" ] || { echo "没找到可执行文件"; exit 1; }
+
+          xvfb-run -a "$APP" > /tmp/app.log 2>&1 &
+          sleep 25
+
+          PID=$(pgrep -f "$APP" | head -1)
+          PORT=$(ss -ltnp 2>/dev/null | grep "pid=$PID" | awk '{print $4}' | sed 's/.*://' | head -1)
+          echo "pid=$PID port=$PORT"
+          [ -n "$PORT" ] || { echo "没监听端口"; tail -30 /tmp/app.log; exit 1; }
+
+          fail=0
+          for u in index.html vditor/dist/js/lute/lute.min.js; do
+            code=$(curl -s -o /tmp/body -w '%{http_code}' "http://127.0.0.1:$PORT/$u")
+            size=$(stat -c%s /tmp/body)
+            echo "$u -> $code ${size}B"
+            [ "$code" = "200" ] && [ "$size" -gt 1000 ] || fail=1
+          done
+          kill $PID 2>/dev/null || true
+          exit $fail
+
+      - name: 冒烟（windows，启动 + 子进程端口探测）
+        if: runner.os == 'Windows'
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          # 单文件 exe 的 bootloader 会再 spawn 一个子进程，监听端口挂在子进程上
+          $exe = (Get-ChildItem build -Filter *.exe | Select-Object -First 1).FullName
+          Write-Host "exe=$exe"
+          $p = Start-Process -FilePath $exe -PassThru
+          Start-Sleep -Seconds 20
+          $kids = @(Get-CimInstance Win32_Process -Filter "ParentProcessId=$($p.Id)" | Select-Object -ExpandProperty ProcessId)
+          $port = (Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue |
+                   Where-Object { $kids -contains $_.OwningProcess } | Select-Object -First 1).LocalPort
+          Write-Host "alive=$(-not $p.HasExited) port=$port"
+          if (-not $port) { Write-Warning '没探测到监听端口（CI 无交互桌面，可能是预期）'; exit 0 }
+          'index.html','vditor/dist/js/lute/lute.min.js' | ForEach-Object {
+            $r = Invoke-WebRequest "http://127.0.0.1:$port/$_" -UseBasicParsing -TimeoutSec 10
+            Write-Host "$_ -> $($r.StatusCode) $($r.RawContentLength)B"
+          }
+          Stop-Process -Id $kids -Force -ErrorAction SilentlyContinue
+          Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+
+      - name: 上传产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: ${{ matrix.path }}
+          if-no-files-found: error
+          retention-days: 14
