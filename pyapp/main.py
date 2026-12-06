@@ -17,8 +17,14 @@ from config import Config
 # 开发环境前端地址（vite dev server，见 vite.config.js 的 server.port）
 DEV_SERVER_URL = os.environ.get('PYFLOW_DEV_URL', 'http://localhost:3000/')
 
-# 是否开发模式：python -X dev pyapp/main.py
-DEV_MODE = bool(sys.flags.dev_mode)
+# 是否开发模式：python pyapp/main.py --dev（也兼容旧的 python -X dev）
+# 不用 -X dev 当开关，是因为它会顺手打开 faulthandler，把 WinForms 里
+# 那些被吞掉的 COM first-chance 异常（0x8001010d）全打到 stderr 上
+DEV_MODE = '--dev' in sys.argv or os.environ.get('PYFLOW_DEV') == '1' or bool(sys.flags.dev_mode)
+
+# pywebview 的 debug 会挂 devtools，WinForms 后端下会抛 0x8001010d（COM 跨线程调用），
+# 所以默认关掉，需要看 devtools 时用 PYFLOW_DEBUG=1 打开
+DEBUG = os.environ.get('PYFLOW_DEBUG') == '1'
 
 # 前端静态资源目录
 if getattr(sys, 'frozen', False):
@@ -59,7 +65,7 @@ def WebViewApp():
     api._window = window
 
     webview.start(
-        debug=DEV_MODE,
+        debug=DEBUG,
         http_server=True,   # 本地静态资源走内置 http server，避免 file:// 限制
         localization={
             'global.quitConfirmation': '确定退出应用吗?',

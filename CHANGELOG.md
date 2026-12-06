@@ -62,11 +62,14 @@
   `maximum recursion depth exceeded` 和 `0x80010105`/`0x8001010d` 异常；改成下划线私有后 stderr 全空。
 
 ### 打包链
-
 - `pyapp/spec` 原来被 `.gitignore` 忽略，仓库里根本没有 spec，`npm run init` 里还调用了不存在的 `getSpec.py` —— 打包入口是彻底断的。
 - 重新写 `windows.spec` / `windows-pre.spec` / `windows-folder.spec` / `windows-folder-pre.spec` 与 macOS 两个 spec，并入库；`init` 不再调用 `getSpec.py`。
 - pyinstaller 6 下 `.spec` 传参不能再带 `--windowed`，脚本里的 `-w` 去掉，窗口/控制台由 spec 的 `console` 控制。
 - 输出统一到 `build/`（`--distpath build --workpath build/.tmp`），不再和前端 `dist` 打架。
+- 新增 `scripts/init-python.mjs` 替代写死的 `python -m venv`：按 `PYFLOW_PYTHON` → `py -3.14` →
+  `python3.14` → `py -3.13` → `python` 挑第一个 ≥3.11 的解释器（有 uv 时优先），顺手完成两步依赖安装。
+- 开发模式开关从 `python -X dev` 改成 `main.py --dev`：`-X dev` 会打开 faulthandler，把 WinForms 里
+  被正常吞掉的 COM first-chance 异常（`0x8001010d`）刷满 stderr；devtools 改由 `PYFLOW_DEBUG=1` 单独控制。
 
 ### 版本口径
 
@@ -76,9 +79,10 @@
   arco 2.59.0、monaco 0.58.0、vditor 4.0.1、nanoid 6.0.2、ali-oss 6.23.0、moment 2.31.0、shx 0.4.0、run-script-os 1.1.6
 - Python 侧全部对齐 latest：pywebview 6.2.1、pyinstaller 6.22.3、pypdf 7.2.0、paramiko 5.1.0、
   Pillow 13.0.0、beautifulsoup4 4.15.0、requests 2.34.2、tinydb 4.9.0、gne 0.4.3、tinyaes 1.1.2、handright 8.2.0（最新版就是 8.2.0）
-- Python 解释器仍是 3.13：`pythonnet 3.2.1`（pywebview 的 Windows 后端）、`pyinstaller 6.22.3`、
-  `Pillow 13.0.0` 都已经有 cp314 支持，升 3.14 理论上可行，但需要在本机另装解释器并重跑全套打包验证，
-  这一轮没有做，现有 3.13 环境是实测通过的。
+- Python 解释器跟着升到 **3.14.7**（`uv python install 3.14`），pyapp 里没有需要兜底的弃用语法：
+  `import api` 在 `-W error::DeprecationWarning` 下干净通过，PDF 大纲 / JSON→CSV / 手写体三个工具函数
+  在 3.14 + Pillow 13 下都跑通了；pywebview 6.2.1（pythonnet 3.2.1 有 cp314 轮子）、pyinstaller 6.22.3
+  也都支持，所以这一轮没有引入任何兼容垫片库，真正卡住的只有 handright 那条过期 `pillow<11`，用 `--no-deps` 绕过。
 
 ### 验证
 

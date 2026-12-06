@@ -10,7 +10,7 @@
 
 # 技术选型 @stack
 
-- pywebview + pyinstaller（Python 3.13 已验证）
+- pywebview + pyinstaller（Python 3.14.7 已验证，最低 3.11）
   - https://pywebview.flowrl.com/guide/
   - Windows 走 EdgeChromium（WebView2），CEF 兼容模式已移除
 
@@ -43,9 +43,22 @@ npm run dev         # 启动前端（固定 3000 端口）
 npm run start       # 另开一个终端启动客户端，开发模式自动连 localhost:3000
 ```
 
-`npm run init` 做的事：`npm install` → `python -m venv pyenv` → 按 `pyapp/requirements.txt` 装依赖 →
-再按 `pyapp/requirements-handright.txt` 用 `--no-deps` 补装 handright（它的元数据还钉着 `pillow<11`，装之前会把 Pillow 拖回 10.x）。
-`npm run initfix` 可在 paramiko 等个别包装不上时单独补装。
+`npm run init` 走的顺序：`npm install` → `node scripts/init-python.mjs`（建 pyenv + 装依赖）。
+
+`scripts/init-python.mjs` 会按 `PYFLOW_PYTHON` → `py -3.14` → `python3.14` → `py -3.13` → `python` 的顺序找
+第一个 ≥ 3.11 的解释器，有 uv 时优先用它管好的 3.14。想指定解释器：
+
+```bash
+uv python install 3.14                     # 或者自己装一个 3.14
+set PYFLOW_PYTHON=C:\path\to\python.exe    # macOS: export PYFLOW_PYTHON=...
+npm run init
+```
+
+依赖分两步装：`pyapp/requirements.txt`，再按 `pyapp/requirements-handright.txt` 用 `--no-deps` 补装 handright
+（它的元数据还钉着 `pillow<11`，正常装会把 Pillow 拖回 10.x）。`npm run initfix` 可在 paramiko 等个别包装不上时单独补装。
+
+开发模式靠 `--dev` 参数（不是 `-X dev`，那个会顺带打开 faulthandler，把 WinForms 里被吞掉的 COM 异常刷到 stderr）。
+需要 devtools 时：`set PYFLOW_DEBUG=1` 再 `npm run start`。
 
 # 软件打包 @build
 
