@@ -14,8 +14,9 @@ def _walk(outline, level, lines):
             continue
 
         title = getattr(item, 'title', None)
-        if not title and hasattr(item, 'get'):
-            title = item.get('/Title')
+        # 普通字符串也有 .title 方法，必须确认拿到的是真的书签名
+        if not isinstance(title, str):
+            title = item.get('/Title') if hasattr(item, 'get') else None
         if not title:
             continue
 
