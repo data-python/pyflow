@@ -1,5 +1,7 @@
 # README
 
+协作与开发约定（提交规范、依赖口径、技能索引）见 [AGENTS.md](AGENTS.md)。
+
 ![](https://luo0412.oss-cn-hangzhou.aliyuncs.com/1655816632094-ar3Y7TQpWfyb-image.png)
 
 ![](https://luo0412.oss-cn-hangzhou.aliyuncs.com/1655554208030-tmEMTBPnJxPa-image.png)
@@ -55,7 +57,8 @@ npm run init
 ```
 
 依赖分两步装：`pyapp/requirements.txt`，再按 `pyapp/requirements-handright.txt` 用 `--no-deps` 补装 handright
-（它的元数据还钉着 `pillow<11`，正常装会把 Pillow 拖回 10.x）。`npm run initfix` 可在 paramiko 等个别包装不上时单独补装。
+（它的元数据还钉着 `pillow<11`，正常装会把 Pillow 拖回 10.x）。个别包装不上时，直接
+`.\pyenv\Scripts\pip install <包名>` 补装后再把它补进 `requirements.txt`。
 
 开发模式靠 `--dev` 参数（不是 `-X dev`，那个会顺带打开 faulthandler，把 WinForms 里被吞掉的 COM 异常刷到 stderr）。
 需要 devtools 时：`set PYFLOW_DEBUG=1` 再 `npm run start`。

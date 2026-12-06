@@ -1,0 +1,88 @@
+# AGENTS.md — 仓库协作约定
+
+本文件是 pyflow 的**常驻规则**，所有 AI/自动化代理与贡献者都必须遵守。技能与规则统一维护在 [`.agents/`](.agents/)，见文末索引。
+
+## 项目组成
+
+| 目录 | 内容 |
+| --- | --- |
+| `src/` | Vue3 前端（vite 8 + arco-design-vue），页面在 `src/pages/`，路由与导航表在 `src/menu.js` |
+| `pyapp/` | 桌面壳与 Python 工具函数：`main.py`（pywebview 窗口）、`api.py`（暴露给 JS 的接口）、`utils/`（各个小工具的实现） |
+| `pyapp/spec/` | pyinstaller 打包配置，六个 spec 全部入库。历史上 `.gitignore` 忽略过 `pyapp/spec`，导致打包链彻底断裂，不要再把它加回忽略列表 |
+| `scripts/` | `init-python.mjs`（挑解释器 + 建 pyenv + 装依赖）、`prepare-vditor.mjs`（同步 vditor 运行期资源到 `public/vditor`） |
+| `pyenv/`、`dist/`、`build/` | 本地产物，均已忽略 |
+| 运行期数据 | `~/.pyflow/pyflow_data.json`（tinydb），不要在仓库里造数据文件 |
+
+前后端两套栈，改一处常要同步另一处：新增工具页面要动 `src/pages/`、`src/menu.js`，对应能力落在 `pyapp/utils/` 并由 `pyapp/api.py` 暴露。
+
+## 提交信息规范（强制）
+
+- 所有 `git commit` 的提交信息**必须使用中文**（标题与正文都是中文）。
+- 可以保留 Conventional Commits 类型前缀（`feat` / `fix` / `chore` / `docs` / `refactor` / `perf` / `test` / `build` / `ci` / `style`），**类型之后的描述必须是中文**。
+- 禁止纯英文标题，也禁止 `adjust`、`update`、`small` 这类无信息量标题。
+- 需要正文时用中文说明**动机与影响面**（为什么改、改了哪些模块、有无破坏性变更）。
+
+```
+feat(打包): 补回六个 spec 并统一产物输出目录
+fix(编辑): 修复 monaco worker 路径在新版包结构下解析失败
+```
+
+## 分批提交、及时提交与推送（强制）
+
+- 按独立功能、修复或文档变更划分可闭环的小批次；同一批包含对应实现、必要验证与文档，不把多个无关事项混成一个大提交。
+- 每完成一批并通过与改动相称的验证，**主动 `git commit`，随后立即 `git push origin` 当前分支**，再继续下一批；不等任务结束，也不等用户再次提醒。
+- 提交前核对 `git status`、工作区差异与暂存区差异，**按文件精确暂存，只纳入本次内容**；不要把整个 index 一把提交，也不要顺带提交别的代理或用户正在改的东西。
+- 未完成或验证失败的改动留在工作区，不为凑批次而提交。
+- 推送被拒绝时先 `git fetch` 整合远端、保留双方改动并解决冲突，重测后再推；**禁止强推覆盖远端**。
+- **提交即推送是本仓库的默认授权**，无需逐次询问；用户明确说本次不推就按该次执行。网络或权限问题导致推送失败时，保留本地提交并明确报告失败原因与待推送状态。
+
+### 远端
+
+- `origin` = `https://github.com/data-python/pyflow.git`，主分支 `master`，这是唯一推送目标。
+- 凭据不入库：不要把 token、密码、代理账号写进仓库文件、脚本或提交记录。
+
+## 依赖升级口径（强制）
+
+- 前端 npm 包、Python 库、Python 解释器三者都保持**当前最新稳定版**；不为"兼容省事"长期钉住旧版本。
+- 升级后必须实际跑通，不以"版本号是新的"当验收：前端要 `npm run build` 通过，Python 侧要在 pyenv 里 `import api` 并跑通被改到的工具函数。
+- 最新版确实删掉了用到的语法/API 时，**先改自己的代码适配**；没有官方替代且社区无解时，才允许用成熟库兜底，并在 `CHANGELOG.md` 写明原因与替代方案。
+- 已知例外只有一处：`handright 8.2.0` 元数据仍钉 `pillow<11`，用 `requirements-handright.txt` + `--no-deps` 单独装，`pip check` 因此会报一条过期元数据提示，属故意绕过，功能已实测正常。
+- 依赖清单只有两个来源：`package.json`（前端）与 `pyapp/requirements*.txt`（Python）。不要另建第三份版本表。
+
+## 版本号（强制）
+
+- 应用版本号唯一出处是 `pyapp/config.py` 的 `appVersion`；`pyapp/spec/*.spec` 用正则读取它拼产物名 `pyflow-<版本>`。
+- 发版/打包前改这一处即可，不要在 `package.json`、README、spec 里重复维护第二份版本号。
+
+## Windows 清理依赖前先看链接
+
+`node_modules` 里可能有 junction / 符号链接直接指向源码目录（pnpm workspace 时是必然的）。禁止用 `Move-Item` 搬走整棵依赖树，也不要把"删依赖"写成递归删除符号链接目标的形式；清理时只删链接本身或直接整目录删除后重装。曾有过沿 junction 误删源码的事故。
+
+## 本机 GitHub 网络
+
+直连 GitHub 常超时，先读当前用户代理再决定是否注入：
+
+```powershell
+Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Settings' |
+  Select-Object ProxyEnable, ProxyServer
+```
+
+- `ProxyEnable = 0` 或端口为空时不要假设有代理，直接报告网络不通，别反复重试。
+- 启用时只对当前命令临时注入（`$env:HTTPS_PROXY = 'http://127.0.0.1:<端口>'`），或在本仓库范围配置 `git config --local http.https://github.com/.proxy`；不要写进项目配置文件。
+- 端口以注册表实际值为准，示例端口不可沿用。`netsh winhttp show proxy` 是 WinHTTP 代理，与用户代理不是一回事。
+
+## 代理技能与规则
+
+- 技能包统一放 [`.agents/skills/`](.agents/skills/)，每个技能一个目录，入口是 `<技能名>/SKILL.md`，配套脚本、参考文档与技能同目录。
+- 新增或修改技能，只编辑 `.agents/` 下的源文件；需要别的工具专用入口时，入口只引用这里的文件，避免同一份正文维护多份。
+- 开始任务前先读适用技能：
+
+| 工作内容 | 先读的技能 |
+| --- | --- |
+| 本地启动前端 + 桌面窗口、排查启动异常 | [dev-start](.agents/skills/dev-start/SKILL.md) |
+| 打 exe / 文件夹版 / 预览版，验收产物 | [pack](.agents/skills/pack/SKILL.md) |
+
+## 临时试验代码
+
+- 一次性的验证脚本、抓包/截图、临时构建目录统一放仓库根 `_temp/`（已忽略），不要散落在 `src/`、`pyapp/` 里。
+- 有价值的验证手段要沉淀进 `.agents/skills/` 或 `scripts/` 后再提交；临时脚本本身不入库。

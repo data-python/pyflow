@@ -1,4 +1,4 @@
-# pyflow Python 依赖（Python 3.11+，3.13 已验证）
+# pyflow Python 依赖（Python 3.11+，3.14.7 已验证）
 pywebview==6.2.1
 pyinstaller==6.22.3
 tinyaes==1.1.2

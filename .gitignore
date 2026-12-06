@@ -27,6 +27,7 @@ pyenv
 __pycache__
 /build
 /buildCEF
+/_temp
 
 # /pyapp/test/
 pyflow_data.json
