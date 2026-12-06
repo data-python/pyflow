@@ -13,7 +13,7 @@ import re
 import shutil
 from pathlib import Path
 
-from PIL import Image
+from PIL import Image, UnidentifiedImageError
 
 # 固定默认目录：~/Pictures/pyflow-uploads（Windows/macOS 都有 Pictures）
 DEFAULT_DIR = Path.home() / 'Pictures' / 'pyflow-uploads'
@@ -33,6 +33,16 @@ EXT_BY_FORMAT = {
 }
 
 _ILLEGAL = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
+
+# 只收静态图片。扩展名先挡一道，省得把 mp4/pdf 拖进来时抛 Pillow 的原始异常
+IMAGE_EXTS = ('.png', '.jpg', '.jpeg', '.gif', '.webp', '.bmp')
+NOT_IMAGE_MSG = '不是图片文件（只收 png / jpg / jpeg / gif / webp / bmp）'
+
+
+def _check_ext(name):
+    ext = os.path.splitext(name or '')[1].lower()
+    if ext not in IMAGE_EXTS:
+        raise ValueError(NOT_IMAGE_MSG)
 
 
 def default_dir():
@@ -84,14 +94,20 @@ def _thumb_data_url(raw):
 
 
 def _save_bytes(raw, original_name, target_dir):
+    _check_ext(original_name)
     if len(raw) > MAX_BYTES:
         raise ValueError(f'超过 {MAX_BYTES // 1024 // 1024}MB 限制')
     # 用 Pillow 验真并拿到真实格式，避免把改名后的 txt 当图片存进去
-    with Image.open(io.BytesIO(raw)) as img:
-        img.verify()
-    with Image.open(io.BytesIO(raw)) as img:
-        fmt = (img.format or '').upper()
-        width, height = img.size
+    try:
+        with Image.open(io.BytesIO(raw)) as img:
+            img.verify()
+        with Image.open(io.BytesIO(raw)) as img:
+            fmt = (img.format or '').upper()
+            width, height = img.size
+    except UnidentifiedImageError:
+        raise ValueError(NOT_IMAGE_MSG) from None
+    except OSError as ex:  # 截断/损坏的图片
+        raise ValueError(f'图片已损坏或读取失败：{ex}') from None
     if fmt not in EXT_BY_FORMAT:
         raise ValueError(f'不支持的图片格式: {fmt or "未知"}')
     path = unique_path(target_dir, safe_name(original_name, EXT_BY_FORMAT[fmt]))
@@ -120,12 +136,15 @@ def save_local_images(dir_path, paths):
     for src in paths or []:
         src_path = Path(src)
         try:
+            if src_path.is_dir():
+                raise ValueError('这是一个文件夹，请拖具体图片文件')
             if not src_path.is_file():
-                raise ValueError('文件不存在')
+                raise ValueError('文件不存在或无权访问')
             raw = src_path.read_bytes()
             results.append(_save_bytes(raw, src_path.name, target))
         except Exception as ex:
-            results.append({'ok': False, 'name': src_path.name, 'error': str(ex)})
+            results.append({'ok': False, 'name': src_path.name or str(src),
+                            'error': str(ex)})
     return {'dir': str(target), 'results': results}
 
 

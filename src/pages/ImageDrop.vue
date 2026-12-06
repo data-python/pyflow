@@ -165,7 +165,14 @@ const savePaths = async (paths) => {
     const list = res?.results || []
     results.value = [...list, ...results.value].slice(0, 50)
     const okCount = list.filter((r) => r.ok).length
-    Message.success(`已保存 ${okCount} 张到 ${res?.dir || dir.value}`)
+    // 全部失败时别报"已保存 0 张"这种废话，直接把第一条原因说出来
+    if (!okCount) {
+      Message.error(list[0]?.error || '没有文件被保存')
+    } else if (okCount < list.length) {
+      Message.warning(`已保存 ${okCount} 张，${list.length - okCount} 个被跳过`)
+    } else {
+      Message.success(`已保存 ${okCount} 张到 ${res?.dir || dir.value}`)
+    }
     await rememberDir()
     await refreshExisting()
   } catch (err) {
@@ -255,7 +262,10 @@ const onDrop = async (e) => {
     const res = await window.pywebview.api.saveDroppedImages(dir.value, items)
     const list = res?.results || []
     results.value = [...list, ...results.value].slice(0, 50)
-    Message.success(`已保存 ${list.filter((r) => r.ok).length} 张到 ${res?.dir || dir.value}`)
+    const okCount = list.filter((r) => r.ok).length
+    if (!okCount) Message.error(list[0]?.error || '没有文件被保存')
+    else if (okCount < list.length) Message.warning(`已保存 ${okCount} 张，${list.length - okCount} 个被跳过`)
+    else Message.success(`已保存 ${okCount} 张到 ${res?.dir || dir.value}`)
     await rememberDir()
     await refreshExisting()
   } catch (err) {

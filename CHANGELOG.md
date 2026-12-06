@@ -121,6 +121,11 @@
   `[drop] 原生拖拽已绑定`、stderr 为空；exe 重新构建并启动验收通过。
   **限制**：真实 Explorer 拖拽无法自动化（合成 `File` 会被 WebView2 的
   `postMessageWithAdditionalObjects` 拒绝），这一环需要人工拖一次确认。
+- 人工测试反馈修正：拖入 mp4 时页面四条全红，报的是 Pillow 原始异常
+  `cannot identify image file <_io.BytesIO object at 0x...>`。改为**先按扩展名挡一道**
+  （只收 png/jpg/jpeg/gif/webp/bmp，统一提示"不是图片文件"），Pillow 的
+  `UnidentifiedImageError` / `OSError` 转成中文短句，文件夹提示"这是一个文件夹，请拖具体图片文件"；
+  前端在全部失败时不再报"已保存 0 张"，直接弹出第一条失败原因。
 
 ### 测试框架（2026-12-06 追加）
 
