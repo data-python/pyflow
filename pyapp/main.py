@@ -6,10 +6,13 @@ Description: 生成客户端主程序（pywebview 6.x）
 usage: 运行前，请确保本机已经搭建 Python3 开发环境，且已经安装 pywebview 模块。
 '''
 
+import json
 import os
 import sys
+import time
 
 import webview
+from webview.dom import DOMEventHandler
 
 from api import API
 from config import Config
@@ -50,6 +53,61 @@ def resolve_url():
     return index_html
 
 
+def bind_native_drop(window, api):
+    '''把 document 的 drop 事件绑到 Python，才能拿到 pywebviewFullPath。
+
+    前端 JS 的 File 对象只有 blob；WebView2 会把 CoreWebView2File 的真实路径
+    通过 postMessageWithAdditionalObjects 交给 Python，再按文件名回填到
+    event['dataTransfer']['files'][n]['pywebviewFullPath']。
+    只有注册过 drop 监听后（_dnd_state['num_listeners'] > 0）后端才会收集路径。
+    '''
+
+    def on_dragover(event):
+        pass  # prevent_default 已经在 JS 层生效，这里只需要让监听存在
+
+    def on_drop(event):
+        items = (event.get('dataTransfer') or {}).get('files') or []
+        files = []
+        for item in items:
+            path = item.get('pywebviewFullPath')
+            if os.environ.get('PYFLOW_DEBUG_DROP') == '1':
+                print(f"[drop] item name={item.get('name')!r} path={path!r}")
+            if path:
+                files.append({'name': item.get('name') or os.path.basename(path), 'path': path})
+        if not files and not items:
+            return
+        # files 为空但有 items，说明路径没回填（多半是拖了文件夹），交给前端提示
+        payload = json.dumps(files, ensure_ascii=False)
+        # 回调在子线程里，evaluate_js 会 marshal 回 UI 线程
+        window.evaluate_js(f'window.__pyflowNativeDrop && window.__pyflowNativeDrop({payload})')
+
+    window.dom.document.events.dragover += DOMEventHandler(on_dragover, prevent_default=True)
+    window.dom.document.events.drop += DOMEventHandler(on_drop, prevent_default=True,
+                                                       stop_propagation=True)
+    api._native_drop = True
+    print('[drop] 原生拖拽已绑定（pywebviewFullPath）')
+
+
+def on_started(window, api):
+    state = {'closed': False}
+    window.events.closed += lambda: state.__setitem__('closed', True)
+
+    def bind(*_):
+        if state['closed']:
+            return
+        try:
+            bind_native_drop(window, api)
+        except Exception as ex:  # 绑定失败就退回前端的 base64 方案，不影响启动
+            if not state['closed']:
+                print(f'[drop] 原生拖拽绑定失败，退回 base64: {ex}')
+
+    # 每次页面加载后都重绑：刷新 / HMR / 路由整页跳转会重建 JS 上下文，旧监听随之消失
+    window.events.loaded += bind
+    time.sleep(4)
+    if not getattr(api, '_native_drop', False):
+        bind()  # 首次 loaded 早于订阅时的兜底
+
+
 def WebViewApp():
     api = API()      # 本地接口
     cfg = Config()   # 配置文件
@@ -65,6 +123,8 @@ def WebViewApp():
     api._window = window
 
     webview.start(
+        func=on_started,
+        args=(window, api),
         debug=DEBUG,
         http_server=True,   # 本地静态资源走内置 http server，避免 file:// 限制
         localization={

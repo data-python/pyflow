@@ -15,6 +15,11 @@
 
 前后端两套栈，改一处常要同步另一处：新增工具页面要动 `src/pages/`、`src/menu.js`，对应能力落在 `pyapp/utils/` 并由 `pyapp/api.py` 暴露。
 
+## 前端调 Python 接口的前置条件（强制）
+
+- `window.pywebview.api` 是页面加载**之后**才注入的。在 `onMounted` 里直接调用会拿到 `undefined`，必须等 `pywebviewready` 事件或轮询（参考 `src/pages/ImageDrop.vue` 的 `waitApi`）。
+- 需要"拖拽拿真实路径"时，前端 `dataTransfer.files` 只有 blob，路径只在 Python 侧：`pyapp/main.py::bind_native_drop` 把 `document` 的 `drop` 绑成 pywebview `DOMEventHandler`，事件里的 `pywebviewFullPath` 才是绝对路径，再通过 `evaluate_js` 回推前端。改这块要先确认 `webview.util` 里 `_dnd_state` 的匹配逻辑没变。
+
 ## 提交信息规范（强制）
 
 - 所有 `git commit` 的提交信息**必须使用中文**（标题与正文都是中文）。

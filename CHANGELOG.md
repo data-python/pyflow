@@ -98,6 +98,30 @@
 - 复验：`npm audit` 0 vulnerabilities；产物里 `3.4.17` 已消失、`3.5.1` 出现在 monaco 的 chunk 中；
   JSON 编辑器页面在无头 Edge 里正常渲染，`npm run build` 出 40.7MB exe 并启动通过。
 
+### 图片拖拽上传演示（2026-12-06 追加）
+
+- 结论修正：**pywebview 5.0 起原生支持拖拽取真实路径**，实现在 `webview/util.py` 的 `pywebviewEventHandler`
+  与 `platforms/edgechromium.py`：WebView2 拖入文件时通过 `postMessageWithAdditionalObjects('FilesDropped')`
+  把 `CoreWebView2File` 交给 Python 存进 `_dnd_state['paths']`，再按文件名回填到
+  `event['dataTransfer']['files'][n]['pywebviewFullPath']`。**只有注册过 drop DOM 监听**（`num_listeners > 0`）
+  后端才会收集路径，前端 JS 里直接读 `dataTransfer.files` 仍然只有 blob。
+- 新增 `pyapp/main.py::bind_native_drop`：`webview.start` 后等 `loaded`，把 `document` 的 `dragover`/`drop`
+  绑成 `DOMEventHandler(prevent_default=True)`，drop 时把 `{name, path}` 用 `evaluate_js` 回调给前端
+  `window.__pyflowNativeDrop`；绑定成功置 `api._native_drop = True`（下划线属性，不会被 js_api 反射）。
+- 新增页面 `src/pages/ImageDrop.vue`（菜单 [1-5] 设计素材 → 图片拖拽上传）：
+  - 保存目录必须**先选**才能用，未选时拖拽区禁用（禁止高亮、drop 直接拒绝、按钮 disabled）；
+    目录用 `FileDialog.FOLDER` 选，记在 tinydb 的 `ImageDrop` 表，下次自动恢复；默认位置 `~/Pictures/pyflow-uploads`。
+  - 原生路径模式直接用真实路径 `shutil` 复制；不支持原生的环境（浏览器调试/其它后端）退回 `dataTransfer.files`
+    → base64 → Python 落盘。
+  - 落盘做 Pillow 验真、非法字符清洗、重名加 `-1/-2`、50MB 上限，并返回 96px JPEG 缩略图 data URL
+    （页面里不能直接 `<img src="file://...">`）。
+- 踩坑：前端在 `onMounted` 里直接调 `window.pywebview.api` 会拿到 undefined —— api 是页面加载后注入的，
+  必须等 `pywebviewready` 或轮询；`supportsNativeDrop` 第一版误用类属性判断，永远返回 False，已改为实例属性。
+- 验证：前端契约用 puppeteer 跑了禁用态/原生回调/未选目录守卫三组，全绿；生产模式启动打印
+  `[drop] 原生拖拽已绑定`、stderr 为空；exe 重新构建并启动验收通过。
+  **限制**：真实 Explorer 拖拽无法自动化（合成 `File` 会被 WebView2 的
+  `postMessageWithAdditionalObjects` 拒绝），这一环需要人工拖一次确认。
+
 ### 验证
 
 - `npm run dev` + `npm run start`：窗口正常打开，pywebview 注入成功，stderr 无输出。

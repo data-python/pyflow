@@ -91,6 +91,10 @@ export default [
         title: "Icon"
       },
       {
+        name: "ImageDrop",
+        title: "图片拖拽上传"
+      },
+      {
         name: "PicDesign",
         title: "图片设计",
         children: [

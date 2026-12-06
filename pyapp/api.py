@@ -20,6 +20,8 @@ from utils.deploy_fe_project_utils import deploy_fe_project
 from utils.extract_news_utils import extract_html, extract_news
 from utils.extract_urls_utils import extract_url
 from utils.handright_utils import get_handwrite
+from utils.image_upload_utils import (default_dir, list_images, open_dir,
+                                      save_base64_images, save_local_images)
 from utils.pdf_outline_utils import gen_pdf_outlines
 from utils.remove_bg_utils import remove_bg
 from utils.tinydb_utils import *
@@ -38,6 +40,8 @@ class API:
     # window 必须放私有属性（下划线开头会被跳过），否则会一路反射到
     # WinForms / WebView2 的 COM 对象，日志刷屏 + RecursionError
     _window = None
+    # main.py 绑定原生 drop 事件成功后置 True（下划线开头，不会被反射）
+    _native_drop = False
 
     def getOwner(self):
         return getpass.getuser()
@@ -100,6 +104,39 @@ class API:
 
     def openFolder(self):
         return self._window.create_file_dialog(webview.FileDialog.FOLDER)
+
+    # ---- 图片拖拽上传演示 ----
+    # 注意：拖拽本身是 WebView2/Chromium 的 HTML5 能力，pywebview 不参与；
+    # 这里只负责把前端读成 base64 的文件落到本地目录，没有远端接口
+
+    def getUploadDir(self):
+        '''默认落盘目录，顺便把目录建出来'''
+        return str(default_dir())
+
+    def supportsNativeDrop(self):
+        '''原生拖拽（pywebviewFullPath）是否已绑定成功'''
+        return bool(getattr(self, '_native_drop', False))
+
+    def chooseUploadDir(self, currentDir=None):
+        res = self._window.create_file_dialog(webview.FileDialog.FOLDER, directory=currentDir or '')
+        return res[0] if res else None
+
+    def saveDroppedImages(self, dirPath, items):
+        return save_base64_images(dirPath, items)
+
+    def saveLocalImages(self, dirPath, paths):
+        return save_local_images(dirPath, paths)
+
+    def openPicFiles(self):
+        file_types = ('Image Files (*.png;*.jpg;*.jpeg;*.gif;*.webp;*.bmp)', 'All files (*.*)')
+        return self._window.create_file_dialog(webview.FileDialog.OPEN, allow_multiple=True,
+                                               file_types=file_types)
+
+    def listUploadImages(self, dirPath):
+        return list_images(dirPath)
+
+    def openUploadDir(self, dirPath):
+        return open_dir(dirPath)
 
     def genPdfOutlines(self, pdfPath):
         return gen_pdf_outlines(pdfPath)

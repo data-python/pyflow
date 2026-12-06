@@ -64,7 +64,21 @@ Get-NetTCPConnection -LocalPort 3000 -State Listen -ErrorAction SilentlyContinue
 | `未找到前端构建产物: ...\dist\index.html` | 非 `--dev` 模式下才找 `dist`。开发时忘了 `--dev`，或忘了先 `npm run build` |
 | 页面空白但只有一个 iframe 页空 | `MdCoolma` 是外链 iframe，离线/无网时为空，属预期 |
 | `ModuleNotFoundError: webview` | pyenv 里没装依赖，跑 `npm run init`；别用系统 python 直接跑 `main.py` |
+| 页面里 `window.pywebview.api` 是 `undefined`、数据不加载 | 在 `onMounted` 里直接调了 api。它是在页面加载后注入的，要等 `pywebviewready` 或轮询，参考 `src/pages/ImageDrop.vue` 的 `waitApi` |
+| 拖拽拿不到 `pywebviewFullPath` | 必须由 Python 侧 `bind_native_drop` 给 `document` 绑 `drop`（`_dnd_state['num_listeners'] > 0` 后端才会收集路径）；前端自己读 `dataTransfer.files` 只有 blob |
+| 打包版里拖拽/接口正常、开发版不行 | 开发版连的是 vite server，页面刷新会丢掉 Python 绑定的 DOM 监听；重跑 `bind_native_drop` 或在生产模式复验 |
 | `pip check` 报 handright 与 pillow 冲突 | 已知例外，`--no-deps` 装的，功能已验证；不要为消这条提示把 Pillow 降到 10.x |
+
+## 页面级冒烟（不启动 pywebview）
+
+后端接口全部拒绝自动化，但页面状态可以脱离 pywebview 验证：`scripts/page-smoke.mjs` 用 puppeteer-core 接本机 Edge，`evaluateOnNewDocument` 伪造 `window.pywebview.api`，覆盖「无 api 禁用态 / 原生回调 / 未选目录拒绝」三种情形并截图。
+
+```powershell
+npx vite preview --port 4173 &
+cd <临时目录>; npm i puppeteer-core; node E:\pyflow\.agents\skills\dev-start\scripts\page-smoke.mjs
+```
+
+注意两点：伪 api 必须在页面脚本之前注入（`evaluateOnNewDocument`），布尔值要通过参数传给注入函数（闭包变量会被序列化丢掉）；合成的 `drop` 事件无法替代真实拖拽（WebView2 的 `postMessageWithAdditionalObjects` 会拒绝非真实 File），只能验证到 JS 契约这一层。
 
 ## 数据与副作用
 
