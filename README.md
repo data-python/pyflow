@@ -102,6 +102,10 @@ npm run pre:folder        # 预览版文件夹版
 
 打包脚本先 `vite build`，再由 pyinstaller 按 `pyapp/spec/*.spec` 把 `dist` 打进去（运行时映射为 `web/`）。
 
+## 发版
+
+推 `v*` tag 触发 `.github/workflows/build.yml`，三端构建通过后，分发件发到单独仓库 https://github.com/data-python/pyflow-releases （本仓库自己不再发 Release；跨仓库发布靠 secret `RELEASE_TOKEN`，它需要有目标仓库写权限的 PAT）。
+
 # 运行环境 @env
 
 打包版需要机器装有 [EdgeWebView2Runtime](https://developer.microsoft.com/en-us/microsoft-edge/webview2/)（Win10/11 一般自带）。

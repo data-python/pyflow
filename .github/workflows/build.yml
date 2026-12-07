@@ -1,7 +1,8 @@
 name: build
 
 # 三端打包：windows 单文件 exe / macOS .app / linux 文件夹版
-# 手动触发，或在打 tag 时自动跑。推 tag 会在构建通过后自动发 GitHub Release。
+# 手动触发，或在打 tag 时自动跑。推 tag 会在三端构建通过后，把分发件发到
+# 单独的分发件仓库 data-python/pyflow-releases（源码仓库自己不发 release）。
 on:
   workflow_dispatch:
   push:
@@ -193,8 +194,11 @@ jobs:
     # 只有推 tag 才发 release，手动触发只留 artifact
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
+    env:
+      # 分发件单独仓库：安装包动辄上百 MB，不跟源码仓库的 release 混在一起
+      RELEASE_REPO: data-python/pyflow-releases
     permissions:
-      contents: write
+      contents: read
     steps:
       - uses: actions/download-artifact@v4
         with:
@@ -205,12 +209,41 @@ jobs:
         shell: bash
         run: ls -lh assets
 
-      - uses: softprops/action-gh-release@v2
+      # 跨仓库发布不能靠本仓库的 GITHUB_TOKEN（它只对本仓库有写权限），
+      # 用 RELEASE_TOKEN 这个 PAT 打到 pyflow-releases。
+      - name: 生成发布说明
+        shell: bash
+        run: |
+          set -euo pipefail
+          {
+            echo "源码提交：[\`${{ github.sha }}\`](https://github.com/${{ github.repository }}/commit/${{ github.sha }})"
+            echo
+            echo "| 资产 | 大小 | SHA256 |"
+            echo "| --- | --- | --- |"
+            for f in assets/*.exe assets/*.zip assets/*.tar.gz; do
+              [ -f "$f" ] || continue
+              n=$(basename "$f")
+              s=$(du -h "$f" | cut -f1)
+              h=$(sha256sum "$f" | cut -c1-16)
+              echo "| \`$n\` | $s | \`$h…\` |"
+            done
+            echo
+            echo "Windows 需 Edge WebView2 运行时；Linux 包用 Ubuntu 22.04 构建（glibc ≥ 2.35）。"
+          } > release-notes.md
+          cat release-notes.md
+
+      - name: 发布到 ${{ env.RELEASE_REPO }}
+        uses: softprops/action-gh-release@v2
         with:
+          repository: ${{ env.RELEASE_REPO }}
+          token: ${{ secrets.RELEASE_TOKEN }}
+          tag_name: ${{ github.ref_name }}
           name: pyflow ${{ github.ref_name }}
+          body_path: release-notes.md
           draft: false
           prerelease: false
-          generate_release_notes: true
+          # 跨仓库时按目标仓库的 tag 生成 notes 会拿到空 diff，说明自己写
+          generate_release_notes: false
           files: |
             assets/*.exe
             assets/*.zip
