@@ -239,7 +239,10 @@ jobs:
               echo "| \`$n\` | $s | \`$h\` |"
             done
             echo
-            echo "Windows 需 Edge WebView2 运行时；Linux 包用 Ubuntu 22.04 构建（glibc ≥ 2.35）。"
+            echo "Windows 需 Edge WebView2 运行时。"
+            echo
+            echo "Linux 包用 Ubuntu 22.04 构建，Qt 绑定为 PySide6（LGPLv3，非 PyQt5/GPL）："
+            echo "要求 glibc ≥ 2.34，libxcb-cursor 已随包附带；LGPL 许可全文与 Qt 库替换说明见包内 \`_internal/LICENSES/\`。"
           } > release-notes.md
           cat release-notes.md
 

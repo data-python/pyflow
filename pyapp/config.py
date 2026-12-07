@@ -15,7 +15,7 @@ usage:
 import platform
 import time
 
-appVersion = "20261206"
+appVersion = "20261207"
 
 class Config:    
     appName = 'pyflow-' + appVersion # 应用名称
