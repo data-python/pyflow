@@ -227,6 +227,8 @@ describe('三方页面接入 · 单库整页', () => {
       const { container } = render(Page, { global: { plugins: ALL } })
       await nextTick()
 
+      // 整页挂载要现场 transform 一整套第三方库（isolate:false 下同 worker 串行），
+      // 机器忙时 4~5s 是常态，默认 5s 会随机判死；这里只防挂死，不当性能断言
       expect(container.querySelector(pageCls), `缺 ${pageCls}`).toBeTruthy()
       expect(container.querySelector(formCls), `缺 ${formCls}`).toBeTruthy()
       expect(container.querySelector(tableCls), `缺 ${tableCls}`).toBeTruthy()
@@ -240,7 +242,7 @@ describe('三方页面接入 · 单库整页', () => {
 
       // 整页不许混进别家的类名
       expect(foreignLibs(container, lib), `${lib} 整页串到了别的库`).toEqual([])
-    })
+    }, 20_000)
   }
 })
 
