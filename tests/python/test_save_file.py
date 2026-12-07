@@ -62,3 +62,34 @@ def test_empty_args_use_defaults(make_api):
     assert dialog_type == webview.FileDialog.SAVE
     assert kwargs['file_types'] == ()
     assert kwargs['save_filename'] == ''
+
+
+def test_open_folders_normalizes_to_list(monkeypatch):
+    import api as api_module
+    import webview
+
+    instance = api_module.API()
+    instance._window = FakeWindow(('/a', '/b'))
+
+    assert instance.openFolders() == ['/a', '/b']
+    dialog_type, kwargs = instance._window.calls[0]
+    assert dialog_type == webview.FileDialog.FOLDER
+    assert kwargs['allow_multiple'] is True
+
+
+def test_open_folders_cancel_gives_empty_list():
+    import api as api_module
+
+    for result in (None, (), ('',)):
+        instance = api_module.API()
+        instance._window = FakeWindow(result)
+        assert instance.openFolders() == []
+
+
+def test_open_folders_single_path_from_qt():
+    '''Qt 的单选后端会回单元素元组，也要能当列表用'''
+    import api as api_module
+
+    instance = api_module.API()
+    instance._window = FakeWindow(('/only',))
+    assert instance.openFolders() == ['/only']

@@ -106,6 +106,21 @@ class API:
     def openFolder(self):
         return self._window.create_file_dialog(webview.FileDialog.FOLDER)
 
+    def openFolders(self):
+        '''多选文件夹，统一返回路径数组（取消给空数组）。
+
+        各后端并不是都支持多选：WinForms 走 OpenFolderDialog 的 Multiselect + FileNames，
+        cocoa 走 allowsMultipleSelection，GTK 走 set_select_multiple；**Qt 是
+        QFileDialog.getExistingDirectory，天生单选**，传了 allow_multiple 也只回一个。
+        前端按"长度 ≥ 1"处理即可，别假设一次能选多个。
+        '''
+        res = self._window.create_file_dialog(webview.FileDialog.FOLDER, allow_multiple=True)
+        if not res:
+            return []
+        if isinstance(res, str):
+            return [res]
+        return [path for path in res if path]
+
     # ---- 保存对话框 / 站点数据 ----
     # 这两条来自 pywebview 官方 examples 的第一批搬运，见 _todo/20261207-pw.md
 

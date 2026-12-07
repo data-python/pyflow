@@ -20,7 +20,7 @@
 | [20261207-tf.md](20261207-tf.md) | transform 复刻（★9.3k，MIT） | 只回答"65 个转换页里哪些值得抄"（8 个）；正式规划见 [cg.md](20261207-cg.md) |
 | [20261207-cg.md](20261207-cg.md) | **代码生成 CodeGen（重点）** | 统一 `TypeNode` 中间层，加目标语言只加一个 emitter；P0 十个目标零依赖，含 SQLAlchemy 模型与 DDL（服务自家 `db`） |
 | [20261207-hp.md](20261207-hp.md) | 接口调试：Hoppscotch 引入取舍（★81k，MIT） | 不整站引入（要 Node+Postgres+Redis）；自建 Vue3 面板 + Python `requests` 执行层，顺带干掉 CORS 与自签证书 |
-| [20261207-ex.md](20261207-ex.md) | Excalidraw 引入（手绘白板，★137k，MIT） | 可引：npm 包 + React root，全仓唯一 React 点；+1.1MB gzip，资源默认走 `esm.sh` 必须自托管，中文字体 Xiaolai 13MB |
+| [20261207-ex.md](20261207-ex.md) | Excalidraw 引入（手绘白板，★137k，MIT） | 可引：npm 包 + React root；+1.1MB gzip，资源默认走 `esm.sh` 必须自托管，中文字体 Xiaolai 13MB。**后续改为 wujie 子应用承载**，React 不进主包 |
 | [20261207-pdf.md](20261207-pdf.md) | PDF 能力：pypdf + pikepdf + pdf.js | 只走许可干净的原生 Python 进程，前端 pdf.js 只做预览；AGPL 一律不评估、不 vendor |
 | [20261207-rn.md](20261207-rn.md) | **批量重命名**（三个场景的公共底座） | 规则与执行**全在 Python**，前端只做拖拽/规则表单/预览，不写第二份逻辑；文件夹拖拽拿不到路径，必须留"添加文件夹"按钮兜底 |
 | [20261207-db.md](20261207-db.md) | **本地库换 SQLite，tinydb 逐步退场** | SQLAlchemy 2.0.59 只用两成能力，不引 Alembic；过渡期用 `doc` 表当 tinydb 影子表，前端零改动；新表直接建真表 |
