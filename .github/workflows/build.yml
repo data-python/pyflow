@@ -121,7 +121,9 @@ jobs:
 
           # 顺手把 glibc 版本打出来，方便排查发行版兼容性
           echo "--- glibc ---"
-          ldd --version | head -1
+          # 顺手把 glibc 版本打出来，方便排查发行版兼容性（不用 ldd|head，pipefail 下会 SIGPIPE）
+          echo "--- glibc ---"
+          getconf GNU_LIBC_VERSION || true
 
           if [ "$fail" != "0" ]; then
             echo "=== app.log ==="
@@ -162,7 +164,9 @@ jobs:
           # ditto 才会保留符号链接和扩展属性，zip -r 会打坏 .app 里的 framework 结构
           ditto -c -k --sequesterRsrc --keepParent build/pyflow-*.app build/pyflow-macos.zip
           ls -lh build/pyflow-macos.zip
-          unzip -l build/pyflow-macos.zip | head -5
+          # 不直接管道给 head：pipefail 下上游会被 SIGPIPE 判失败
+          unzip -l build/pyflow-macos.zip > /tmp/maczip.txt
+          sed -n '1,5p' /tmp/maczip.txt
 
       - name: 打包分发件（Linux 目录 → tar.gz）
         if: runner.os == 'Linux'
@@ -171,7 +175,9 @@ jobs:
           set -euo pipefail
           (cd build && tar -czf pyflow-linux.tar.gz pyflow-*/)
           ls -lh build/pyflow-linux.tar.gz
-          tar -tzf build/pyflow-linux.tar.gz | head -3
+          # 同上，目录清单先落文件再取前几行，避免管道 SIGPIPE
+          tar -tzf build/pyflow-linux.tar.gz > /tmp/ltar.txt
+          sed -n '1,3p' /tmp/ltar.txt
 
       - name: 上传产物
         uses: actions/upload-artifact@v4
