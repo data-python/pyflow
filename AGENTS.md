@@ -72,7 +72,7 @@ fix(编辑): 修复 monaco worker 路径在新版包结构下解析失败
 - 依赖清单只有两个来源：`package.json`（前端）与 `pyapp/requirements*.txt`（Python）。不要另建第三份版本表。
 - **前端依赖一律写精确版本**（`"vue": "3.5.47"`，不带 `^`/`~`），Python 侧用 `==`。升级就是改这几个字面量 + 重装 + 重跑验证，不让 `pnpm install` 自己漂移。
 - 安全审计走官方源：`pnpm audit --registry=https://registry.npmjs.org`（国内镜像不实现 audit 接口，会直接 404）。
-- `monaco-editor` 自带一份 vendored DOMPurify 副本，不引用 npm 上的包。`scripts/patch-dompurify.mjs` 在 `postinstall` 里把这份副本替换成 `node_modules/dompurify` 的版本。注意钉版本必须写在 `package.json` 的 `pnpm.overrides`——顶层的 npm `overrides` pnpm 直接忽略，写成那样会把 3.4.17 装回来，补丁只会在有 npm 残留副本时"看起来生效"。升级 monaco 后要重新核对补丁结果（`grep 'DOMPurify.version'` 看副本版本号）。
+- `monaco-editor` 自带一份 vendored DOMPurify 副本，不引用 npm 上的包。`scripts/patch-dompurify.mjs` 在 `postinstall` 里把这份副本替换成 `node_modules/dompurify` 的版本。钉版本只认 `pnpm-workspace.yaml` 的 `overrides`——pnpm 12 不读 `package.json` 的 `pnpm` 字段，也不读顶层 npm `overrides`，两边写错都只会把它依赖的 3.4.17 装回来；同时 `dompurify` 必须在 `devDependencies` 里显式声明，pnpm 不做扁平提升，根目录没这个包补丁脚本无从取值（脚本已改为报错退出，不再静默跳过）。升级 monaco 后要重新核对补丁结果（`grep 'DOMPurify.version'` 看副本版本号）。
 
 ## 版本号（强制）
 
