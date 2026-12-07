@@ -1,6 +1,6 @@
 ---
 name: pack
-description: 用 pyinstaller spec 把 pyflow 打成 Windows 单文件 exe、文件夹版或带控制台的预览版，并验收产物（进程存活、内置 http server 静态资源可访问、可选全路由冒烟）。
+description: 用 pyinstaller spec 把 pyflow 打成 Windows 单文件 exe、文件夹版或带控制台的预览版，以及 Linux onedir 版，并验收产物（进程存活、内置 http server 静态资源可访问、可选全路由冒烟）。也覆盖 Linux 的 Qt 绑定许可、glibc 门槛与 xcb 运行库问题。
 ---
 
 # pyflow 打包与产物验收
@@ -25,6 +25,62 @@ description: 用 pyinstaller spec 把 pyflow 打成 Windows 单文件 exe、文�
 3. **版本号只改 `pyapp/config.py` 的 `appVersion`**。spec 用正则读它拼 `pyflow-<版本>`，`appName` 也跟着变；不要在 spec 或 package.json 里写第二份版本号。
 
 spec 内部要点：`datas=[(ROOT_DIR/dist, 'web')]`（运行时 `_MEIPASS/web`），`hiddenimports` 含 `webview.platforms.winforms` / `edgechromium`（mac 是 `cocoa`），`excludes=['tkinter','matplotlib','numpy','pandas']` 压体积。
+
+## Linux（onedir，Qt 后端）
+
+Linux 下 pywebview 只有 GTK / Qt 两个后端，GTK 要系统 PyGObject（CI 装不干净），固定走 Qt。因此 Linux 版**自带整套 Qt + QtWebEngine**，只能 onedir（`build/pyflow-<版本>/`），体积远大于 Windows 单文件，属预期。
+
+```bash
+./pyenv/bin/pyinstaller --clean --distpath build --workpath build/.tmp ./pyapp/spec/linux.spec
+```
+
+### 四条硬约束
+
+1. **绑定只能是 PySide6，不能是 PyQt5**。PyQt 只有 GPLv3 或 Riverbank 商业授权，没有 LGPL；把 `.so` 打进产物等于整包 GPL，闭源分发不合规。PySide6 是 Qt 官方 LGPLv3 绑定，Qt WebEngine 的 Qt 部分可选 LGPLv3，Chromium 部分最严只到 LGPL 2.1。`requirements.txt` 写 `PySide6-Essentials` + `PySide6-WebEngine`（限 `sys_platform == "linux"`）。
+2. **构建机必须有 `libxcb-cursor0`**。Qt6 的 xcb 平台插件硬依赖 `libxcb-cursor.so.0`（Qt 5.5 起）；PyInstaller 只收构建机上真实存在的 `.so`，缺了产物在用户机上直接 `Could not load the Qt platform plugin "xcb"`。`linux.spec` 开头有存在性守卫，缺失即报错退出；CI 在打包步之前单独装。
+3. **glibc 下限 2.34**。PySide6 轮子是 manylinux_2_34（PyQt5 时代是 2.17）。产物只能在 Ubuntu 22.04+ / Debian 12+ / RHEL 9+ 上跑，更老的发行版直接放弃。`readelf --version-info` 查 `GLIBC_2.xx` 可复核。
+4. **LGPL 物料必须随包**。`pyapp/licenses/` 经 spec 的 `datas` 映射到 `_internal/LICENSES/`，含 LGPLv3 全文、GPLv3 全文（LGPLv3 以 GPLv3 为基础）和 `THIRD-PARTY.md`（版本、许可、二进制位置、如何替换 Qt 库）。改动许可文本或版本号要同步更新这份声明。
+
+### 两个必踩的坑
+
+| 坑 | 表现 | 解法 |
+| --- | --- | --- |
+| `multiple Qt bindings packages` | PyInstaller 在 post-graph 阶段直接中断 | pywebview 的 qt 后端留着 `from PyQt5.QtNetwork` 的 QtWebKit 兜底分支；另外 `pip uninstall PyQt5` 会残留一个空的 `site-packages/PyQt5/`（namespace package 仍能 import），hook-PyQt5 照跑。解法：spec 的 `excludes` 显式排 `PyQt5/PyQt6/PySide2`，并确保 venv 里没有残留目录 |
+| `QtBindingsNotFoundError` | 装了 PySide6 但 qtpy 认不出绑定 | `PySide6_Addons` 不能剥：`PySide6/__init__.py` 就在这个轮子里，只装 Essentials+WebEngine 不装 Addons 等于没有包根。默认安装即正确，没 import 到的 Addons 模块 PyInstaller 不会收 |
+
+### 体积基线（2026-12 实测，同一份前端 dist）
+
+| 版本 | onedir 体积 | 说明 |
+| --- | --- | --- |
+| PyQt5 / Qt5 | 538 MB | 已废弃，仅作对照 |
+| PySide6 / Qt6 | 706 MB | Qt6 的 WebEngineCore 比 Qt5 大 7 MB，且强制带 `libicudata` 30 MB、ldd 直接依赖 `Qt6Quick/Qml` |
+
+`linux.spec` 里有 `_DROP_LIB_PREFIXES` / `_DROP_QML_DIRS`，回收 hook-PySide6 顺带收进的 Qt3D / Charts / Graphs / Multimedia / Location / WebView / Quick3D / ShaderTools / LabsStyleKit 和 `qtwebengine_devtools_resources.pak`（11 MB，只在开 DevTools 用）。**每批裁剪后必须跑下面的启动+截图验收**，这些库删错了不一定立刻崩，可能只在特定页面白屏。
+
+### Linux 验收（CI 同名步骤）
+
+```bash
+sudo apt-get install -y libxcb-cursor0    # 构建机自己也要（冒烟需要）
+ls build/pyflow-*/_internal/libxcb-cursor.so.0   # 应该被打进产物
+ls build/pyflow-*/_internal/LICENSES/            # 三份许可物料
+
+APP=$(find build -maxdepth 2 -type f -name 'pyflow-*' -perm -u+x | head -1)
+xvfb-run -a -s "-screen 0 1440x900x24" "$APP" > /tmp/app.log 2>&1 &
+sleep 12
+PORT=$(ss -ltnp | grep 'pyflow-' | sed -E 's/.*:([0-9]+) .*/\1/' | head -1)
+curl -s -o /dev/null -w 'index %{http_code} %{size_download}B\n' "http://127.0.0.1:$PORT/index.html"
+curl -s -o /dev/null -w 'lute %{http_code} %{size_download}B\n'  "http://127.0.0.1:$PORT/vditor/dist/js/lute/lute.min.js"
+```
+
+通过标准：`index.html` 200（约 417B）、`lute.min.js` 200（约 3.74MB）。**静态资源 200 只证明内置 server 活着，不证明 QtWebEngine 渲染成功**——裁剪过 Qt 库、换过绑定之后，必须再截一张图确认页面真的画出来了：
+
+```bash
+# 同一台 xvfb 里，进程起来后另开一条命令
+import -window root /tmp/shot.png     # ImageMagick，缺则 apt install imagemagick
+```
+
+看得到侧栏 `[0-5]系统信息 / [0-6]SQL查询 ...` 与中文标题才算过。Wayland 会话走 wayland 插件，与 xcb 是两条路径，本机 xvfb 覆盖不到，需要真机跑。
+
 
 ## 验收
 
