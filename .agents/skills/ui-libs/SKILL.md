@@ -169,7 +169,7 @@ if (!isAbsent(props.currentPage) && !hasCurrentPageListener) return false  // �
 
 ## 测试矩阵
 
-五个文件分工，别乱放：
+六个文件分工，别乱放：
 
 | 文件 | 守什么 | 用例数 |
 | --- | --- | --- |
@@ -178,10 +178,31 @@ if (!isAbsent(props.currentPage) && !hasCurrentPageListener) return false  // �
 | `tests/unit/ui-components.test.js` | 组件可用性矩阵：四库各 14~15 个组件**深度**挂载（含 props/插槽/v-model）+ 4 个弹层 | 71 |
 | `tests/unit/ui-registry.test.js` | **全量注册冒烟**：551 个注册组件逐个渲染，不许串库 | 4 |
 | `tests/unit/ui-pages.test.js` | **三方页面接入**：四库各一整页（表单+表格+分页+弹窗）+ 四库同页混装 | 11 |
+| `tests/unit/ui-parents.test.js` | **父容器类组件的上下文可用性**：Menu/Tabs/Select/Steps/Dropdown/Upload/Collapse 等 68 组父子树 | 68 |
 
-分工的逻辑：`ui-libs` / `el-button` 守机制，`ui-components` 管单个组件「用得对不对」，`ui-registry` 管「有没有被抢」，`ui-pages` 管「整页搬进来能不能跑」。
+分工：`ui-libs` / `el-button` 守机制，`ui-components` 管单个组件「用得对不对」，`ui-registry` 管「有没有被抢」，`ui-pages` 管「整页搬进来能不能跑」，`ui-parents` 管「必须挂在父容器里那批能不能真用」。
 
 **加组件时优先加 `ui-pages`**：一个页面级用例比十个单词件用例更能暴露真实问题——`ElPagination` 静默渲染空就是整页用例抓到的，单组件用例抓不到（它没有 props 就不触发校验）。
+
+## 父容器类组件的上下文验证（`ui-parents.test.js`）
+
+有 60 多个组件单独挂载必然报错，它们只能待在父容器里：`ElMenuItem` 在 `el-menu`、`NCol` 在 `n-row`、`AUploadDragger` 在 `a-upload`。`ui-registry` 对这批只能证明「注册了、没串库」，可用性一直是空白。
+
+`ui-parents.test.js` 把它们装进正确的父容器再验，三种断言模式：
+
+| 模式 | 适用 | 断言 |
+| --- | --- | --- |
+| `class`（默认） | 绝大多数终端组件 | 渲染出本库类名 + 子树里无别库类名 |
+| `content` | 无类名的功能性组件：`NCountdown`/`NTime`/`NEquation`/`NNumberAnimation`/Provider | 有文本或有 DOM 节点即可 |
+| `empty` | `NGlobalStyle`（只往 head 注 CSS） | 只要求不抛异常 |
+
+弹层类（`ElDrawer`/`AntModal`/`NModal`/`NDrawer`）额外传 `scope: '.n-modal'` 之类，**在自己那棵子树里查串味**。查 `document.body` 会把上一个用例残留的别家弹窗算进来，出现假阳性。
+
+### 这套用例踩到的库自身问题
+
+1. **antd Select 的 OptGroup 单个子节点会崩**。`warningPropsUtil` 里 `childs.every`，而 `node.children.default()` 在只有一个子 vnode 时返回的不是数组。子节点一律用数组包一层：`() => [h(AntSelectOption, ...)]`。
+2. **antd SpaceCompact 在 render 函数下渲染成 `<!--[object Object]-->`**，伴随 `Invalid vnode type when creating vnode: undefined`。它是 fragment 根，直接当页面根还会让 `@vue/test-utils` 取根节点时崩。目前留成 `it.skip` 记录，待浏览器验证——**不要当成已验证**。
+3. **antd 的 `ATableSummary` 系列 / naive 的 `NTh`·`NTd`·`NTr`·`NThead`·`NTbody`·`NLi` / grid 内部件**：公开导出但没有独立可用场景，强行单测只能验「不报错」，价值为零。这类不写用例，在文件底部有清单说明。
 
 ## 全量注册冒烟（覆盖 100% 注册组件）
 
@@ -325,7 +346,23 @@ element: {
 
 ## 自检清单
 
-1. `npx vitest run` 全绿（110 个用例：命名空间 5 + ElButton 5 + 组件矩阵 71 + 全量注册 4 + 页面接入 11 + 业务 14）。
+1. `npx vitest run` 全绿（179 个用例：命名空间 5 + ElButton 5 + 组件矩阵 71 + 全量注册 4 + 页面接入 11 + 父容器 68 + 业务 14，另有 1 个 skip）。
+
+## 覆盖率现状（诚实版）
+
+| 层级 | 覆盖 | 占比 |
+| --- | --- | --- |
+| 挂载冒烟（能注册、不串库） | 551 / 551 | 100% |
+| 深度可用性（props / v-model / 事件） | 63 | 11.4% |
+| 上下文可用性（装进父容器能跑） | 161 | 29.2% |
+
+`ui-parents` 把 Menu、Tabs、Select、Steps、Dropdown、Upload、Collapse、弹层、Provider 这些**使用率最高的容器族**补齐了。剩下没验的集中在三类：
+
+1. 内部件（表格单元格、grid 内部实现），本身没有独立用法；
+2. 冷门独立组件（`ElWatermark`、`ElSegmented`、`ElTour`、`NImagePreview`、`AImagePreviewGroup`、`AAffix`、`ATour` 等），挂载冒烟证明能用，深度用法没测；
+3. antd `SpaceCompact` 一个已知问题件。
+
+真实说法是：**551 个都验证过「能挂载、不被抢」，161 个验证过「在正确上下文里真能用」，63 个验证过「props 和交互对」**。不要说成「每个组件都做了可用性测试」。
 2. `npx vite build` 无 `Failed to resolve component` 警告。
 3. 改动涉及存量页面时，截图对比：标题字号、正文字体、列表边距三项没变。
 4. 用了 `<el-button>` 的页面确认 class 是 `el-button ...` 且不含 `arco-btn`。
