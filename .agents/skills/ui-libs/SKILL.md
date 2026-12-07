@@ -20,7 +20,7 @@ description: pyflow 前端四套 UI 库（Arco Design Vue / Element Plus / Ant D
 | ant-design-vue | 4.2.6 | `<a-button>` | cssinjs 运行时注入，**不需要**样式文件 |
 | naive-ui | 2.45.3 | `<n-button>` | css-render 运行时注入，**没有**样式文件 |
 
-升级前先跑 `npx vitest run`（约 5 分 40 秒），三张表都有对应的守护测试，详见下面「测试矩阵」。
+升级前先跑 `npx vitest run`（约 7 分钟），四张表都有对应的守护测试，详见下面「测试矩阵」。
 
 ## 命名空间矩阵（实测 551 个组件，两两无交集）
 
@@ -33,6 +33,8 @@ description: pyflow 前端四套 UI 库（Arco Design Vue / Element Plus / Ant D
 | tag.js | 小写 `button` | 1 | 透传原生 `<button>` 的组件 |
 
 Arco 用裸名是**存量代码决定的**（222 处、27 个标签、48 个文件在用 `<Card>` `<Link>` `<Input>` 等），不要随手改成前缀。
+
+这张表**已用全量扫描验证**：551 个组件逐个挂载，没有一个是靠别的库渲染出来的（详见「全量注册冒烟」）。
 
 ## 硬坑一：ElButton 被 Arco 劫持（已修，机制要看懂）
 
@@ -112,13 +114,98 @@ Ant 与 Arco 都叫 `a-button`，任何"按需 + 全局注册"的组合都必须
 
 ## 测试矩阵
 
-三个文件分工，别乱放：
+四个文件分工，别乱放：
 
 | 文件 | 守什么 | 用例数 |
 | --- | --- | --- |
 | `tests/unit/ui-libs.test.js` | 命名空间：各库核心组件按约定前缀注册、四库注册名两两无交集、Arco 占用了 `Button` | 5 |
 | `tests/unit/el-button.test.js` | ElButton 劫持修复：渲染成 Element、Arco 仍正常、disabled/loading、**不注册就会坏的回归基准** | 5 |
-| `tests/unit/ui-components.test.js` | 组件可用性矩阵：四库各 14~15 个组件挂载 + 4 个弹层 + 8 个 v-model 双向绑定 | 71 |
+| `tests/unit/ui-components.test.js` | 组件可用性矩阵：四库各 14~15 个组件**深度**挂载（含 props/插槽/v-model）+ 4 个弹层 | 71 |
+| `tests/unit/ui-registry.test.js` | **全量注册冒烟**：551 个注册组件逐个渲染，不许串库 | 4 |
+
+前两个文件守机制，后两个守覆盖面：`ui-components` 管「用得对不对」，`ui-registry` 管「有没有被抢」。
+
+## 全量注册冒烟（覆盖 100% 注册组件）
+
+`ui-components.test.js` 只深测 63 个组件，占 551 的 11%。剩下的没人验过，所以补了 `ui-registry.test.js` —— 从 `app._context.components` 取全量注册表，挨个挂一次。
+
+### 机制：不要用 app.mount 循环 551 次
+
+551 次 `createApp().use(四库)` 会慢到不可用（每次 install 都是全量注册）。正确做法是**只建一次 appContext，用 `vrender` 单独挂每个组件**：
+
+```js
+const host = createApp({})
+host.use(ArcoBare).use(ElementPlus).use(Antd).use(naive).use(NativeTags)
+const ctx = host._context            // 四库 + tag.js 的注册表
+
+for (const name of names) {
+  const div = document.createElement('div')
+  document.body.appendChild(div)
+  const vnode = createVNode(reg[name])
+  vnode.appContext = ctx             // 关键：绕开 app.mount，直接复用注册表
+  vrender(vnode, div)
+  await nextTick()
+  // 检查 div.innerHTML 的类名前缀
+  vrender(null, div)                 // 卸载，避免组件间互相污染
+  div.remove()
+}
+```
+
+551 个组件全部跑完只要 **4.6 秒**（不含 import）。
+
+### 四类结果，只有第一类是故障
+
+| 桶 | 含义 | 是不是 bug |
+| --- | --- | --- |
+| foreign | 出现别库类名前缀（`el-` 组件里冒出 `arco-btn`） | **是，硬断言必须为 0** |
+| error | 渲染抛异常 | 看是否在 `PARENT_REQUIRED` 名单里 |
+| empty | 渲染了但没有本库类名 | 子组件 / 纯逻辑组件 / 默认关闭的弹层，正常 |
+| ok | 渲染出本库类名 | 正常 |
+
+### 实测基线（2026-12-06）
+
+| 库 | 总数 | ok | empty | error | foreign |
+| --- | --- | --- | --- | --- | --- |
+| element | 112 | 83 | 13 | 16 | **0** |
+| antd | 136 | 98 | 28 | 10 | **0** |
+| naive | 174 | 111 | 30 | 33 | **0** |
+| arco | 129 | 109 | 20 | 0 | **0** |
+
+551 个组件，**没有一个被别的库接走**。这是四库共存真正想守的底线。
+
+`error` 的 59 个全是「脱离父容器」或「缺 provider」的必然报错，不是缺陷：
+
+- `<ElMenuItem>` 必须在 `<el-menu>` 里，`<NCol>` 必须在 `<n-row>` 里，`<AMenuItem>` 必须在 `<a-menu>` 里
+- `ElSelectV2` 缺 `options`、`ACalendar` 缺 `value`
+- naive 的 `useDialog`/`useMessage` 等 7 个 composable + `createDiscreteApi` 必须有对应 provider
+
+名单写死在 `PARENT_REQUIRED` 里：**只有名单内的组件才允许报错**，名单外报错就红 —— 这样库升级引入真实故障时能被抓到。
+
+### 发现的脏数据：naive 往注册表塞了非组件
+
+`app.use(naive)` 会把这 14 个不是组件的东西注册成 `N*`：
+
+```
+Nundefined  N[object Object]  NheatmapMockData  NtreeGetClickTarget  NpublicDownload
+Nfunction String() { [native code] }  Nfunction String() { [native code] },function Number() { [native code] }
+NcreateDiscreteApi  NuseDialog  NuseDialogReactiveList  NuseLoadingBar  NuseMessage
+NuseModal  NuseModalReactiveList  NuseNotification
+```
+
+前 7 个是纯垃圾（`String`/`Number` 构造函数、`[object Object]`、内部 mock 数据被当成组件导出）；后 8 个是官方 composable/工厂函数，被 install 顺带注册。
+
+不用修，不影响使用（没人会去挂 `NuseMessage`），但测试里要用 `JUNK` 名单把它们排除，否则渲染就崩。**名单数量写死断言**，naive 升级后多塞了东西会立刻红。
+
+Element Plus 也有一条：注册表里有个 key 就叫 `undefined`。antd 和 arco 干净。
+
+### 什么时候会红
+
+- 新库升级后某个组件改名 → `total` 对不上
+- 某库把组件改成内部动态解析 → `foreign` 非空
+- 某库大面积注册失效 → `ok` 掉到基线以下
+- 库升级引入新的必填 props → `error` 里出现名单外的组件
+
+基线数字（ok 下限）跟着实际跑动，改了组件就要同步更新这张表。
 
 `ui-components.test.js` 的断言口径是三条，缺一不可：
 
@@ -146,13 +233,14 @@ element: {
 | 命令 | 耗时 |
 | --- | --- |
 | `npx vitest run tests/unit/ui-components.test.js` | ~2 分 25 秒 |
-| `npx vitest run`（全部 7 个文件） | ~5 分 40 秒 |
+| `npx vitest run tests/unit/ui-registry.test.js` | ~2 分 25 秒（用例本身只要 4.6 秒） |
+| `npx vitest run`（全部 8 个文件） | ~7 分 |
 
 耗时跟用例数基本无关：单个用例只要 1~2 秒，**2 分钟全花在 jsdom 起环境 + 四个库全量加载**（import 占 57%~83%）。所以：
 
-- 日常只改 UI 相关 → 只跑 `ui-components.test.js`。
+- 日常只改 UI 相关 → 跑 `ui-components.test.js` + `ui-registry.test.js`。
 - `-t "element 组件可用"` 只筛 element 那组，**不会更快**（import 是文件级的）。
-- `vitest.config.js` 里已设 `isolate: false`（配 `pool: 'threads'`），让同 worker 复用模块缓存，7 分半降到 5 分 40。若哪天出现「单独跑绿、全量跑红」的串味，先把这个改回 `true` 再定位。
+- `vitest.config.js` 里已设 `isolate: false`（配 `pool: 'threads'`），让同 worker 复用模块缓存，7 分半降到 7 分。若哪天出现「单独跑绿、全量跑红」的串味，先把这个改回 `true` 再定位。
 
 ### jsdom 的四个坑（都踩过，别重复）
 
@@ -165,7 +253,7 @@ element: {
 
 ## 自检清单
 
-1. `npx vitest run` 全绿（95 个用例：命名空间 5 + ElButton 5 + 组件矩阵 71 + 业务 14）。
+1. `npx vitest run` 全绿（99 个用例：命名空间 5 + ElButton 5 + 组件矩阵 71 + 全量注册 4 + 业务 14）。
 2. `npx vite build` 无 `Failed to resolve component` 警告。
 3. 改动涉及存量页面时，截图对比：标题字号、正文字体、列表边距三项没变。
 4. 用了 `<el-button>` 的页面确认 class 是 `el-button ...` 且不含 `arco-btn`。
