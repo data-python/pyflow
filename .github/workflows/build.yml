@@ -155,3 +155,42 @@ jobs:
           }
           Stop-Process -Id $kids -Force -ErrorAction SilentlyContinue
           Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+
+  release:
+    name: release (${{ github.ref_name }})
+    needs: build
+    # 只有推 tag 才发 release，手动触发只留 artifact
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: assets
+
+      - name: 重新压缩 macOS / Linux 产物
+        shell: bash
+        run: |
+          set -euo pipefail
+          # artifact 上传会丢可执行位和符号链接，重新打包前先补回来
+          chmod +x assets/pyflow-linux/pyflow-*/pyflow-2026* 2>/dev/null || true
+          chmod +x assets/pyflow-macos/pyflow-*.app/Contents/MacOS/pyflow-2026* 2>/dev/null || true
+
+          # .app 里有符号链接，必须 -y 保留，否则包结构坏掉
+          (cd assets/pyflow-macos && zip -qry ../pyflow-macos.zip .)
+          # Linux 用 tar 保权限和软链
+          (cd assets/pyflow-linux && tar -czf ../pyflow-linux.tar.gz .)
+
+          ls -lh assets/*.zip assets/*.tar.gz assets/pyflow-windows/*.exe
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          name: pyflow ${{ github.ref_name }}
+          draft: false
+          prerelease: false
+          generate_release_notes: true
+          files: |
+            assets/pyflow-windows/*.exe
+            assets/pyflow-macos.zip
+            assets/pyflow-linux.tar.gz
