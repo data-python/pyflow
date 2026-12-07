@@ -1,6 +1,6 @@
 ---
 name: ui-libs
-description: pyflow 前端四套 UI 库（Arco Design Vue / Element Plus / Ant Design Vue / Naive UI）共存的命名空间、样式引入、按需配置与已知冲突规避。新增页面选库、安装升级任一 UI 库、排查组件样式串味或 ElButton 渲染成 Arco 按钮时读。
+description: pyflow 前端四套 UI 库（Arco Design Vue / Element Plus / Ant Design Vue / Naive UI）共存的命名空间、样式引入、按需配置、组件可用性测试矩阵与已知冲突规避。新增页面选库、安装升级任一 UI 库、加组件测试、排查组件样式串味或 ElButton 渲染成 Arco 按钮时读。
 ---
 
 # 四套 UI 库共存规范
@@ -20,7 +20,7 @@ description: pyflow 前端四套 UI 库（Arco Design Vue / Element Plus / Ant D
 | ant-design-vue | 4.2.6 | `<a-button>` | cssinjs 运行时注入，**不需要**样式文件 |
 | naive-ui | 2.45.3 | `<n-button>` | css-render 运行时注入，**没有**样式文件 |
 
-升级前先跑 `npx vitest run tests/unit/ui-libs.test.js tests/unit/el-button.test.js`，它们守的就是这几张表。
+升级前先跑 `npx vitest run`（约 5 分 40 秒），三张表都有对应的守护测试，详见下面「测试矩阵」。
 
 ## 命名空间矩阵（实测 551 个组件，两两无交集）
 
@@ -110,9 +110,62 @@ Ant 与 Arco 都叫 `a-button`，任何"按需 + 全局注册"的组合都必须
 
 同一页面别混三套以上，按钮和表单控件尽量一套到底，否则圆角、字号、间距会明显不齐。
 
+## 测试矩阵
+
+三个文件分工，别乱放：
+
+| 文件 | 守什么 | 用例数 |
+| --- | --- | --- |
+| `tests/unit/ui-libs.test.js` | 命名空间：各库核心组件按约定前缀注册、四库注册名两两无交集、Arco 占用了 `Button` | 5 |
+| `tests/unit/el-button.test.js` | ElButton 劫持修复：渲染成 Element、Arco 仍正常、disabled/loading、**不注册就会坏的回归基准** | 5 |
+| `tests/unit/ui-components.test.js` | 组件可用性矩阵：四库各 14~15 个组件挂载 + 4 个弹层 + 8 个 v-model 双向绑定 | 71 |
+
+`ui-components.test.js` 的断言口径是三条，缺一不可：
+
+1. 容器 `innerHTML.length > 20` —— 挡住「组件没渲染、只剩一个注释节点」。
+2. 出现本库的类名前缀（`el-` / `ant-` / `n-` / `arco-`）—— 挡住「被别的库接走」。
+3. `foreignLibs(container, 自己)` 为空 —— 挡住「别的库的类名混进来」。
+
+第 2、3 条是这套测试真正的价值：光断言「渲染出来了」抓不到劫持，必须断言**是谁渲染的**。
+
+### 加一个组件
+
+在 `CASES` 对应库里加一行即可，其余不用动：
+
+```js
+element: {
+  // 名字: [组件, 必需的 props, 可选 { noChild | content }]
+  Cascader: [ElCascader, { options: [] }],
+}
+```
+
+挂载矩阵会装齐四个库（`ALL`），所以任何新的串味都会立刻红。
+
+### 跑法与耗时（实测）
+
+| 命令 | 耗时 |
+| --- | --- |
+| `npx vitest run tests/unit/ui-components.test.js` | ~2 分 25 秒 |
+| `npx vitest run`（全部 7 个文件） | ~5 分 40 秒 |
+
+耗时跟用例数基本无关：单个用例只要 1~2 秒，**2 分钟全花在 jsdom 起环境 + 四个库全量加载**（import 占 57%~83%）。所以：
+
+- 日常只改 UI 相关 → 只跑 `ui-components.test.js`。
+- `-t "element 组件可用"` 只筛 element 那组，**不会更快**（import 是文件级的）。
+- `vitest.config.js` 里已设 `isolate: false`（配 `pool: 'threads'`），让同 worker 复用模块缓存，7 分半降到 5 分 40。若哪天出现「单独跑绿、全量跑红」的串味，先把这个改回 `true` 再定位。
+
+### jsdom 的四个坑（都踩过，别重复）
+
+1. **Arco DatePicker**：不传 `value` 直接渲染空；传了默认插槽会被它当成「自定义触发器」，把内容整个吃掉、picker 不出现。所以 `CASES.arco.DatePicker` 同时给了 `value` 和 `{ noChild: true }`。
+2. **弹层要等**：`ElDialog` / `ArcoModal` 一次 `nextTick` 后才出现；Naive 的 `NModal` 走 `lazy-teleport`，还要再等一个 `setTimeout 0`。断言一律查 `document.body`，不是 `container`。
+3. **Naive 的 NModal 只认元素内容**：纯文本插槽不落地，要传 `h('div', ...)`。
+4. **Element Plus 的 default 导出没有组件**：`import ElementPlus from 'element-plus'` 只有 `version` / `install`，取组件必须命名导入 `import { ElButton } from 'element-plus'`。Arco 的 default 是带组件的，别类推。
+
+另外 `tests/setup.js` 已经补了 `matchMedia` / `ResizeObserver` / `IntersectionObserver` / `scrollTo`，Arco 的响应式布局和弹层依赖它们，删了会大面积挂。
+
 ## 自检清单
 
-1. `npx vitest run tests/unit/ui-libs.test.js tests/unit/el-button.test.js` 全绿（命名空间没被侵占、ElButton 没被劫持）。
+1. `npx vitest run` 全绿（95 个用例：命名空间 5 + ElButton 5 + 组件矩阵 71 + 业务 14）。
 2. `npx vite build` 无 `Failed to resolve component` 警告。
 3. 改动涉及存量页面时，截图对比：标题字号、正文字体、列表边距三项没变。
 4. 用了 `<el-button>` 的页面确认 class 是 `el-button ...` 且不含 `arco-btn`。
