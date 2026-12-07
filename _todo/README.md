@@ -18,6 +18,12 @@
 | [20261207-hp.md](20261207-hp.md) | 接口调试：Hoppscotch 引入取舍（★81k，MIT） | 不整站引入（要 Node+Postgres+Redis）；自建 Vue3 面板 + Python `requests` 执行层，顺带干掉 CORS 与自签证书 |
 | [20261207-ex.md](20261207-ex.md) | Excalidraw 引入（手绘白板，★137k，MIT） | 可引：npm 包 + React root，全仓唯一 React 点；+1.1MB gzip，资源默认走 `esm.sh` 必须自托管，中文字体 Xiaolai 13MB |
 | [20261207-pdf.md](20261207-pdf.md) | PDF 能力选型：BentoPDF / Stirling-PDF / Python 侧 | **BentoPDF 是 AGPL 不能进专有软件**；Stirling-PDF 是 Java 不是 Python；主推 Python 侧 pypdf+pikepdf，前端只做 pdf.js 预览 |
+| [20261207-rn.md](20261207-rn.md) | **批量重命名**（三个场景的公共底座） | 模板 + 预处理管道，不搞勾选框；预览与执行走同一份规则；两阶段改名解循环冲突；必带撤销 |
+| [20261207-iv.md](20261207-iv.md) | 本地发票 / 票据整理 | 优先吃数电票 **XML**（纯结构化），PDF 文本层兜底；OFD/OCR 不做；同票多格式按发票号合并，红冲按负数 |
+| [20261207-md.md](20261207-md.md) | Markdown / 笔记批量转换 + 图床本地化 | 图床本地化是刚需（9 种写法都要认，Referer 按域名反推）；md→html 用现成 vditor；docx/pdf 不做 |
+| [20261207-rp.md](20261207-rp.md) | 特定格式报表导出 | 不猜格式，做模板机制（列/分组/汇总）；openpyxl + csv，**不引 pandas**；公式不写只写值 |
+
+**这四个场景有依赖关系**：`rn`（批量重命名）是底座，`iv`（发票改名归档）和 `md`（图片按哈希改名）都要调它，所以动手顺序是 **rn → iv → md → rp**；`rp` 只是把 `iv` 的输出导成台账，排在最后不会阻塞别的。
 
 调研时间 2026-12-07，环境：pywebview 6.2.1 + Python 3.14.10 + Windows/WebView2；Panel 部分在 Python 3.12.11 容器里实测（panel 1.11.2 / bokeh 3.10.2）；`web.md` 的能力边界在 Chromium 1248 里对真实 `dist/` 实测。
 
