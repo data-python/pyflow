@@ -41,7 +41,8 @@
     "build:windows": ".\\pyenv\\Scripts\\pyinstaller --clean --distpath build --workpath build\\.tmp .\\pyapp\\spec\\windows.spec",
     "build:macos": "./pyenv/bin/pyinstaller --clean --distpath build --workpath build/.tmp ./pyapp/spec/macos.spec",
     "build:linux": "./pyenv/bin/pyinstaller --clean --distpath build --workpath build/.tmp ./pyapp/spec/linux.spec",
-    "build:folder": "shx rm -rf build && vite build && .\\pyenv\\Scripts\\pyinstaller --clean --distpath build --workpath build\\.tmp .\\pyapp\\spec\\windows-folder.spec"
+    "build:folder": "shx rm -rf build && vite build && .\\pyenv\\Scripts\\pyinstaller --clean --distpath build --workpath build\\.tmp .\\pyapp\\spec\\windows-folder.spec",
+    "ui:libs": "node scripts/ui-scan.mjs"
   },
   "dependencies": {
     "ali-oss": "6.23.0",

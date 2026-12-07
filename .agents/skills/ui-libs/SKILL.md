@@ -79,7 +79,90 @@ Antd v4 的组件样式走 cssinjs，**不依赖**这个 reset。真需要基础
 
 Element Plus 的 `dist/index.css` 则安全：不含裸的 `html`/`body`/`h1` 规则，只有 `.el-*` 和 `:root` 变量，实测引入前后页面截图一致。
 
-## 体积：全量 vs 按需
+## 按需打包：dev 全量，build 只打用到的库
+
+这是当前采用的方案，它同时满足两个互相冲突的诉求：**开发时四库全在，随便粘页面就能预览；打包时不背用不到的库**。
+
+### 机制：虚拟模块 + 构建期扫描
+
+`vite.config.js` 里注册一个虚拟模块 `virtual:ui-libs`，它在两种模式下吐不同的内容：
+
+| 模式 | 返回 | 结果 |
+| --- | --- | --- |
+| `vite serve`（dev） | 固定四库 | 四库全量注册，任意页面即插即用 |
+| `vite build` | 扫描 `src/**` 后实际用到的库 | 没选中的库**不进模块图**，零字节进产物 |
+
+`src/main.js` 只做一件事：
+
+```js
+import { uiLibs } from 'virtual:ui-libs'
+for (const [plugin, options] of uiLibs) app.use(plugin, options)
+app.use(NativeTags)  // 必须在 Arco 之后
+```
+
+**为什么不能只写 `if (import.meta.env.DEV)`**：静态 `import ElementPlus from 'element-plus'` 在文件顶部，即使放进死分支，import 语句仍然参与打包，wheel 分不掉。必须让模块图本身不含它 —— 这就是虚拟模块的作用。
+
+### 判定规则（`scripts/ui-scan.mjs`）
+
+| 命中 | 归库 |
+| --- | --- |
+`<el-` 或 `from 'element-plus'` | element
+`<a-` 或 `from 'ant-design-vue'` | antd
+`<n-` 或 `from 'naive-ui'` | naive
+裸名 `<Button>` 等 PascalCase，或 `from '@arco-design/web-vue'` | arco
+
+裸名一律算 Arco，和「默认用 Arco」的策略一致。原生 `<a href>` 是小写开头，不会被误判成 `<a-input>`（有单测守）。
+
+看当前推断结果：
+
+```bash
+node scripts/ui-scan.mjs   # 或 npm run ui:libs
+```
+
+### 强制指定
+
+```bash
+UI_LIBS=all     npx vite build   # 四库全打（保守，最稳）
+UI_LIBS=none    npx vite build   # 一个不打（最小骨架）
+UI_LIBS=arco,element npx vite build
+```
+
+未知库名直接抛错，不静默忽略。
+
+### 实测（2026-12-07，同一份源码）
+
+| 方案 | JS 分块 | JS 合计 | CSS 合计 |
+| --- | --- | --- | --- |
+| 默认（扫描 = arco） | `ui-arco` 844.79 kB | 约 883 kB | 396.83 kB |
+| `UI_LIBS=all` | arco 739 + element 849 + naive 1,296 + antd 1,457 | 4,341 kB | 759.2 kB |
+| `UI_LIBS=none` | 仍剩 95.5 kB | — | — |
+
+产物按库单独分块（`ui-arco` / `ui-element` / `ui-antd` / `ui-naive`），`ls dist/assets | grep ui-` 一眼能看出打进去了几套。
+
+**`UI_LIBS=none` 也不是 0**：`src/pages` 里有对 Arco 的**直接 import**（`Message`、`Notification`、`es/icon` 的图标），这些是普通代码依赖，扫描器认的是 import 语句，该打还得打。想让 none 真的归零，得先把这些直接 import 挪掉。
+
+### 什么时候会漏库（重要）
+
+静态扫描只看**源码文本**。如果某个三方页面是**运行时动态加载**的（远程 HTML / 远程 Vue 文件 / 组件库在运行时挂载），扫描器根本看不见它用了什么，构建就会漏。
+
+两种情况不同，别混：
+
+- 页面**编进源码**（`src/pages/xxx.vue`）→ 扫描能抓到，自动打包，无需配置。
+- 页面**运行时拉取**（远程 URL、后端下发）→ 必须 `UI_LIBS=all`，或者在 `UI_LIBS` 里显式列出，否则线上缺组件、页面静默变空白。
+
+### 验证产物有没有漏/多
+
+```bash
+npx vite build
+ls dist/assets | grep '^ui-'                    # 应该只有你期望的那几个
+grep -rl -- '--el-color-primary' dist/assets     # element 是否混入（0 = 没混）
+grep -rl -- 'n-config-provider'  dist/assets     # naive 是否混入
+grep -rl -- 'css-dev-only-do-not-override' dist/assets  # antd 是否混入
+```
+
+别用 `grep 'el-button'` 这种判断 —— `cancel-button`、`searchfield-cancel-button` 会误报。
+
+## 体积参考
 
 同一次 `vite build` 实测（pyflow，含 monaco/vditor 分包）：
 
@@ -88,29 +171,9 @@ Element Plus 的 `dist/index.css` 则安全：不含裸的 `html`/`body`/`h1` �
 | 基线（仅 Arco） | 880.93 kB | 257 kB | 397.52 kB | 49 kB |
 | 四库全量 `app.use` | 4,395.74 kB | 1,278 kB | 759.89 kB | 97 kB |
 
-全量注册一次涨 3.5MB JS（+1MB gzip）。桌面端本地加载不致命，但首屏解析会慢，能在意就在意。
+全量注册一次涨 3.5MB JS（+1MB gzip）。桌面端本地加载不致命，但首屏解析会慢。现在默认走扫描，只有接了用别家库的页面才会涨。
 
-**但在这个仓库里不要为了体积改成按需**。四库共存的目的就是随时能接三方页面，按需注册意味着每来一个新页面都要补 `app.use` 和样式导入，接入成本直接回来了。3.5MB 换「页面搬进来就能跑」，对桌面端是划算的。
-
-按需写法（实验工程实测：四库各取 button/input/select，主包 869.86 kB、CSS 174 kB）：
-
-```js
-// Element Plus：组件 + 逐组件样式，base 必备
-import { ElButton, ElInput } from 'element-plus'
-import 'element-plus/es/components/base/style/css'
-import 'element-plus/es/components/button/style/css'
-import 'element-plus/es/components/input/style/css'
-
-// Ant Design Vue：组件自带 cssinjs，引样式反而是错的
-import { Button as AntButton } from 'ant-design-vue'
-
-// Naive UI：无样式文件
-import { NButton } from 'naive-ui'
-
-// Arco：目录里只有 css.js（内部已 import 基础 style/index.css），显式写后缀最稳
-import { Button as ArcoButton } from '@arco-design/web-vue'
-import '@arco-design/web-vue/es/button/style/css.js'
-```
+**不要为了省体积改成「按组件按需」**（`import { ElButton } from 'element-plus'` + 逐组件样式）。那样每接一个新页面都要补 import 和样式，接入成本直接回来了。按库粒度按需已经够用。
 
 Ant 与 Arco 都叫 `a-button`，任何"按需 + 全局注册"的组合都必须显式改名：`app.component('AntButton', AntButton)` / `app.component('ArcoButton', ArcoButton)`。
 
@@ -179,8 +242,9 @@ if (!isAbsent(props.currentPage) && !hasCurrentPageListener) return false  // �
 | `tests/unit/ui-registry.test.js` | **全量注册冒烟**：551 个注册组件逐个渲染，不许串库 | 4 |
 | `tests/unit/ui-pages.test.js` | **三方页面接入**：四库各一整页（表单+表格+分页+弹窗）+ 四库同页混装 | 11 |
 | `tests/unit/ui-parents.test.js` | **父容器类组件的上下文可用性**：Menu/Tabs/Select/Steps/Dropdown/Upload/Collapse 等 68 组父子树 | 68 |
+| `tests/unit/ui-scan.test.js` | **打包判定**：前缀识别、裸名归 Arco、原生 `<a>` 不误判、`UI_LIBS` 覆盖与未知库名报错 | 13 |
 
-分工：`ui-libs` / `el-button` 守机制，`ui-components` 管单个组件「用得对不对」，`ui-registry` 管「有没有被抢」，`ui-pages` 管「整页搬进来能不能跑」，`ui-parents` 管「必须挂在父容器里那批能不能真用」。
+分工：`ui-libs` / `el-button` 守机制，`ui-components` 管单个组件「用得对不对」，`ui-registry` 管「有没有被抢」，`ui-pages` 管「整页搬进来能不能跑」，`ui-parents` 管「必须挂在父容器里那批能不能真用」，`ui-scan` 管「打包时该带哪几套」。
 
 **加组件时优先加 `ui-pages`**：一个页面级用例比十个单词件用例更能暴露真实问题——`ElPagination` 静默渲染空就是整页用例抓到的，单组件用例抓不到（它没有 props 就不触发校验）。
 
@@ -346,7 +410,8 @@ element: {
 
 ## 自检清单
 
-1. `npx vitest run` 全绿（179 个用例：命名空间 5 + ElButton 5 + 组件矩阵 71 + 全量注册 4 + 页面接入 11 + 父容器 68 + 业务 14，另有 1 个 skip）。
+1. `npx vitest run` 全绿（192 个用例：命名空间 5 + ElButton 5 + 组件矩阵 71 + 全量注册 4 + 页面接入 11 + 父容器 68 + 扫描器 13 + 业务 14，另有 1 个 skip）。
+2. `npx vite build` 后 `ls dist/assets | grep '^ui-'`，只该出现源码用到的那几套。
 
 ## 覆盖率现状（诚实版）
 
