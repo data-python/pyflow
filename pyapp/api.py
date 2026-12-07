@@ -21,7 +21,8 @@ from utils.extract_news_utils import extract_html, extract_news
 from utils.extract_urls_utils import extract_url
 from utils.handright_utils import get_handwrite
 from utils.image_upload_utils import (default_dir, list_images, open_dir,
-                                      save_base64_images, save_local_images)
+                                      preview_data_url, save_base64_images,
+                                      save_local_images)
 from utils.open_path_utils import open_path
 from utils.pdf_outline_utils import gen_pdf_outlines
 from utils.remove_bg_utils import remove_bg
@@ -191,6 +192,10 @@ class API:
 
     def listUploadImages(self, dirPath):
         return list_images(dirPath)
+
+    def previewImage(self, path):
+        '''点缩略图看大图：file:// 在 WebView 里被拦，只能回大尺寸 data URL'''
+        return preview_data_url(path)
 
     def openUploadDir(self, dirPath):
         return open_dir(dirPath)

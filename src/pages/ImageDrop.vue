@@ -54,7 +54,15 @@
 
   <Card v-if="results.length" style="margin-top: 10px;" title="本次上传">
     <div v-for="(item, i) in results" :key="i" class="item">
-      <img v-if="item.thumb" :src="item.thumb" class="thumb" alt="" />
+      <img
+        v-if="item.thumb"
+        :src="item.thumb"
+        class="thumb"
+        :class="{ 'thumb-click': item.ok, 'thumb-busy': previewPath === item.path }"
+        :title="item.ok ? '点击预览' : item.error"
+        alt=""
+        @click="item.ok && preview(item)"
+      />
       <div v-else class="thumb thumb-empty">无预览</div>
       <div class="item-main">
         <div class="item-name">
@@ -81,8 +89,17 @@
     </template>
     <div v-if="!existing.length" class="empty">还没有文件</div>
     <div v-for="f in existing.slice(0, 12)" :key="f.path" class="item">
-      <img v-if="f.thumb" :src="f.thumb" class="thumb" alt="" />
-      <div v-else class="thumb thumb-empty">IMG</div>
+      <img
+        v-if="f.thumb"
+        :src="f.thumb"
+        class="thumb thumb-click"
+        :class="{ 'thumb-busy': previewPath === f.path }"
+        title="点击预览"
+        alt=""
+        @click="preview(f)"
+      />
+      <div v-else class="thumb thumb-empty thumb-click" :class="{ 'thumb-busy': previewPath === f.path }"
+           title="点击预览" @click="preview(f)">IMG</div>
       <div class="item-main">
         <div class="item-name">{{ f.name }}</div>
         <div class="item-meta">{{ prettySize(f.size) }}</div>
@@ -95,6 +112,8 @@
 <script setup>
 import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
 import { Message } from '@arco-design/web-vue'
+// viewer.js 的 Vue 3 封装；browser 入口自带 viewerjs 样式，不用再单独 import css
+import { useViewer } from 'v-viewer'
 
 const tableName = 'ImageDrop'
 const MAX = 50 * 1024 * 1024
@@ -114,6 +133,52 @@ const prettySize = (n) => {
   if (n < 1024) return `${n} B`
   if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`
   return `${(n / 1024 / 1024).toFixed(1)} MB`
+}
+
+// —— 点缩略图看大图（viewer.js 的 Vue 3 封装）——
+// 只取被点的那一张：目录里十几张原图全预取，内存和 IPC 都不值当。
+// 缩略图只有 96px，直接喂给 viewer 是糊的，所以由 Python 现读一份大图 data URL。
+const previewPath = ref('')
+const previewImages = ref([])
+const { show: openViewer } = useViewer({
+  images: () => previewImages.value,
+  options: {
+    navbar: false,
+    title: true,
+    // viewer 要等 CSS 过渡的 transitionend 才 bind 键盘和工具栏，过渡没跑起来就只剩
+    // 「能看不能点」，为一次淡入赌这个不值当，直接关掉
+    transition: false,
+    maxZoomRatio: 8,
+    toolbar: {
+      zoomIn: 1,
+      zoomOut: 1,
+      oneToOne: 1,
+      reset: 1,
+      rotateLeft: 1,
+      rotateRight: 1,
+      flipHorizontal: 1,
+      flipVertical: 1,
+    },
+  },
+})
+
+// viewer.js 自带 Esc 关闭和点空白关闭，keyboard 默认开，不用自己补
+const preview = async (item) => {
+  if (!hasApi.value) return Message.warning('不在 pywebview 里运行，读不到原图')
+  if (!item?.path) return Message.warning('没有本地路径，预览不了')
+  if (previewPath.value) return
+  previewPath.value = item.path
+  try {
+    const res = await window.pywebview.api.previewImage(item.path)
+    if (!res?.ok) return Message.error(res?.error || '读取原图失败')
+    // 尺寸 viewer 自己会补在标题后面，这里只给文件名和大小，别写重
+    previewImages.value = [{ src: res.src, alt: `${res.name} · ${prettySize(item.size)}` }]
+    openViewer(0)
+  } catch (err) {
+    Message.error(String(err))
+  } finally {
+    previewPath.value = ''
+  }
 }
 
 const refreshExisting = async () => {
@@ -387,6 +452,20 @@ const pickFiles = async () => {
   background: var(--color-fill-2);
   color: var(--color-text-3);
   font-size: 12px;
+}
+
+.thumb-click {
+  cursor: zoom-in;
+  transition: opacity 0.15s;
+}
+
+.thumb-click:hover {
+  opacity: 0.82;
+}
+
+.thumb-busy {
+  cursor: progress;
+  opacity: 0.4;
 }
 
 .item-main {

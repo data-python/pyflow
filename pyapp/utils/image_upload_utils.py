@@ -13,13 +13,29 @@ import re
 import shutil
 from pathlib import Path
 
-from PIL import Image, UnidentifiedImageError
+from PIL import Image, ImageOps, UnidentifiedImageError
 
 # 固定默认目录：~/Pictures/pyflow-uploads（Windows/macOS 都有 Pictures）
 DEFAULT_DIR = Path.home() / 'Pictures' / 'pyflow-uploads'
 
 # base64 解出来超过这个大小就不收，避免前端一次性塞爆内存
 MAX_BYTES = 50 * 1024 * 1024
+
+# 预览：原图不超过这个大小就直接发原始字节（gif 才保得住动画），超了才缩图
+PREVIEW_RAW_MAX = 12 * 1024 * 1024
+# 缩图后的最长边（viewer 里再放大就是糊的了，够看细节即可）
+PREVIEW_MAX_EDGE = 1600
+
+# 浏览器能直接画的格式，才走原图直发；tiff 之类只能先转 JPEG
+RAW_MIME = {
+    '.png': 'image/png',
+    '.jpg': 'image/jpeg',
+    '.jpeg': 'image/jpeg',
+    '.gif': 'image/gif',
+    '.webp': 'image/webp',
+    '.bmp': 'image/bmp',
+    '.ico': 'image/x-icon',
+}
 
 # Pillow 识别出的格式 -> 落盘扩展名
 EXT_BY_FORMAT = {
@@ -81,16 +97,55 @@ def _decode_payload(payload):
     return base64.b64decode(payload, validate=False)
 
 
+def _jpeg_data_url(img, limit, quality):
+    '''把 Pillow 图压到白底 JPEG data URL：缩略图和预览共用一套处理'''
+    img = img.convert('RGBA')
+    img.thumbnail(limit)
+    canvas = Image.new('RGBA', img.size, (255, 255, 255, 255))
+    canvas.alpha_composite(img)
+    buf = io.BytesIO()
+    canvas.convert('RGB').save(buf, 'JPEG', quality=quality, optimize=True)
+    return 'data:image/jpeg;base64,' + base64.b64encode(buf.getvalue()).decode()
+
+
 def _thumb_data_url(raw):
     '''给前端返回一个小缩略图：file:// 被 WebView 拦截，只能走 data URL'''
     with Image.open(io.BytesIO(raw)) as img:
-        img = img.convert('RGBA')
-        img.thumbnail((96, 96))
-        canvas = Image.new('RGBA', img.size, (255, 255, 255, 255))
-        canvas.alpha_composite(img)
-        buf = io.BytesIO()
-        canvas.convert('RGB').save(buf, 'JPEG', quality=70)
-    return 'data:image/jpeg;base64,' + base64.b64encode(buf.getvalue()).decode()
+        return _jpeg_data_url(img, (96, 96), 70)
+
+
+def preview_data_url(image_path, max_edge=PREVIEW_MAX_EDGE):
+    '''预览用的大图 data URL。
+
+    页面里的 <img> 只能用 data URL（file:// 被 WebView 拦），但缩略图只有 96px，
+    直接拿去预览就是糊的。原图小于 PREVIEW_RAW_MAX 时直发原始字节（gif 动画、
+    png 透明都原样保留），超了才等比缩到 max_edge 转 JPEG —— 50MB 的原图
+    转成 base64 塞给渲染进程会直接卡死。
+    '''
+    path = Path(image_path or '').expanduser()
+    if not path.is_file():
+        raise ValueError('文件不存在或无权访问')
+    ext = path.suffix.lower()
+    raw = path.read_bytes()
+    mime = RAW_MIME.get(ext)
+    try:
+        # 直发前只读文件头验真，不解码像素，大图也是毫秒级
+        with Image.open(io.BytesIO(raw)) as img:
+            width, height = img.size
+        if mime and len(raw) <= PREVIEW_RAW_MAX:
+            return {'ok': True, 'src': f'data:{mime};base64,' + base64.b64encode(raw).decode(),
+                    'name': path.name, 'path': str(path), 'width': width, 'height': height,
+                    'size': len(raw), 'scaled': False}
+        with Image.open(path) as img:
+            img = ImageOps.exif_transpose(img)
+            width, height = img.size
+            src = _jpeg_data_url(img, (max_edge, max_edge), 88)
+    except UnidentifiedImageError:
+        raise ValueError(NOT_IMAGE_MSG) from None
+    except OSError as ex:
+        raise ValueError(f'图片已损坏或读取失败：{ex}') from None
+    return {'ok': True, 'src': src, 'name': path.name, 'path': str(path),
+            'width': width, 'height': height, 'size': len(raw), 'scaled': True}
 
 
 def _save_bytes(raw, original_name, target_dir):
