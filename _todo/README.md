@@ -6,14 +6,43 @@
 
 | 文件 | 内容 | 结论 |
 | --- | --- | --- |
+| [20261207-web.md](20261207-web.md) | **基线**：pyflow 的 Web 平台能力边界（实测） | 打包后走 pywebview 内置 `127.0.0.1` 服务（不是 `file://`，后者 ES module 直接被 CORS 拒载）；有 secure context、没有 `crossOriginIsolated`，`SharedArrayBuffer` 不可用，内置服务不设 COOP/COEP 且无开关 |
 | [20261207-ds.md](20261207-ds.md) | 仿 DeepSeek-Desktop，把 DeepSeek 做成应用里的一个页签 | iframe 走不通（站点 CSP 禁嵌套），只能"路由页入口 + 独立原生子窗口"，可做 |
 | [20261207-pw.md](20261207-pw.md) | pywebview 官方 examples 搬运清单 | 66 个示例筛出 6 条 P0，最缺的是保存对话框、下载放行、多窗口 |
 | [20261207-rf.md](20261207-rf.md) | reflex-desktop-app 的桥接方式对现有实现的参考价值 | 对"文件对话框"零参考（该仓库没有这段代码）；窗口桥有 3 点可抄，反射式调用不能抄 |
 | [20261207-pn.md](20261207-pn.md) | Panel 看板：后台线程起 FastAPI+uvicorn，pywebview 承载 | 能跑通（ws 会话、端口反查、1s 冷启动均实测），代价是 +100MB 体积；页签 iframe 需配 `websocket_origin`，否则空白 |
 | [20261207-qt.md](20261207-qt.md) | Linux 端 Qt 绑定从 PyQt5（GPLv3）换成 PySide6（LGPLv3） | 已落地（706→639MB、glibc 2.34、LGPL 物料随包）；剩真机/Wayland、JS bridge 回归、Win/mac 复测 |
 | [20261207-ot.md](20261207-ot.md) | 复刻 OmniTools 的日常小工具（130 个工具目录） | 不全搬：按"工具组"合并成约 14 个页签，分四批；B1 只做 JSON/编码/文本（零依赖），音视频 21 个不做，PDF 后置 |
+| [20261207-cc.md](20261207-cc.md) | CyberChef 复刻（★36.7k，Apache-2.0） | 不嵌整站：506 个 operation 是干净 ESM 类，vendor 源码按需 import；先做 25 个编码/哈希，Magic 与图像/取证类不做 |
+| [20261207-tf.md](20261207-tf.md) | transform 复刻（★9.3k，MIT） | 65 个转换页只取 8 个（JSON→TS/Zod/Schema/YAML、YAML/TOML/XML→JSON、CSS→Tailwind），其余是 GraphQL/Flow 生态，用不上 |
+| [20261207-hp.md](20261207-hp.md) | 接口调试：Hoppscotch 引入取舍（★81k，MIT） | 不整站引入（要 Node+Postgres+Redis）；自建 Vue3 面板 + Python `requests` 执行层，顺带干掉 CORS 与自签证书 |
+| [20261207-ex.md](20261207-ex.md) | Excalidraw 引入（手绘白板，★137k，MIT） | 可引：npm 包 + React root，全仓唯一 React 点；+1.1MB gzip，资源默认走 `esm.sh` 必须自托管，中文字体 Xiaolai 13MB |
+| [20261207-pdf.md](20261207-pdf.md) | PDF 能力选型：BentoPDF / Stirling-PDF / Python 侧 | **BentoPDF 是 AGPL 不能进专有软件**；Stirling-PDF 是 Java 不是 Python；主推 Python 侧 pypdf+pikepdf，前端只做 pdf.js 预览 |
 
-调研时间 2026-12-07，环境：pywebview 6.2.1 + Python 3.14.10 + Windows/WebView2；Panel 部分在 Python 3.12.11 容器里实测（panel 1.11.2 / bokeh 3.10.2）。
+调研时间 2026-12-07，环境：pywebview 6.2.1 + Python 3.14.10 + Windows/WebView2；Panel 部分在 Python 3.12.11 容器里实测（panel 1.11.2 / bokeh 3.10.2）；`web.md` 的能力边界在 Chromium 1248 里对真实 `dist/` 实测。
+
+## 许可红线（pyflow 是专有软件，2026-12-07 复核）
+
+`LICENSE` 原文是"Copyright (c) 2026 luo0412. All rights reserved. / 专有软件"。所以**看中一个项目先看许可，再看好不好用**：
+
+| 项目 | 许可 | 判断 |
+| --- | --- | --- |
+| BentoPDF | **AGPL-3.0**（内置的 PyMuPDF WASM 也是 AGPL） | **不能打包分发**。只借功能清单，不搬代码 |
+| PyMuPDF（Python 包） | **AGPL-3.0** / 商业授权 | **不装**。`pip install pymupdf` 会静默引入 AGPL |
+| CyberChef | Apache-2.0 | 可用，保留文件头 `@license` 与 NOTICE |
+| transform / Hoppscotch / Excalidraw / pypdf / pdf-lib | MIT / BSD-3 | 可用，保留版权声明 |
+| pdf.js | Apache-2.0 | 可用，保留 NOTICE |
+| pikepdf | MPL-2.0 | 可用（只约束它自己的源文件，不传染调用方） |
+| Stirling-PDF | MIT + `proprietary`/`saas`/`engine` 另授 | 主体能用，但那三个目录动手前必读其 LICENSE |
+
+顺带一条已经在踩的：Linux 侧 Qt 绑定必须是 PySide6（LGPLv3），不能是 PyQt5（GPLv3），同一个理由。
+
+## 这批新页面的既有约定
+
+1. 组件库：**原生 Vue3 优先 → Element Plus 次之**，Arco / Antd / Naive 不进新页面（存量页面仍是 Arco 裸名主力，不冲突）。
+2. 单页优先：一个页签里用分段控件切子功能，不做"每个小功能一条路由"。
+3. 纯逻辑进 `src/tools/_lib/`，页面只做 UI——纯函数单测比挂载组件快两个数量级。
+4. 第三方静态资源（字体、wasm、cmap）一律进 `public/` 自托管，**不许运行时从 CDN 拉**（离线桌面壳会白屏）。Excalidraw 的 `EXCALIDRAW_ASSET_PATH`、BentoPDF 的 jsDelivr、pdf.js 的 cmap 都是这个坑。
 
 ## 三条已被否掉的路
 
