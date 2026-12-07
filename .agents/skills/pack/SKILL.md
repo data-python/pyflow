@@ -1,6 +1,6 @@
 ---
 name: pack
-description: 用 pyinstaller spec 把 pyflow 打成 Windows 单文件 exe、文件夹版或带控制台的预览版，以及 Linux onedir 版，并验收产物（进程存活、内置 http server 静态资源可访问、可选全路由冒烟）。也覆盖 Linux 的 Qt 绑定许可、glibc 门槛与 xcb 运行库问题。
+description: 用 pyinstaller spec 把 pyflow 打成 Windows 单文件 exe、文件夹版或带控制台的预览版，以及 Linux onedir 版，并验收产物（进程存活、内置 http server 静态资源可访问、可选全路由冒烟）。也覆盖 Linux 的 Qt 绑定许可、glibc 门槛与 xcb 运行库问题，以及"改用系统 WebKitGTK 压体积"这一备选后端的实测数据与切换代价。
 ---
 
 # pyflow 打包与产物验收
@@ -80,6 +80,36 @@ import -window root /tmp/shot.png     # ImageMagick，缺则 apt install imagema
 ```
 
 看得到侧栏 `[0-5]系统信息 / [0-6]SQL查询 ...` 与中文标题才算过。Wayland 会话走 wayland 插件，与 xcb 是两条路径，本机 xvfb 覆盖不到，需要真机跑。
+
+### 备选后端：系统 WebKitGTK（2026-12 实测，**当前未采用**）
+
+不打包 QtWebEngine、改用用户系统自带的 WebKitGTK，能把 Linux 产物从 639 MB 压到 179 MB。**发布方案维持 PySide6/Qt**，本节是"将来要压体积"的备案与实测记录，切之前先读完代价再决定。
+
+pywebview 6.2.1 的 GTK 后端已自带版本回退，不用自己兼容 4.0：
+
+```python
+try:
+    gi.require_version('WebKit2', '4.1'); gi.require_version('Soup', '3.0')
+except ValueError:
+    gi.require_version('WebKit2', '4.0'); gi.require_version('Soup', '2.4')
+```
+
+**实测可行，链路如下**（Ubuntu 22.04 本机 + Python 3.14）：
+
+1. 系统包缺一不可：`libwebkit2gtk-4.1-0` + `gir1.2-webkit2-4.1` + `gir1.2-gtk-3.0`。只装前者会报 `Namespace WebKit2 not available`，缺 GTK 的 gir 报 `Namespace Gtk not available`——报错不提示缺哪个包。
+2. **PyGObject 必须钉 `==3.50.0`**。3.52+ 的 meson 要求 `girepository-2.0`（GLib 2.80 的新 API），Ubuntu 22.04 只有 `girepository-1.0`（GLib 2.72），`pip install pygobject` 在 metadata 阶段直接失败。3.50.0 能编出 `cp314` wheel。
+3. `webview.start(gui='gtk')` 加载同一份 `dist` 渲染正常，与 Qt 版视觉一致（字体走系统，更贴原生）。
+
+**体积构成（PyInstaller onedir，excludes 排掉 PySide6/shiboken6/QtPy）**：179 MB。`libpython3.14.so` 32 MB、`libicudata.so.70` 28 MB、`cryptography` 的 Rust 扩展 14 MB、`librsvg` 10 MB、`libgtk-3` 8 MB 是被顺带收进来的系统库。**WebKit 本体不进包**：运行时 `/proc/<pid>/maps` 里是 `/usr/lib/x86_64-linux-gnu/libwebkit2gtk-4.1.so.0.19.7`，这 93 MB 由用户系统提供。
+
+**用户侧条件**：GNOME/KDE 桌面发行版自带上述三包，零安装；服务器版、最小化安装、WSL、CI 容器必须自行 `apt install`，属"必须安装才能解决"。
+
+**切之前要认的代价**：
+
+- WebKitGTK 是 Safari 引擎，JS 性能弱于 Chromium。SQL 大结果集、Vditor 大文本渲染会变慢，需实测对比后再定。
+- PyGObject 只能从 24.04 构建机编（GLib 够新），glibc 门槛与 CI runner 版本随之上移；typelib 运行时从系统读，构建机比用户系统新时会崩。
+- **`excludes` 必须显式排 `PySide6` / `shiboken6` / `QtPy`**，否则 pywebview 优先选 qt 后端，打出来还是 Qt 包。
+- 切换前必做的回归：JS bridge 全量（`create_file_dialog` 三模式、拖拽 `_native_drop`、cookie 与自签证书）、10 万行结果集渲染对比、CI 换 runner 后重测体积。
 
 
 ## 验收
