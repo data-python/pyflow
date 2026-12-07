@@ -26,6 +26,7 @@ from utils.image_upload_utils import (default_dir, list_images, open_dir,
 from utils.open_path_utils import open_path
 from utils.pdf_outline_utils import gen_pdf_outlines
 from utils.remove_bg_utils import remove_bg
+from utils import script_runner
 from utils.site_data_utils import active_backend, clear_site_data, storage_dir
 from utils.tinydb_utils import *
 
@@ -62,17 +63,46 @@ class API:
         return '代码执行成功'
 
     def execPyFile(self, pyFilePath, *argv):
+        '''旧接口，保留布尔约定给已有调用方；新页面走 scriptStart 那一组'''
         argv = [str(arg) for arg in argv if arg is not None]
         cmd = [python_executable(), pyFilePath, *argv]
         print(cmd)
 
-        # 用 Popen 而不是 os.system，避免路径带空格时被拆开，也不阻塞事件循环太久
         try:
             code = subprocess.call(cmd)
         except OSError as ex:
             print(f'执行失败: {ex}')
             return False
         return code == 0
+
+    # ---- 用户脚本：可观测执行（解释器探针 / 输出 / 超时取消）----
+
+    def scriptInterpreters(self):
+        '''页面下拉用：当前环境能否执行脚本，以及冻结态可选的候选'''
+        current = script_runner.resolve_interpreter()
+        candidates = script_runner.interpreter_candidates() if getattr(sys, 'frozen', False) else []
+        probed = [script_runner.probe_interpreter(path) for path in candidates]
+        return {'ok': True, 'current': current, 'candidates': probed}
+
+    def chooseScriptInterpreter(self):
+        '''手动指定一个解释器文件，当场探针验证，不合格直接返回错误'''
+        res = self._window.create_file_dialog(
+            webview.FileDialog.OPEN,
+            file_types=('Python (python*.exe;python3;python)', 'All files (*.*)'),
+        )
+        if not res:
+            return {'ok': False, 'error': ''}
+        path = res[0] if isinstance(res, (list, tuple)) else res
+        return script_runner.probe_interpreter(path)
+
+    def scriptStart(self, pyFilePath, argv=None, interpreter=None, timeoutSec=None):
+        return script_runner.start(pyFilePath, argv or [], interpreter, timeoutSec)
+
+    def scriptStatus(self, jobId):
+        return script_runner.status(jobId)
+
+    def scriptCancel(self, jobId):
+        return script_runner.cancel(jobId)
 
     def makeDir(self, dir):
         os.makedirs(dir, exist_ok=True)
