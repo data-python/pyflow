@@ -11,6 +11,11 @@ export default defineConfig({
   server: {
     port: 3000,
     strictPort: true,
+    // build/ 里是 pyinstaller 产物（PyQt5 自带几万个 qml 文件），不忽略会把 inotify 句柄耗尽，
+    // 报 ENOSPC 后 dev server 直接卡住不编译
+    watch: {
+      ignored: ['**/build/**', '**/pyenv/**', '**/dist/**'],
+    },
   },
   build: {
     outDir: './dist',
