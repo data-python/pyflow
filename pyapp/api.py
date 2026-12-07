@@ -22,6 +22,7 @@ from utils.extract_urls_utils import extract_url
 from utils.handright_utils import get_handwrite
 from utils.image_upload_utils import (default_dir, list_images, open_dir,
                                       save_base64_images, save_local_images)
+from utils.open_path_utils import open_path
 from utils.pdf_outline_utils import gen_pdf_outlines
 from utils.remove_bg_utils import remove_bg
 from utils.site_data_utils import active_backend, clear_site_data, storage_dir
@@ -193,6 +194,10 @@ class API:
 
     def openUploadDir(self, dirPath):
         return open_dir(dirPath)
+
+    def openPath(self, path):
+        '''用系统默认程序打开文件或目录（页面上点路径用）'''
+        return open_path(path)
 
     def genPdfOutlines(self, pdfPath):
         return gen_pdf_outlines(pdfPath)
