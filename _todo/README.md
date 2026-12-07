@@ -12,6 +12,8 @@
 | [20261207-rf.md](20261207-rf.md) | reflex-desktop-app 的桥接方式对现有实现的参考价值 | 对"文件对话框"零参考（该仓库没有这段代码）；窗口桥有 3 点可抄，反射式调用不能抄 |
 | [20261207-pn.md](20261207-pn.md) | Panel 看板：后台线程起 FastAPI+uvicorn，pywebview 承载 | 能跑通（ws 会话、端口反查、1s 冷启动均实测），代价是 +100MB 体积；页签 iframe 需配 `websocket_origin`，否则空白 |
 | [20261207-qt.md](20261207-qt.md) | Linux 端 Qt 绑定从 PyQt5（GPLv3）换成 PySide6（LGPLv3） | 已落地（706→639MB、glibc 2.34、LGPL 物料随包）；剩真机/Wayland、JS bridge 回归、Win/mac 复测 |
+| [20261207-sqlfill.md](20261207-sqlfill.md) | SQL 参数挖空填充器（MyBatis `#{}` → 可执行 SQL） | 源头 BeetlSQL 版已是 Vue3 + arco，同栈可直接搬；净新增 `[0-6]SQL参数填充` 页签 |
+| [20261207-snip.md](20261207-snip.md) | snippets 仓库可复用项盘点 | 4 项可搬（格式化函数、导出 PNG、懒加载树、题库），UI 层因 Vue2→Vue3 换代基本搬不动 |
 | [20261207-ot.md](20261207-ot.md) | 复刻 OmniTools 的日常小工具（130 个工具目录） | 不全搬：按"工具组"合并成约 14 个页签，分四批；B1 只做 JSON/编码/文本（零依赖），音视频 21 个不做，PDF 后置 |
 | [20261207-cc.md](20261207-cc.md) | CyberChef 复刻（★36.7k，Apache-2.0） | 不嵌整站：506 个 operation 是干净 ESM 类，vendor 源码按需 import；先做 25 个编码/哈希，Magic 与图像/取证类不做 |
 | [20261207-tf.md](20261207-tf.md) | transform 复刻（★9.3k，MIT） | 只回答"65 个转换页里哪些值得抄"（8 个）；正式规划见 [cg.md](20261207-cg.md) |
