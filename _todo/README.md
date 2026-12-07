@@ -20,8 +20,8 @@
 | [20261207-cg.md](20261207-cg.md) | **代码生成 CodeGen（重点）** | 统一 `TypeNode` 中间层，加目标语言只加一个 emitter；P0 十个目标零依赖，含 SQLAlchemy 模型与 DDL（服务自家 `db`） |
 | [20261207-hp.md](20261207-hp.md) | 接口调试：Hoppscotch 引入取舍（★81k，MIT） | 不整站引入（要 Node+Postgres+Redis）；自建 Vue3 面板 + Python `requests` 执行层，顺带干掉 CORS 与自签证书 |
 | [20261207-ex.md](20261207-ex.md) | Excalidraw 引入（手绘白板，★137k，MIT） | 可引：npm 包 + React root，全仓唯一 React 点；+1.1MB gzip，资源默认走 `esm.sh` 必须自托管，中文字体 Xiaolai 13MB |
-| [20261207-pdf.md](20261207-pdf.md) | PDF 能力选型：BentoPDF / Stirling-PDF / Python 侧 | **BentoPDF 是 AGPL 不能进专有软件**；Stirling-PDF 是 Java 不是 Python；主推 Python 侧 pypdf+pikepdf，前端只做 pdf.js 预览 |
-| [20261207-rn.md](20261207-rn.md) | **批量重命名**（三个场景的公共底座） | 模板 + 预处理管道，不搞勾选框；预览与执行走同一份规则；两阶段改名解循环冲突；必带撤销 |
+| [20261207-pdf.md](20261207-pdf.md) | PDF 能力：pypdf + pikepdf + pdf.js | 只走许可干净的原生 Python 进程，前端 pdf.js 只做预览；AGPL 一律不评估、不 vendor |
+| [20261207-rn.md](20261207-rn.md) | **批量重命名**（三个场景的公共底座） | 规则与执行**全在 Python**，前端只做拖拽/规则表单/预览，不写第二份逻辑；文件夹拖拽拿不到路径，必须留"添加文件夹"按钮兜底 |
 | [20261207-db.md](20261207-db.md) | **本地库换 SQLite，tinydb 逐步退场** | SQLAlchemy 2.0.59 只用两成能力，不引 Alembic；过渡期用 `doc` 表当 tinydb 影子表，前端零改动；新表直接建真表 |
 | [20261207-iv.md](20261207-iv.md) | 本地发票 / 票据整理 | 优先吃数电票 **XML**（纯结构化），PDF 文本层兜底；OFD/OCR 不做；同票多格式按发票号合并，红冲按负数 |
 | [20261207-md.md](20261207-md.md) | Markdown / 笔记批量转换 + 图床本地化 | 图床本地化是刚需（9 种写法都要认，Referer 按域名反推）；md→html 用现成 vditor；docx/pdf 不做 |
@@ -52,13 +52,11 @@
 
 | 项目 | 许可 | 判断 |
 | --- | --- | --- |
-| BentoPDF | **AGPL-3.0**（内置的 PyMuPDF WASM 也是 AGPL） | **不能打包分发**。只借功能清单，不搬代码 |
-| PyMuPDF（Python 包） | **AGPL-3.0** / 商业授权 | **不装**。`pip install pymupdf` 会静默引入 AGPL |
+| **任何 AGPL-3.0 实现**（含以 wasm / 静态站点形式打包的） | AGPL-3.0 | **直接排除**，不评估、不 vendor、不"只借交互"；换许可干净的方案 |
 | CyberChef | Apache-2.0 | 可用，保留文件头 `@license` 与 NOTICE |
 | transform / Hoppscotch / Excalidraw / pypdf / pdf-lib | MIT / BSD-3 | 可用，保留版权声明 |
 | pdf.js | Apache-2.0 | 可用，保留 NOTICE |
 | pikepdf | MPL-2.0 | 可用（只约束它自己的源文件，不传染调用方） |
-| Stirling-PDF | MIT + `proprietary`/`saas`/`engine` 另授 | 主体能用，但那三个目录动手前必读其 LICENSE |
 
 顺带一条已经在踩的：Linux 侧 Qt 绑定必须是 PySide6（LGPLv3），不能是 PyQt5（GPLv3），同一个理由。
 
@@ -68,7 +66,7 @@
 1. 组件库：**原生 Vue3 优先 → Element Plus 次之**，Arco / Antd / Naive 不进新页面（存量页面仍是 Arco 裸名主力，不冲突）。
 2. 单页优先：一个页签里用分段控件切子功能，不做"每个小功能一条路由"。
 3. 纯逻辑进 `src/tools/_lib/`，页面只做 UI——纯函数单测比挂载组件快两个数量级。
-4. 第三方静态资源（字体、wasm、cmap）一律进 `public/` 自托管，**不许运行时从 CDN 拉**（离线桌面壳会白屏）。Excalidraw 的 `EXCALIDRAW_ASSET_PATH`、BentoPDF 的 jsDelivr、pdf.js 的 cmap 都是这个坑。
+4. 第三方静态资源（字体、wasm、cmap）一律进 `public/` 自托管，**不许运行时从 CDN 拉**（离线桌面壳会白屏）。Excalidraw 的 `EXCALIDRAW_ASSET_PATH`、pdf.js 的 cmap 都是这个坑。
 
 ## 三条已被否掉的路
 
