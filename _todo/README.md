@@ -14,7 +14,8 @@
 | [20261207-qt.md](20261207-qt.md) | Linux 端 Qt 绑定从 PyQt5（GPLv3）换成 PySide6（LGPLv3） | 已落地（706→639MB、glibc 2.34、LGPL 物料随包）；剩真机/Wayland、JS bridge 回归、Win/mac 复测 |
 | [20261207-ot.md](20261207-ot.md) | 复刻 OmniTools 的日常小工具（130 个工具目录） | 不全搬：按"工具组"合并成约 14 个页签，分四批；B1 只做 JSON/编码/文本（零依赖），音视频 21 个不做，PDF 后置 |
 | [20261207-cc.md](20261207-cc.md) | CyberChef 复刻（★36.7k，Apache-2.0） | 不嵌整站：506 个 operation 是干净 ESM 类，vendor 源码按需 import；先做 25 个编码/哈希，Magic 与图像/取证类不做 |
-| [20261207-tf.md](20261207-tf.md) | transform 复刻（★9.3k，MIT） | 65 个转换页只取 8 个（JSON→TS/Zod/Schema/YAML、YAML/TOML/XML→JSON、CSS→Tailwind），其余是 GraphQL/Flow 生态，用不上 |
+| [20261207-tf.md](20261207-tf.md) | transform 复刻（★9.3k，MIT） | 只回答"65 个转换页里哪些值得抄"（8 个）；正式规划见 [cg.md](20261207-cg.md) |
+| [20261207-cg.md](20261207-cg.md) | **代码生成 CodeGen（重点）** | 统一 `TypeNode` 中间层，加目标语言只加一个 emitter；P0 十个目标零依赖，含 SQLAlchemy 模型与 DDL（服务自家 `db`） |
 | [20261207-hp.md](20261207-hp.md) | 接口调试：Hoppscotch 引入取舍（★81k，MIT） | 不整站引入（要 Node+Postgres+Redis）；自建 Vue3 面板 + Python `requests` 执行层，顺带干掉 CORS 与自签证书 |
 | [20261207-ex.md](20261207-ex.md) | Excalidraw 引入（手绘白板，★137k，MIT） | 可引：npm 包 + React root，全仓唯一 React 点；+1.1MB gzip，资源默认走 `esm.sh` 必须自托管，中文字体 Xiaolai 13MB |
 | [20261207-pdf.md](20261207-pdf.md) | PDF 能力选型：BentoPDF / Stirling-PDF / Python 侧 | **BentoPDF 是 AGPL 不能进专有软件**；Stirling-PDF 是 Java 不是 Python；主推 Python 侧 pypdf+pikepdf，前端只做 pdf.js 预览 |
@@ -27,6 +28,19 @@
 **这四个场景有依赖关系**：`rn`（批量重命名）是底座，`iv`（发票改名归档）和 `md`（图片按哈希改名）都要调它，所以动手顺序是 **rn → iv → md → rp**；`rp` 只是把 `iv` 的输出导成台账，排在最后不会阻塞别的。
 
 `db`（SQLite）是**横向的地基**，和上面四个场景交叉：`iv` 的台账、`hp` 的请求历史、`rp` 的模板都该直接建真表，所以 `db` 的 B1 要和 `rn` 一起先做，后面的场景才不用先写 tinydb 再迁一遍。
+
+## 重点计划（按"能不能先做"排）
+
+| 序 | 事项 | 为什么在这个位置 | 量 |
+| --- | --- | --- | --- |
+| 1 | [db.md](20261207-db.md) B1 | 地基。不做它，后面每个功能都得先写 tinydb 再迁一遍，等于干两次 | 半天 |
+| 2 | [cg.md](20261207-cg.md) | **纯前端、零依赖、零迁移**，唯一能当天出货的；作者本人每天用；且它的 SQLAlchemy emitter 反过来服务 `db` | 1–2 天 |
+| 3 | [rn.md](20261207-rn.md) | `iv` 与 `md` 的公共底座，不做它另两个落不下来 | 1–2 天 |
+| 4 | [iv.md](20261207-iv.md) → [rp.md](20261207-rp.md) | 发票整理 + 台账导出，两个连着做才有意义 | 2–3 天 |
+| 5 | [md.md](20261207-md.md) | 图床本地化，独立，可插空做 | 1 天 |
+| 6 | 其余（[cc](20261207-cc.md)/[ex](20261207-ex.md)/[hp](20261207-hp.md)/[pdf](20261207-pdf.md)/[ot](20261207-ot.md)） | 有明确场景再启动，不占主线 | — |
+
+`cg` 排在 `rn` 前面不是因为更急，是它**不依赖任何东西**，可以在 `db`/`rn` 卡住时并行推，风险最低。
 
 调研时间 2026-12-07，环境：pywebview 6.2.1 + Python 3.14.10 + Windows/WebView2；Panel 部分在 Python 3.12.11 容器里实测（panel 1.11.2 / bokeh 3.10.2）；`web.md` 的能力边界在 Chromium 1248 里对真实 `dist/` 实测。
 
