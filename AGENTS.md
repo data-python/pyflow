@@ -11,7 +11,7 @@
 | `pyapp/spec/` | pyinstaller 打包配置，六个 spec 全部入库。历史上 `.gitignore` 忽略过 `pyapp/spec`，导致打包链彻底断裂，不要再把它加回忽略列表 |
 | `scripts/` | `init-python.mjs`（挑解释器 + 建 pyenv + 装依赖）、`prepare-vditor.mjs`（同步 vditor 运行期资源到 `public/vditor`） |
 | `tests/` | 自动化测试：`unit/`（Vitest）、`e2e/`（Playwright）、`python/`（pytest） |
-| `_todo/` | 方案沉淀（已调研、未动手）。文件名以调研日期开头，格式 `YYYYMMDD-<主题>.md`；索引见 [`_todo/README.md`](_todo/README.md) |
+| `_todo/` | 方案沉淀（已调研、未动手）。文件名以调研日期开头，格式 `YYYYMMDD-<主题>.md`；完成后或被否掉后 `git mv` 到 `_todo/done/` 归档，不删除。索引见 [`_todo/README.md`](_todo/README.md) |
 | `pyenv/`、`dist/`、`build/` | 本地产物，均已忽略 |
 | 运行期数据 | `~/.pyflow/pyflow_data.json`（tinydb），不要在仓库里造数据文件 |
 
