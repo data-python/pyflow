@@ -5,6 +5,10 @@ export default [
     // show: false,
   },
   {
+    name: 'DeskApi',
+    title: '[0-7]桌面能力',
+  },
+  {
     name: "SQL",
     title: "[0-6]SQL查询",
     children: [

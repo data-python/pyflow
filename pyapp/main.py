@@ -16,6 +16,13 @@ from webview.dom import DOMEventHandler
 
 from api import API
 from config import Config
+from utils.site_data_utils import purge_pending, storage_dir
+
+# 页面/站点触发的下载默认被 pywebview 直接取消（ALLOW_DOWNLOADS 默认 False）。
+# 三个后端开这个开关后都是弹一次保存对话框再落盘：WebView2 走 SaveFileDialog，
+# Qt / GTK 走 QFileDialog / GtkFileChooser，macOS 走 NSSavePanel。
+# 必须在 webview.start 之前赋值，后端初始化时就读取。
+webview.settings['ALLOW_DOWNLOADS'] = True
 
 # 开发环境前端地址（vite dev server，见 vite.config.js 的 server.port）
 DEV_SERVER_URL = os.environ.get('PYFLOW_DEV_URL', 'http://localhost:3000/')
@@ -109,6 +116,10 @@ def on_started(window, api):
 
 
 def WebViewApp():
+    # 上次「清除站点数据」没删成的 profile 目录，趁窗口还没建起来再删一次
+    if purge_pending():
+        print(f'[site-data] 已清理残留目录 {storage_dir()}')
+
     api = API()      # 本地接口
     cfg = Config()   # 配置文件
 
@@ -127,6 +138,11 @@ def WebViewApp():
         args=(window, api),
         debug=DEBUG,
         http_server=True,   # 本地静态资源走内置 http server，避免 file:// 限制
+        # 站点数据（cookie / localStorage / 缓存）固定放 ~/.pyflow/webview：
+        # 不传时 Windows 落 %APPDATA%\pywebview、Linux 落 ~/.pywebview，都是公用的，
+        # 「清除站点数据」一删就会误伤别的 pywebview 应用。macOS 不认这个参数，
+        # 但它的 clear_cookies 会清全部站点数据类型。
+        storage_path=storage_dir(),
         localization={
             'global.quitConfirmation': '确定退出应用吗?',
             'cocoa.menu.quit': '确定退出应用吗?',

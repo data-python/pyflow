@@ -24,6 +24,7 @@ from utils.image_upload_utils import (default_dir, list_images, open_dir,
                                       save_base64_images, save_local_images)
 from utils.pdf_outline_utils import gen_pdf_outlines
 from utils.remove_bg_utils import remove_bg
+from utils.site_data_utils import active_backend, clear_site_data, storage_dir
 from utils.tinydb_utils import *
 
 
@@ -104,6 +105,46 @@ class API:
 
     def openFolder(self):
         return self._window.create_file_dialog(webview.FileDialog.FOLDER)
+
+    # ---- 保存对话框 / 站点数据 ----
+    # 这两条来自 pywebview 官方 examples 的第一批搬运，见 _todo/20261207-pw.md
+
+    def saveFile(self, defaultName='', fileTypes=None):
+        '''弹保存对话框，返回用户选的绝对路径；用户取消返回 None。
+
+        pywebview 6 的 create_file_dialog 对所有后端统一返回「序列 | None」
+        （WinForms / Qt / GTK 都给单元素元组，cocoa 也是），这里压成字符串，
+        前端不用管后端差异。fileTypes 形如 ['CSV (*.csv)', 'All files (*.*)']。
+        '''
+        types = tuple(fileTypes) if fileTypes else ()
+        res = self._window.create_file_dialog(
+            webview.FileDialog.SAVE,
+            save_filename=str(defaultName or ''),
+            file_types=types,
+        )
+        if not res:
+            return None
+        return res[0] if isinstance(res, (list, tuple)) else str(res)
+
+    def clearSiteData(self):
+        '''清登录态 / localStorage / 缓存。
+
+        返回 {'cookies': 'cleared'|'restart', 'storage': 'purged'|'pending'|'empty'}；
+        Qt / macOS 后端的 clear_cookies 不是线程安全的，那两档只能靠删目录、重启生效。
+        '''
+        return clear_site_data(self._window)
+
+    def getDesktopCaps(self):
+        '''桌面壳的当前能力，给页面自检用（后端是谁、下载开关、站点数据落在哪）'''
+        return {
+            'backend': active_backend(),
+            'platform': sys.platform,
+            'allowDownloads': bool(webview.settings['ALLOW_DOWNLOADS']),
+            'storageDir': storage_dir(),
+            'storageExists': os.path.isdir(storage_dir()),
+        }
+
+
 
     # ---- 图片拖拽上传演示 ----
     # 注意：拖拽本身是 WebView2/Chromium 的 HTML5 能力，pywebview 不参与；
