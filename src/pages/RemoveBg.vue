@@ -7,16 +7,6 @@
       注册生成
     </template>
 
-    <!-- <Image style="margin-top: 10px;" :preview-props="{
-      actionsLayout: ['rotateRight', 'zoomIn', 'zoomOut'],
-    }" width="100%" src="https://luo0412.oss-cn-hangzhou.aliyuncs.com/1655396504404-JBAJRxJp3rC8.png" />
-
-    <TypographyTitle :heading="6">效果展示如下:</TypographyTitle>
-
-    <Image style="margin-top: 10px;" :preview-props="{
-      actionsLayout: ['rotateRight', 'zoomIn', 'zoomOut'],
-    }" width="300px" src="https://luo0412.oss-cn-hangzhou.aliyuncs.com/1655396765593-F7yYQKeHWici.png" /> -->
-
   </Alert>
 
 

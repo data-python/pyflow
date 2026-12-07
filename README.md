@@ -2,11 +2,11 @@
 
 协作与开发约定（提交规范、依赖口径、技能索引）见 [AGENTS.md](AGENTS.md)。
 
-![](https://luo0412.oss-cn-hangzhou.aliyuncs.com/1655816632094-ar3Y7TQpWfyb-image.png)
+![](public/images/main.png)
 
-![](https://luo0412.oss-cn-hangzhou.aliyuncs.com/1655554208030-tmEMTBPnJxPa-image.png)
+![](public/images/deploy.png)
 
-![](https://luo0412.oss-cn-hangzhou.aliyuncs.com/1655739959000-YkeRskXaafmy-image.png)
+![](public/images/oss.png)
 
 ---
 

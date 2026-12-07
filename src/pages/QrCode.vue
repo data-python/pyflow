@@ -4,6 +4,6 @@
     </Card>
 
     <p>
-        <Image width="100%" style="max-width:600px;" src="https://luo0412.oss-cn-hangzhou.aliyuncs.com/1655673360755-NFYZxNenjkEZ-image.png"/>
+        <Image width="100%" style="max-width:600px;" src="/images/qrcode.png"/>
     </p>
 </template>

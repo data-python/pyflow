@@ -7,7 +7,7 @@
     </Card>
 
     <p>
-        <Image width="300" src="https://luo0412.oss-cn-hangzhou.aliyuncs.com/1655573505739-shiNPeySBWbc-image.png" />
+        <Image width="300" src="/images/pictiler.png" />
     </p>
 
 </template>
