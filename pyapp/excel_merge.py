@@ -454,11 +454,15 @@ def cancel(job_id):
 
 
 def dispatch(action, payload):
-    handlers = {'preview': preview, 'start': start, 'status': status, 'cancel': cancel}
+    '''前端统一传对象；status/cancel 只吃 jobId，这里拆开，别把整包当 id 传下去'''
+    payload = payload or {}
+    handlers = {'preview': preview, 'start': start,
+                'status': lambda p: status(p.get('jobId') if isinstance(p, dict) else p),
+                'cancel': lambda p: cancel(p.get('jobId') if isinstance(p, dict) else p)}
     handler = handlers.get(action)
     if not handler:
         return {'ok': False, 'error': {'kind': 'action', 'message': f'不支持的动作：{action}'}}
     try:
-        return handler(payload or {})
+        return handler(payload)
     except MergeError as ex:
         return {'ok': False, 'error': ex.as_dict()}

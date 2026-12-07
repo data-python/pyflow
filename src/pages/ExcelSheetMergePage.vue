@@ -198,7 +198,15 @@ const chooseOutputAndStart = async () => {
   result.value = { state: 'running', processedRows: 0, totalRows: res.totalRows, output: '', error: '' }
 
   pollTimer = setInterval(async () => {
-    const st = await window.pywebview.api.excelMerge('status', { jobId: res.jobId })
+    let st
+    try {
+      st = await window.pywebview.api.excelMerge('status', { jobId: res.jobId })
+    } catch (err) {
+      clearPoll()
+      running.value = false
+      Message.error(`查询进度失败：${err}`)
+      return
+    }
     if (!st.ok) {
       clearPoll()
       running.value = false

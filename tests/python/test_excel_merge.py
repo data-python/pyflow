@@ -277,6 +277,21 @@ def test_cancel_keeps_no_half_output(tmp_path, three_files, monkeypatch):
     assert not [name for name in os.listdir(tmp_path) if '.part-' in name]
 
 
+def test_dispatch_status_and_cancel_take_job_id(tmp_path, three_files):
+    '''前端传 {jobId} 对象，dispatch 要拆成字符串，别整包当 id'''
+    preview = plan_of(three_files)
+    started = excel_merge.dispatch('start', {'planId': preview['planId'],
+                                             'output': str(tmp_path / 'd.xlsx')})
+    assert started['ok'] is True
+
+    st = excel_merge.dispatch('status', {'jobId': started['jobId']})
+    assert st['ok'] is True and st['state'] in ('running', 'done', 'failed')
+
+    excel_merge.dispatch('cancel', {'jobId': started['jobId']})
+    final = wait_job(started['jobId'])
+    assert final['state'] in ('done', 'canceled')
+
+
 def test_unknown_action_and_job(tmp_path, three_files):
     assert excel_merge.dispatch('nope', {})['ok'] is False
     assert excel_merge.status('missing')['ok'] is False
