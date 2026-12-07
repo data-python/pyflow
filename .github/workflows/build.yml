@@ -224,8 +224,8 @@ jobs:
               [ -f "$f" ] || continue
               n=$(basename "$f")
               s=$(du -h "$f" | cut -f1)
-              h=$(sha256sum "$f" | cut -c1-16)
-              echo "| \`$n\` | $s | \`$h…\` |"
+              h=$(sha256sum "$f" | cut -d' ' -f1)
+              echo "| \`$n\` | $s | \`$h\` |"
             done
             echo
             echo "Windows 需 Edge WebView2 运行时；Linux 包用 Ubuntu 22.04 构建（glibc ≥ 2.35）。"
