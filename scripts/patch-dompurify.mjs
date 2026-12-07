@@ -16,9 +16,19 @@ const monacoCopy = join(root, 'node_modules/monaco-editor/esm/vs/base/browser/do
 const freshPkg = join(root, 'node_modules/dompurify/package.json');
 const freshEs = join(root, 'node_modules/dompurify/dist/purify.es.mjs');
 
-if (!existsSync(monacoCopy) || !existsSync(freshEs)) {
-  console.log('[patch-dompurify] 未安装 monaco-editor 或 dompurify，跳过');
+if (!existsSync(monacoCopy)) {
+  console.log('[patch-dompurify] 未安装 monaco-editor，跳过');
   process.exit(0);
+}
+
+// pnpm 不做扁平提升，根目录没有 dompurify 说明它没被声明成直接依赖，
+// 这时候补丁等于没打（3.4.x 的公告还在），必须让安装失败而不是静默放过
+if (!existsSync(freshEs)) {
+  console.error(
+    '[patch-dompurify] 根目录找不到 dompurify/dist/purify.es.mjs，' +
+      'monaco 内置的旧副本没能替换。检查 package.json 是否声明了 dompurify 依赖。'
+  );
+  process.exit(1);
 }
 
 const freshVersion = JSON.parse(readFileSync(freshPkg, 'utf8')).version;

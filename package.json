@@ -6,15 +6,16 @@
   "description": "pyflow(常用Python脚本集的界面执行器)",
   "author": "luo0412",
   "license": "UNLICENSED",
+  "packageManager": "pnpm@12.4.1",
   "scripts": {
-    "init": "npm install && run-script-os",
+    "init": "pnpm install && run-script-os",
     "init:windows": "node scripts/init-python.mjs",
     "init:macos": "node scripts/init-python.mjs",
     "init:linux": "node scripts/init-python.mjs",
     "prepare:vditor": "node scripts/prepare-vditor.mjs",
     "postinstall": "node scripts/patch-dompurify.mjs",
-    "predev": "npm run prepare:vditor",
-    "prebuild": "npm run prepare:vditor",
+    "predev": "pnpm run prepare:vditor",
+    "prebuild": "pnpm run prepare:vditor",
     "dev": "vite",
     "test": "vitest run",
     "test:watch": "vitest",
@@ -29,7 +30,7 @@
     "test:py:deps:windows": ".\\pyenv\\Scripts\\pip install -r pyapp\\requirements-dev.txt",
     "test:py:deps:macos": "./pyenv/bin/pip install -r pyapp/requirements-dev.txt",
     "test:py:deps:linux": "./pyenv/bin/pip install -r pyapp/requirements-dev.txt",
-    "test:all": "npm run test && npm run test:py && npm run test:e2e",
+    "test:all": "pnpm run test && pnpm run test:py && pnpm run test:e2e",
     "start": "run-script-os",
     "start:windows": ".\\pyenv\\Scripts\\python .\\pyapp\\main.py --dev",
     "start:macos": "./pyenv/bin/python ./pyapp/main.py --dev",
@@ -64,6 +65,8 @@
     "@vitest/coverage-v8": "5.1.2",
     "@vue/test-utils": "2.6.0",
     "ant-design-vue": "4.2.6",
+    "dayjs": "1.11.23",
+    "dompurify": "3.5.1",
     "element-plus": "2.14.9",
     "jsdom": "31.0.1",
     "naive-ui": "2.45.3",
@@ -71,8 +74,5 @@
     "shx": "0.4.0",
     "vite": "8.4.1",
     "vitest": "5.1.2"
-  },
-  "overrides": {
-    "dompurify": "3.5.1"
   }
 }

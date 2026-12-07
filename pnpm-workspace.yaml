@@ -1,0 +1,8 @@
+# pnpm 12 的设置只认这里：package.json 的 pnpm 字段不再生效，overrides 写那边会被静默忽略
+allowBuilds:
+  # core-js 的 postinstall 只是打印捐赠横幅，跳过无害
+  core-js: false
+overrides:
+  # monaco-editor 0.58.0 钉的是 dompurify 3.4.17（有 SAFE_FOR_TEMPLATES 绕过类公告），
+  # 统一提到 3.5.1；scripts/patch-dompurify.mjs 再把 monaco 自带的 vendored 副本换成同一版
+  dompurify: 3.5.1

@@ -40,12 +40,15 @@ tinydb -- 本地json数据的增删改查(但它不抗揍)
 # 本地启动 @run
 
 ```bash
-npm run init        # npm install + 建 pyenv 虚拟环境 + 装 Python 依赖
-npm run dev         # 启动前端（固定 3000 端口）
-npm run start       # 另开一个终端启动客户端，开发模式自动连 localhost:3000
+pnpm run init       # pnpm install + 建 pyenv 虚拟环境 + 装 Python 依赖
+pnpm run dev        # 启动前端（固定 3000 端口）
+pnpm run start      # 另开一个终端启动客户端，开发模式自动连 localhost:3000
 ```
 
-`npm run init` 走的顺序：`npm install` → `node scripts/init-python.mjs`（建 pyenv + 装依赖）。
+`pnpm run init` 走的顺序：`pnpm install` → `node scripts/init-python.mjs`（建 pyenv + 装依赖）。
+
+前端包管理只认 pnpm：锁文件是 `pnpm-lock.yaml`，版本钉在 `package.json` 的 `packageManager` 字段，CI 用
+`pnpm install --frozen-lockfile`。不要再生成 `package-lock.json`。
 
 `scripts/init-python.mjs` 会按 `PYFLOW_PYTHON` → `py -3.14` → `python3.14` → `py -3.13` → `python` 的顺序找
 第一个 ≥ 3.11 的解释器，有 uv 时优先用它管好的 3.14。想指定解释器：
@@ -53,7 +56,7 @@ npm run start       # 另开一个终端启动客户端，开发模式自动连 
 ```bash
 uv python install 3.14                     # 或者自己装一个 3.14
 set PYFLOW_PYTHON=C:\path\to\python.exe    # macOS: export PYFLOW_PYTHON=...
-npm run init
+pnpm run init
 ```
 
 依赖分两步装：`pyapp/requirements.txt`，再按 `pyapp/requirements-handright.txt` 用 `--no-deps` 补装 handright
@@ -61,19 +64,19 @@ npm run init
 `.\pyenv\Scripts\pip install <包名>` 补装后再把它补进 `requirements.txt`。
 
 开发模式靠 `--dev` 参数（不是 `-X dev`，那个会顺带打开 faulthandler，把 WinForms 里被吞掉的 COM 异常刷到 stderr）。
-需要 devtools 时：`set PYFLOW_DEBUG=1` 再 `npm run start`。
+需要 devtools 时：`set PYFLOW_DEBUG=1` 再 `pnpm run start`。
 
 # 测试 @test
 
 ```bash
-npm run test            # Vitest 单测（菜单、路由生成、App 外壳、SideItem）
-npm run test:watch      # 单测 watch 模式
-npm run test:cov        # 单测 + 覆盖率，报告在 coverage/index.html
-npm run test:e2e        # Playwright 端到端（自动拉起 dev server）
-npm run test:e2e:install # 首次跑 e2e 前装 chromium
-npm run test:py:deps    # 首次跑 pytest 前把开发依赖装进 pyenv
-npm run test:py         # pytest（pyapp/utils）
-npm run test:all        # 单测 + Python + 端到端
+pnpm run test            # Vitest 单测（菜单、路由生成、App 外壳、SideItem）
+pnpm run test:watch      # 单测 watch 模式
+pnpm run test:cov        # 单测 + 覆盖率，报告在 coverage/index.html
+pnpm run test:e2e        # Playwright 端到端（自动拉起 dev server）
+pnpm run test:e2e:install # 首次跑 e2e 前装 chromium
+pnpm run test:py:deps    # 首次跑 pytest 前把开发依赖装进 pyenv
+pnpm run test:py         # pytest（pyapp/utils）
+pnpm run test:all        # 单测 + Python + 端到端
 ```
 
 用例位置：
@@ -89,15 +92,15 @@ npm run test:all        # 单测 + Python + 端到端
 - `pyapp/test/` 里是历史上手工跑的小脚本，不是自动化用例，pytest 只收 `tests/python`。
 - 端到端用例里的 `window.pywebview` 是浏览器里不存在的，统一在 `tests/e2e` 的 `beforeEach` 里打桩。
 - dev server 只监听 `localhost`（在 Windows 上解析到 `::1`），Playwright 的 `baseURL` 因此写 `http://localhost:3000`，不要改成 `127.0.0.1`。
-- 新增工具函数 / 组件时同步补对应用例；只跑单测可用 `npx vitest run tests/unit/menu.test.js` 缩小范围。
+- 新增工具函数 / 组件时同步补对应用例；只跑单测可用 `pnpm exec vitest run tests/unit/menu.test.js` 缩小范围。
 
 # 软件打包 @build
 
 ```bash
-npm run build             # 单文件 exe -> build/pyflow-<版本>.exe
-npm run build:folder      # 文件夹版 -> build/pyflow-<版本>/
-npm run pre               # 预览版（带控制台，方便看报错）
-npm run pre:folder        # 预览版文件夹版
+pnpm run build             # 单文件 exe -> build/pyflow-<版本>.exe
+pnpm run build:folder      # 文件夹版 -> build/pyflow-<版本>/
+pnpm run pre               # 预览版（带控制台，方便看报错）
+pnpm run pre:folder        # 预览版文件夹版
 ```
 
 打包脚本先 `vite build`，再由 pyinstaller 按 `pyapp/spec/*.spec` 把 `dist` 打进去（运行时映射为 `web/`）。

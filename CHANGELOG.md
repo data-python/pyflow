@@ -1,5 +1,13 @@
 # 升级记录
 
+## 未发布（2026-12-07）：前端包管理统一 pnpm
+
+- 删掉 `package-lock.json`，入库 `pnpm-lock.yaml` + `pnpm-workspace.yaml`；`package.json` 补 `packageManager: pnpm@12.4.1`，`init`/`predev`/`prebuild`/`test:all` 里的 `npm run` 一并改掉。
+- CI（`.github/workflows/build.yml`）换 `pnpm/action-setup` + `cache: pnpm` + `pnpm install --frozen-lockfile`，三端打包命令改成 `pnpm run build`。
+- 迁移时踩到的真问题：`dompurify` 钉的 3.5.1 写在**顶层 npm `overrides`**，pnpm 根本不读这个字段，装出来 monaco 依赖的仍是 3.4.17。已迁到 `pnpm.overrides`；此前"补丁生效"是因为 `node_modules` 里留着 npm 时代的 3.5.1 残留副本，干净安装下会静默退回旧版。
+- pnpm 12 默认拦依赖的构建脚本，`core-js` 的 `postinstall` 只是打印横幅，在 `pnpm-workspace.yaml` 里显式 `allowBuilds: core-js: false` 放行清单留痕。
+- Playwright 的 `webServer.command`、`pyapp/main.py` 的报错提示、`scripts/prepare-vditor.mjs` 的提示、README / AGENTS / `_todo` 里的命令同步成 pnpm。
+
 ## 2.0.0（2026-12-06）
 
 2022 年的依赖全线过期，Python 3.13 / Node 22 下直接跑不起来，这次做了整体升级并补回丢失的打包链。

@@ -55,7 +55,7 @@ def resolve_url():
     if not os.path.exists(index_html):
         raise SystemExit(
             f'未找到前端构建产物: {index_html}\n'
-            '请先执行 npm install && npm run dev（开发），或 npm run build（打包）'
+            '请先执行 pnpm install && pnpm run dev（开发），或 pnpm run build（打包）'
         )
     return index_html
 

@@ -13,7 +13,7 @@
   - 现在统一走 EdgeChromium（WebView2）
 
 - pip安装paramiko失败 -- Could not build wheels for pycuda which use PEP 517 and cannot be installed directly @fixed
-  - 2.0.0 起 pyenv 是单层目录（`pyenv/`），paramiko 已有 3.13 轮子，正常 `npm run init` 即可
+  - 2.0.0 起 pyenv 是单层目录（`pyenv/`），paramiko 已有 3.13 轮子，正常 `pnpm run init` 即可
 
 ```
 旧方案（pip 版本过低时）：
@@ -29,7 +29,7 @@ rust环境
 Microsoft Visual C++ 14.0 is required. Get it with "Microsoft Visual C++ Build Tools"
 ```
 
-- `npm run init` 报找不到 `pyapp/spec/getSpec.py` @fixed
+- `pnpm run init` 报找不到 `pyapp/spec/getSpec.py` @fixed
   - `pyapp/spec` 之前被 .gitignore 忽略，spec 没有入库。现在 spec 文件已提交，`init` 也不再调用 getSpec.py
 
 - 打包报错 `option(s) not allowed: --console/--windowed` @fixed

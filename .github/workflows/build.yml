@@ -37,10 +37,13 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - uses: pnpm/action-setup@v4
+        # 版本读 package.json 的 packageManager，CI 与本地同一条 pnpm
+
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-          cache: npm
+          cache: pnpm
 
       - uses: actions/setup-python@v5
         id: py
@@ -52,7 +55,9 @@ jobs:
             pyapp/requirements-handright.txt
 
       - name: 安装前端依赖
-        run: npm ci
+        # 锁文件是唯一口径：pnpm-lock.yaml 与 package.json 不一致时直接失败，
+        # 不让 CI 自己解析出新版本
+        run: pnpm install --frozen-lockfile
 
       - name: 建 pyenv 并安装 Python 依赖
         # 走仓库自己的脚本，保证 CI 和本地同一个依赖组合（含 handright --no-deps）
@@ -72,9 +77,9 @@ jobs:
           ldconfig -p | grep xcb-cursor
 
       - name: 打包（vite build + pyinstaller）
-        # npm run build = shx rm -rf build && vite build && run-script-os
+        # pnpm run build = shx rm -rf build && vite build && run-script-os
         # run-script-os 按平台落到 build:windows / build:macos / build:linux
-        run: npm run build
+        run: pnpm run build
 
       - name: 产物清单
         shell: bash

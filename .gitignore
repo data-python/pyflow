@@ -35,7 +35,7 @@ pyflow_data.json
 .vscode
 *@bak.py
 *@notok.py
-# vditor 运行时资源（由 npm run prepare:vditor 生成）
+# vditor 运行时资源（由 pnpm run prepare:vditor 生成）
 public/vditor
 
 # 测试产物

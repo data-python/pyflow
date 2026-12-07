@@ -11,11 +11,11 @@
 | `pyapp/spec/` | pyinstaller 打包配置，六个 spec 全部入库。历史上 `.gitignore` 忽略过 `pyapp/spec`，导致打包链彻底断裂，不要再把它加回忽略列表 |
 | `scripts/` | `init-python.mjs`（挑解释器 + 建 pyenv + 装依赖）、`prepare-vditor.mjs`（同步 vditor 运行期资源到 `public/vditor`） |
 | `tests/` | 自动化测试：`unit/`（Vitest）、`e2e/`（Playwright）、`python/`（pytest） |
-| `_todo/` | 方案沉淀（已调研、未动手）。文件名以调研日期开头，格式 `YYYYMMDD-<主题>.md`；完成后或被否掉后 `git mv` 到 `_todo/done/` 归档，不删除。索引见 [`_todo/README.md`](_todo/README.md) |
+| `_todo/` | 尚有实施动作的方案（含待样本、待场景与回归待办）。文件名以调研日期开头，格式 `YYYYMMDD-<主题>.md`；已落地、已否掉或已完成且不再单独实施的调研用 `git mv` 到 `_todo/done/` 归档，不删除；归档须区分功能已实现与调研已完成。索引见 [`_todo/README.md`](_todo/README.md) |
 | `pyenv/`、`dist/`、`build/` | 本地产物，均已忽略 |
 | 运行期数据 | `~/.pyflow/pyflow_data.json`（tinydb），不要在仓库里造数据文件 |
 
-前后端两套栈，改一处常要同步另一处：新增工具页面要动 `src/pages/`、`src/menu.js`，对应能力落在 `pyapp/utils/` 并由 `pyapp/api.py` 暴露。
+前后端两套栈，改一处常要同步另一处：新增工具页面要动 `src/pages/`、`src/menu.js`，对应能力先放场景私有模块并由 `pyapp/api.py` 暴露；两处实际使用后再抽到 `pyapp/utils/`。纯前端工具不为凑结构新增 Python 方法。
 
 ## 软件定调（强制）
 
@@ -26,7 +26,7 @@
 - 新功能值不值得做，问三句：有具体场景吗？现在是不是只能开浏览器/装软件才办得成？做完是不是一步到位？**三条全中才做**；只是"通用上应该有"就否掉。
 - 公共层准入：**已经有两处以上实际用到，才抽到 `_lib`/`utils`**。不许"为将来"抽象；抽出来的函数允许只覆盖当前用到的参数，不做完备实现。
 - 允许不通用、并且要如实写在页面上（"只支持 UTF-8/GBK"、"只处理 50MB 以内"、"不支持加密 PDF"）。**不做兼容性兜底，也不假装通用**——静默降级比明说限制更坑。
-- 复刻类项目的范围写死在 `_todo/` 的方案里（如 [cc.md](_todo/20261207-cc.md) 只做 25 个 operation、[tf.md](_todo/20261207-tf.md) 只取 8 个转换）。执行按方案走，**不许顺手扩表**；要扩先改方案。
+- 复刻类项目的范围以 [_todo 索引](_todo/README.md) 指向的当前方案为准（如 [cg](_todo/20261207-cg.md) 首批仅 JSON → TypeScript / JSON Schema，[sqlfill](_todo/20261207-sqlfill.md) 仅静态参数填充）。归档调研不自动授权实施。执行按方案走，**不许顺手扩表**；要扩先改方案。
 - 大而全的整合一律不做：整站嵌 Hoppscotch / CyberChef、为 PDF 塞 JRE 跑 Stirling-PDF、为 Office 转换塞 LibreOffice。理由不是体积，是这类东西会把定位从"工具台"拽成"运行时托管平台"。
 - 默认形态"**一个页面 + 一个 Python 方法**"，能一个文件干完就别开第二个文件。
 
@@ -64,13 +64,15 @@ fix(编辑): 修复 monaco worker 路径在新版包结构下解析失败
 ## 依赖升级口径（强制）
 
 - 前端 npm 包、Python 库、Python 解释器三者都保持**当前最新稳定版**；不为"兼容省事"长期钉住旧版本。
-- 升级后必须实际跑通，不以"版本号是新的"当验收：前端要 `npm run build` 通过，Python 侧要在 pyenv 里 `import api` 并跑通被改到的工具函数。
+- **前端包管理只认 pnpm**：锁文件是 `pnpm-lock.yaml`（入库），版本钉在 `package.json` 的 `packageManager`。不再生成 `package-lock.json`，也不要 `npm install`；CI 与本地一律 `pnpm install`（CI 加 `--frozen-lockfile`）。
+- pnpm 12 对依赖的构建脚本默认拦截，放行清单写在 `pnpm-workspace.yaml` 的 `allowBuilds`（当前只有 `core-js: false`，它那个 `postinstall` 只是横幅，跳过无害）。新依赖报 `ERR_PNPM_IGNORED_BUILDS` 时，先确认脚本干什么，再补一行，不要整包放行。
+- 升级后必须实际跑通，不以"版本号是新的"当验收：前端要 `pnpm run build` 通过，Python 侧要在 pyenv 里 `import api` 并跑通被改到的工具函数。
 - 最新版确实删掉了用到的语法/API 时，**先改自己的代码适配**；没有官方替代且社区无解时，才允许用成熟库兜底，并在 `CHANGELOG.md` 写明原因与替代方案。
 - 已知例外只有一处：`handright 8.2.0` 元数据仍钉 `pillow<11`，用 `requirements-handright.txt` + `--no-deps` 单独装，`pip check` 因此会报一条过期元数据提示，属故意绕过，功能已实测正常。
 - 依赖清单只有两个来源：`package.json`（前端）与 `pyapp/requirements*.txt`（Python）。不要另建第三份版本表。
-- **前端依赖一律写精确版本**（`"vue": "3.5.47"`，不带 `^`/`~`），Python 侧用 `==`。升级就是改这几个字面量 + 重装 + 重跑验证，不让 `npm install` 自己漂移。
-- 安全审计走官方源：`npm audit --registry=https://registry.npmjs.org`（国内镜像不实现 audit 接口，会直接 404）。
-- `monaco-editor` 自带一份 vendored DOMPurify 副本，不引用 npm 上的包。`scripts/patch-dompurify.mjs` 在 `postinstall` 里把这份副本替换成 `node_modules/dompurify` 的版本，`overrides` 也钉同一版；升级 monaco 后要重新核对补丁是否生效（`grep 'DOMPurify.version'` 看副本版本号）。
+- **前端依赖一律写精确版本**（`"vue": "3.5.47"`，不带 `^`/`~`），Python 侧用 `==`。升级就是改这几个字面量 + 重装 + 重跑验证，不让 `pnpm install` 自己漂移。
+- 安全审计走官方源：`pnpm audit --registry=https://registry.npmjs.org`（国内镜像不实现 audit 接口，会直接 404）。
+- `monaco-editor` 自带一份 vendored DOMPurify 副本，不引用 npm 上的包。`scripts/patch-dompurify.mjs` 在 `postinstall` 里把这份副本替换成 `node_modules/dompurify` 的版本。注意钉版本必须写在 `package.json` 的 `pnpm.overrides`——顶层的 npm `overrides` pnpm 直接忽略，写成那样会把 3.4.17 装回来，补丁只会在有 npm 残留副本时"看起来生效"。升级 monaco 后要重新核对补丁结果（`grep 'DOMPurify.version'` 看副本版本号）。
 
 ## 版本号（强制）
 
@@ -109,7 +111,7 @@ Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Setti
 ## 测试（强制）
 
 - 用例位置固定：前端单测 `tests/unit`、端到端 `tests/e2e`、Python `tests/python`。`pyapp/test/` 是历史手工脚本，不要往里加用例。
-- 常用命令：`npm run test` / `npm run test:cov` / `npm run test:e2e` / `npm run test:py`；首次跑 pytest 先 `npm run test:py:deps`，首次跑 e2e 先 `npm run test:e2e:install`。
+- 常用命令：`pnpm run test` / `pnpm run test:cov` / `pnpm run test:e2e` / `pnpm run test:py`；首次跑 pytest 先 `pnpm run test:py:deps`，首次跑 e2e 先 `pnpm run test:e2e:install`。
 - 改 `pyapp/utils` 的纯逻辑补 pytest；改菜单、路由生成、App 外壳补 Vitest；改用户可见流程补 Playwright。
 - 测试依赖口径与主依赖一致：前端写精确版本进 `devDependencies`，Python 写 `pyapp/requirements-dev.txt`，不要混进运行依赖。
 - Playwright 的 `baseURL` 保持 `http://localhost:3000`：dev server 监听的是 `localhost`（本机解析到 `::1`），写 `127.0.0.1` 会连不上。
