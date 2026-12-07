@@ -9,6 +9,8 @@ SPEC_DIR = SPECPATH
 APP_DIR = os.path.dirname(SPEC_DIR)
 ROOT_DIR = os.path.dirname(APP_DIR)
 FRONTEND_DIST = os.path.join(ROOT_DIR, 'dist')
+# LGPLv3 要求随分发物附许可全文与"可替换 Qt 库"的说明，见 pyapp/licenses/THIRD-PARTY.md
+LICENSES_DIR = os.path.join(APP_DIR, 'licenses')
 
 # Qt6 的 xcb 平台插件硬依赖 libxcb-cursor.so.0（Qt 5.5+ 起），PyInstaller 只会收构建机上
 # 真实存在的 .so。这里显式拦一道：构建机没装 libxcb-cursor0 就直接失败，
@@ -29,7 +31,7 @@ a = Analysis(
     [os.path.join(APP_DIR, 'main.py')],
     pathex=[APP_DIR],
     binaries=[],
-    datas=[(FRONTEND_DIST, 'web')],
+    datas=[(FRONTEND_DIST, 'web'), (LICENSES_DIR, 'LICENSES')],
     # pywebview 在 Linux 走 Qt 后端：gtk 需要系统 PyGObject，CI 上装不干净，
     # Qt 一组 wheel 能直接 pip 装进 venv，所以这里只声明 qt。
     # 绑定固定 PySide6（LGPLv3）：PyQt5 是 GPLv3，打进二进制会传染整包。
@@ -52,6 +54,33 @@ a = Analysis(
 )
 
 pyz = PYZ(a.pure)
+
+# ─── 回收 hook-PySide6 顺带收进来的无用 Qt 组件 ───
+# pywebview 只用到 QtWidgets + QtWebEngine（Chromium 自己渲染），Qt3D / Charts / Graphs /
+# Multimedia / Location / WebView 这整族在包内既没有 .abi3.so 模块，也不被 WebEngineCore
+# 的 ldd 依赖链引用（逐条 ldd 核过），属于 hook 收 Qt 目录时的连带产物。
+# 删前留了对照组：删完必须跑冒烟 + 截图，确认首页正常渲染（见 .agents/skills/pack 的 Linux 章节）。
+_DROP_LIB_PREFIXES = (
+    'libQt63D', 'libQt6Quick3D', 'libQt6Charts', 'libQt6Graphs', 'libQt6DataVisualization',
+    'libQt6Multimedia', 'libQt6Location', 'libQt6WebView', 'libQt6ShaderTools',
+    'libQt6LabsStyleKit', 'libQt6QuickTest', 'libQt6QuickParticles',
+)
+_DROP_QML_DIRS = (
+    '/qml/Qt3D/', '/qml/QtCharts/', '/qml/QtGraphs/', '/qml/QtGraphs2D/',
+    '/qml/QtDataVisualization/', '/qml/QtMultimedia/', '/qml/QtLocation/',
+    '/qml/QtWebView/', '/qml/QtQuick3D/', '/qml/QtTest/',
+)
+
+def _prune(toc, drop):
+    kept = [e for e in toc if not drop(e[0])]
+    return kept, len(toc) - len(kept)
+
+a.binaries, n1 = _prune(a.binaries, lambda dest: os.path.basename(dest).startswith(_DROP_LIB_PREFIXES))
+a.datas, n2 = _prune(a.datas, lambda dest: (
+    dest.endswith('qtwebengine_devtools_resources.pak') or any(d in dest for d in _DROP_QML_DIRS)
+))
+print(f'[linux.spec] 裁剪无用 Qt 组件：binaries -{n1} 项，datas -{n2} 项')
+
 
 exe = EXE(
     pyz,
