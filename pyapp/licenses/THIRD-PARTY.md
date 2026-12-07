@@ -29,6 +29,19 @@ QtWebEngine 由 Qt 自身部分与 Chromium 组成。Qt 部分按 **LGPL-3.0** �
 | beautifulsoup4 | MIT |
 | requests | Apache-2.0 |
 | tinydb | MIT |
+| tinyaes | MIT |
+| removebg | MIT |
+| gne | MIT |
+
+paramiko 为纯 Python 库，以模块形式存放于产物内，未与 pyflow 代码合并；如需替换，直接覆盖 `_internal/` 下的同名模块即可，不影响其它部分。
+
+## PyInstaller bootloader（GPL-2.0+ 附特例）
+
+产物可执行文件的前导部分（bootloader）来自 PyInstaller，许可是 **GPLv2-or-later with a special exception**。该特例明文允许分发由 PyInstaller 打包的专有/商业程序，因此它不会使 pyflow 自身代码受 GPL 约束。bootloader 的源码与版本见 PyInstaller 仓库。
+
+## pyflow 自身代码
+
+不在本文件范围内。归属与使用条件见仓库根目录 `LICENSE`（专有软件，保留所有权利）。
 
 ## 替换 Qt 库的说明（LGPL-3.0 第 4 条 (d)(1) / 第 6 条）
 

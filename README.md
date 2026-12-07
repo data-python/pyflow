@@ -120,6 +120,14 @@ CEF 兼容模式已移除：pywebview 4 起不再支持 CEF，cefpython3 也没�
 
 ---
 
+# 许可 @license
+
+pyflow 为**专有软件，保留所有权利**（见根目录 `LICENSE`）。允许个人学习与本地非商业使用，禁止商业使用与再分发；商业授权需另行联系作者。
+
+二进制产物内的第三方组件（Qt / PySide6 的 LGPL-3.0、paramiko 的 LGPL-2.1、PyInstaller bootloader 的 GPL 特例等）不受此限制，明细与 LGPL 替换权说明见 `pyapp/licenses/THIRD-PARTY.md`。
+
+---
+
 # 参考 @ref
 
 - https://github.com/pangao1990/vue-pywebview-pyinstaller
