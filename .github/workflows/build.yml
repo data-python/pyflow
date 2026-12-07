@@ -1,7 +1,7 @@
 name: build
 
 # 三端打包：windows 单文件 exe / macOS .app / linux 文件夹版
-# 手动触发，或在打 tag 时自动跑。产物统一上传到 Actions artifacts。
+# 手动触发，或在打 tag 时自动跑。推 tag 会在构建通过后自动发 GitHub Release。
 on:
   workflow_dispatch:
   push:
@@ -26,10 +26,12 @@ jobs:
             path: build/*.exe
           - os: macos-latest
             artifact: pyflow-macos
-            path: build/*.app
-          - os: ubuntu-latest
+            path: build/*.zip
+          # 用 22.04 而不是 ubuntu-latest：24.04 打出来的二进制要求 glibc 2.38，
+          # 在 22.04 及更老的发行版上直接起不来。22.04 产物向下兼容，24.04 也能跑。
+          - os: ubuntu-22.04
             artifact: pyflow-linux
-            path: build/pyflow-*/
+            path: build/*.tar.gz
 
     steps:
       - uses: actions/checkout@v4
@@ -69,15 +71,6 @@ jobs:
           ls -lh build || true
           du -sh build/* 2>/dev/null || true
 
-      # 产物先上传再冒烟：冒烟挂了也能拿到包，不至于白跑一轮
-      - name: 上传产物
-        uses: actions/upload-artifact@v4
-        with:
-          name: ${{ matrix.artifact }}
-          path: ${{ matrix.path }}
-          if-no-files-found: error
-          retention-days: 14
-
       - name: 冒烟（linux，xvfb + 内置 server 探测）
         if: runner.os == 'Linux'
         shell: bash
@@ -86,12 +79,10 @@ jobs:
           set +e
 
           sudo apt-get update -qq
-          # Ubuntu 24.04 是 libasound2t64，旧镜像是 libasound2
           sudo apt-get install -y -qq xvfb libnss3 libxkbcommon-x11-0 libgbm1 \
             libxdamage1 libxcomposite1 libxrandr2 libxtst6 libcups2 libegl1 libopengl0 \
             libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-render-util0 \
-            libxcb-shape0 libxcb-xinerama0 libxcb-xkb1
-          sudo apt-get install -y -qq libasound2t64 || sudo apt-get install -y -qq libasound2
+            libxcb-shape0 libxcb-xinerama0 libxcb-xkb1 libasound2
 
           APP=$(find build -maxdepth 2 -type f -name 'pyflow-*' -perm -u+x | head -1)
           echo "app=$APP"
@@ -127,6 +118,11 @@ jobs:
           }
           check_res index.html 200
           check_res vditor/dist/js/lute/lute.min.js 1000000
+
+          # 顺手把 glibc 版本打出来，方便排查发行版兼容性
+          echo "--- glibc ---"
+          ldd --version | head -1
+
           if [ "$fail" != "0" ]; then
             echo "=== app.log ==="
             tail -40 /tmp/app.log || true
@@ -156,6 +152,35 @@ jobs:
           Stop-Process -Id $kids -Force -ErrorAction SilentlyContinue
           Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
 
+      # 在构建机上直接产出分发件：artifact 上传会丢可执行位和符号链接，
+      # 压缩必须在源机上做，不能让下载端重新打。
+      - name: 打包分发件（macOS .app → zip）
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euo pipefail
+          # ditto 才会保留符号链接和扩展属性，zip -r 会打坏 .app 里的 framework 结构
+          ditto -c -k --sequesterRsrc --keepParent build/pyflow-*.app build/pyflow-macos.zip
+          ls -lh build/pyflow-macos.zip
+          unzip -l build/pyflow-macos.zip | head -5
+
+      - name: 打包分发件（Linux 目录 → tar.gz）
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          (cd build && tar -czf pyflow-linux.tar.gz pyflow-*/)
+          ls -lh build/pyflow-linux.tar.gz
+          tar -tzf build/pyflow-linux.tar.gz | head -3
+
+      - name: 上传产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: ${{ matrix.path }}
+          if-no-files-found: error
+          retention-days: 14
+
   release:
     name: release (${{ github.ref_name }})
     needs: build
@@ -168,21 +193,11 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           path: assets
+          merge-multiple: true
 
-      - name: 重新压缩 macOS / Linux 产物
+      - name: 资产清单
         shell: bash
-        run: |
-          set -euo pipefail
-          # artifact 上传会丢可执行位和符号链接，重新打包前先补回来
-          chmod +x assets/pyflow-linux/pyflow-*/pyflow-2026* 2>/dev/null || true
-          chmod +x assets/pyflow-macos/pyflow-*.app/Contents/MacOS/pyflow-2026* 2>/dev/null || true
-
-          # .app 里有符号链接，必须 -y 保留，否则包结构坏掉
-          (cd assets/pyflow-macos && zip -qry ../pyflow-macos.zip .)
-          # Linux 用 tar 保权限和软链
-          (cd assets/pyflow-linux && tar -czf ../pyflow-linux.tar.gz .)
-
-          ls -lh assets/*.zip assets/*.tar.gz assets/pyflow-windows/*.exe
+        run: ls -lh assets
 
       - uses: softprops/action-gh-release@v2
         with:
@@ -191,6 +206,6 @@ jobs:
           prerelease: false
           generate_release_notes: true
           files: |
-            assets/pyflow-windows/*.exe
-            assets/pyflow-macos.zip
-            assets/pyflow-linux.tar.gz
+            assets/*.exe
+            assets/*.zip
+            assets/*.tar.gz
