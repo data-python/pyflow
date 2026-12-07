@@ -224,8 +224,8 @@ export default [
         title: "Excel",
         children: [
           {
-            name: "ExcelMerge",
-            title: "Excel合并"
+            name: "ExcelSheetMergePage",
+            title: "Excel汇总"
           }
         ]
       },

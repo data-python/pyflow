@@ -26,6 +26,7 @@ from utils.image_upload_utils import (default_dir, list_images, open_dir,
 from utils.open_path_utils import open_path
 from utils.pdf_outline_utils import gen_pdf_outlines
 from utils.remove_bg_utils import remove_bg
+import excel_merge
 from utils import script_runner
 from utils.site_data_utils import active_backend, clear_site_data, storage_dir
 from utils.tinydb_utils import *
@@ -74,6 +75,12 @@ class API:
             print(f'执行失败: {ex}')
             return False
         return code == 0
+
+    # ---- Excel：同表头纵向汇总（场景私有，见 _todo/20261207-office.md 的 B1）----
+
+    def excelMerge(self, action, payload=None):
+        '''action: preview / start / status / cancel，规则与校验全在 Python'''
+        return excel_merge.dispatch(action, payload or {})
 
     # ---- 用户脚本：可观测执行（解释器探针 / 输出 / 超时取消）----
 
