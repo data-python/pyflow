@@ -1,11 +1,20 @@
 ---
 name: ui-libs
-description: pyflow 前端四套 UI 库（Arco Design Vue / Element Plus / Ant Design Vue / Naive UI）共存的命名空间、样式引入、按需配置、组件可用性测试矩阵与已知冲突规避。新增页面选库、安装升级任一 UI 库、加组件测试、排查组件样式串味或 ElButton 渲染成 Arco 按钮时读。
+description: pyflow 前端四套 UI 库（Arco Design Vue 主力 / Element Plus / Ant Design Vue / Naive UI）共存的规范：为什么四个都留着、默认选 Arco、三方页面整页搬进来的接入流程与验收线、命名空间与样式冲突规避、全量组件与页面级测试矩阵。接入三方 Vue3 页面、新增页面选库、安装升级任一 UI 库、加组件测试、排查样式串味或 ElButton 渲染成 Arco 按钮时读。
 ---
 
 # 四套 UI 库共存规范
 
 同一个 Vue 3 应用里同时挂 Arco、Element Plus、Ant Design Vue、Naive UI，四套**全部全局注册**（`app.use`），业务代码直接用 `<Button>` / `<el-button>` / `<a-button>` / `<n-button>`。
+
+## 为什么四个都留着
+
+这个仓库是**宿主**：很多三方 Vue3 页面要整页搬进来，而这些页面各用各的库——有 Element Plus 写的中后台、有 Ant Design Vue 的老项目、有 Naive UI 的新页面。搬进来就得能跑，不能要求对方先改用 Arco。
+
+所以四库共存不是「自己写业务时随手挑」，而是**降低三方页面的接入成本**。这一条决定了两件事：
+
+1. **能不删就不删**。某个库这个月没用上，不代表下个月不接一个用它写的页面。
+2. **默认用 Arco**。自己写新代码、拿不准用哪套，一律用 Arco（裸名），别为了「反正都装了」而去引另一套——每多引一套就是多一份样式冲突面。
 
 策略：**Arco 不带前缀做主力**（存量 222 处裸名标签不动），`src/tag.js` 负责把 Element 的 ElButton 救回来。两个已知坑及处置写在下面。
 
@@ -20,7 +29,7 @@ description: pyflow 前端四套 UI 库（Arco Design Vue / Element Plus / Ant D
 | ant-design-vue | 4.2.6 | `<a-button>` | cssinjs 运行时注入，**不需要**样式文件 |
 | naive-ui | 2.45.3 | `<n-button>` | css-render 运行时注入，**没有**样式文件 |
 
-升级前先跑 `npx vitest run`（约 7 分钟），四张表都有对应的守护测试，详见下面「测试矩阵」。
+升级前先跑 `npx vitest run`（约 7 分钟），五张表都有对应的守护测试，详见下面「测试矩阵」。
 
 ## 命名空间矩阵（实测 551 个组件，两两无交集）
 
@@ -81,6 +90,8 @@ Element Plus 的 `dist/index.css` 则安全：不含裸的 `html`/`body`/`h1` �
 
 全量注册一次涨 3.5MB JS（+1MB gzip）。桌面端本地加载不致命，但首屏解析会慢，能在意就在意。
 
+**但在这个仓库里不要为了体积改成按需**。四库共存的目的就是随时能接三方页面，按需注册意味着每来一个新页面都要补 `app.use` 和样式导入，接入成本直接回来了。3.5MB 换「页面搬进来就能跑」，对桌面端是划算的。
+
 按需写法（实验工程实测：四库各取 button/input/select，主包 869.86 kB、CSS 174 kB）：
 
 ```js
@@ -103,18 +114,62 @@ import '@arco-design/web-vue/es/button/style/css.js'
 
 Ant 与 Arco 都叫 `a-button`，任何"按需 + 全局注册"的组合都必须显式改名：`app.component('AntButton', AntButton)` / `app.component('ArcoButton', ArcoButton)`。
 
-## 新页面选库
+## 选库：默认 Arco，只有接了别家页面才用别家
 
-- 桌面端外壳、导航、布局、侧栏：**Arco**（存量风格统一，顶栏图标用 Material 风格图标）
-- 中后台表单、表格、日期、级联：**Element Plus**
-- 需要 antd 生态细节（如 Form 校验体验、Table 的 expandable 风格）：**Ant Design Vue**
-- 轻量弹层、虚拟列表、主题变量深改：**Naive UI**
+**自己写新代码一律 Arco**（裸名 `<Button>` `<Input>` `<Table>`）。拿不准用哪套就用它，别犹豫。
+
+其他三套只在两种情况下出现：
+
+1. **搬进来的三方页面本来就用它** —— 保持原样，别改写。改写成 Arco 要重测整页，收益为零、风险全担。
+2. 某个具体场景 Arco 确实做不好，且能说清差在哪（比如 Element 的级联选择器交互、Naive 的虚拟列表）。这时候只在**页面局部**用，不扩散。
+
+按场景的参考分工（仅当 Arco 明显不合适时才查这张表）：
+
+| 场景 | 首选 | 说明 |
+| --- | --- | --- |
+| 桌面端外壳、导航、布局、侧栏 | Arco | 存量风格统一，顶栏图标用 Material 风格图标 |
+| 中后台表单、表格、日期、级联 | Element Plus | 交互链条最成熟 |
+| 需要 antd 生态细节（Form 校验、Table 展开） | Ant Design Vue | 保持原项目手感 |
+| 轻量弹层、虚拟列表、主题变量深改 | Naive UI | 运行时样式，改主题方便 |
 
 同一页面别混三套以上，按钮和表单控件尽量一套到底，否则圆角、字号、间距会明显不齐。
 
+## 接入一个三方页面
+
+搬别人页面进来时按这个顺序走，别直接粘完就跑：
+
+1. **先看它用的哪套库**。`grep` 它的模板里 `el-` / `a-` / `n-` 前缀，判断主库。四套都装好了，不需要额外 `app.use`。
+2. **样式引了没有**。Element 要 `dist/index.css`（已在入口引了）；Antd 走 cssinjs 不用引；Naive 走 css-render 不用引；Arco 要 `dist/arco.css`（已引）。**Antd 的 `reset.css` 绝对不要补**，见硬坑二。
+3. **查组件名冲突**。页面里如果写了 `<Button>` 这种裸名，会被 Arco 接走（这是设计如此，见硬坑一）。三方页面一般自带前缀，问题不大；但**自己写的组件名和 Arco 撞名**（比如 `Card`、`Tag`、`Table`）时必须换名。
+4. **跑 `ui-pages.test.js` 的形态对照**。已有四套库的整页样例，照它建一个同形态的用例，能立刻暴露「分页器不渲染」「表格空壳」这类安静的失败。
+5. **浏览器里过一遍**。jsdom 测不出布局（见下面「jsdom 的两个新坑」），表格宽度、弹层定位、滚动条必须真跑。
+
+## 接口层的常见坑
+
+三方页面搬过来最容易踩的不是报错，是**静默渲染空**——不报错、不警告，就是什么都没有。
+
+### ElPagination 传了 currentPage 就必须挂监听器
+
+Element Plus 的 Pagination 有用法校验：
+
+```js
+// element-plus/es/components/pagination/src/pagination.mjs
+if (!isAbsent(props.currentPage) && !hasCurrentPageListener) return false  // → 渲染 null
+```
+
+只搬了 `:current-page="page"` 而漏了 `@update:current-page`，分页器**整个消失**，控制台连警告都没有（走的是 `debugWarn`，生产环境不输出）。
+
+正确写法（`v-model:current-page` 等价）：
+
+```vue
+<el-pagination :total="100" :current-page="page" @update:current-page="p => page = p" />
+```
+
+同理，`layout` 里带 `sizes` 时还必须有 `@update:page-size`。另外 `total` 和 `pageCount` 至少给一个，都不给也是渲染 null。
+
 ## 测试矩阵
 
-四个文件分工，别乱放：
+五个文件分工，别乱放：
 
 | 文件 | 守什么 | 用例数 |
 | --- | --- | --- |
@@ -122,8 +177,11 @@ Ant 与 Arco 都叫 `a-button`，任何"按需 + 全局注册"的组合都必须
 | `tests/unit/el-button.test.js` | ElButton 劫持修复：渲染成 Element、Arco 仍正常、disabled/loading、**不注册就会坏的回归基准** | 5 |
 | `tests/unit/ui-components.test.js` | 组件可用性矩阵：四库各 14~15 个组件**深度**挂载（含 props/插槽/v-model）+ 4 个弹层 | 71 |
 | `tests/unit/ui-registry.test.js` | **全量注册冒烟**：551 个注册组件逐个渲染，不许串库 | 4 |
+| `tests/unit/ui-pages.test.js` | **三方页面接入**：四库各一整页（表单+表格+分页+弹窗）+ 四库同页混装 | 11 |
 
-前两个文件守机制，后两个守覆盖面：`ui-components` 管「用得对不对」，`ui-registry` 管「有没有被抢」。
+分工的逻辑：`ui-libs` / `el-button` 守机制，`ui-components` 管单个组件「用得对不对」，`ui-registry` 管「有没有被抢」，`ui-pages` 管「整页搬进来能不能跑」。
+
+**加组件时优先加 `ui-pages`**：一个页面级用例比十个单词件用例更能暴露真实问题——`ElPagination` 静默渲染空就是整页用例抓到的，单组件用例抓不到（它没有 props 就不触发校验）。
 
 ## 全量注册冒烟（覆盖 100% 注册组件）
 
@@ -204,8 +262,19 @@ Element Plus 也有一条：注册表里有个 key 就叫 `undefined`。antd 和
 - 某库把组件改成内部动态解析 → `foreign` 非空
 - 某库大面积注册失效 → `ok` 掉到基线以下
 - 库升级引入新的必填 props → `error` 里出现名单外的组件
+- 整页里的分页器 / 表格 / 表单消失 → `ui-pages` 的 `缺 .xx-yy` 断言会指出来
 
 基线数字（ok 下限）跟着实际跑动，改了组件就要同步更新这张表。
+
+## 三方页面的验收线
+
+一个三方页面接进来，算「接好了」的最低标准：
+
+1. `npx vitest run tests/unit/ui-pages.test.js` 里照着它建一个同形态的用例，绿。
+2. 浏览器真跑：表格有数据、列宽正常、分页器在、弹窗能开、滚动不卡。
+3. 控制台无 `Failed to resolve component`、无 `Do not use built-in or reserved HTML elements`。
+4. 存量页面截图对比，标题字号 / 正文字体 / 列表边距三项没变（防样式库串味）。
+5. 它如果没有单独的 `app.use` 需求，就别加——四套已经全局装好了。
 
 `ui-components.test.js` 的断言口径是三条，缺一不可：
 
@@ -232,9 +301,10 @@ element: {
 
 | 命令 | 耗时 |
 | --- | --- |
+| `npx vitest run tests/unit/ui-pages.test.js` | ~2 分 20 秒（用例本身只要 1.2 秒） |
 | `npx vitest run tests/unit/ui-components.test.js` | ~2 分 25 秒 |
 | `npx vitest run tests/unit/ui-registry.test.js` | ~2 分 25 秒（用例本身只要 4.6 秒） |
-| `npx vitest run`（全部 8 个文件） | ~7 分 |
+| `npx vitest run`（全部 9 个文件） | ~7 分 |
 
 耗时跟用例数基本无关：单个用例只要 1~2 秒，**2 分钟全花在 jsdom 起环境 + 四个库全量加载**（import 占 57%~83%）。所以：
 
@@ -242,18 +312,20 @@ element: {
 - `-t "element 组件可用"` 只筛 element 那组，**不会更快**（import 是文件级的）。
 - `vitest.config.js` 里已设 `isolate: false`（配 `pool: 'threads'`），让同 worker 复用模块缓存，7 分半降到 7 分。若哪天出现「单独跑绿、全量跑红」的串味，先把这个改回 `true` 再定位。
 
-### jsdom 的四个坑（都踩过，别重复）
+### jsdom 的六个坑（都踩过，别重复）
 
 1. **Arco DatePicker**：不传 `value` 直接渲染空；传了默认插槽会被它当成「自定义触发器」，把内容整个吃掉、picker 不出现。所以 `CASES.arco.DatePicker` 同时给了 `value` 和 `{ noChild: true }`。
 2. **弹层要等**：`ElDialog` / `ArcoModal` 一次 `nextTick` 后才出现；Naive 的 `NModal` 走 `lazy-teleport`，还要再等一个 `setTimeout 0`。断言一律查 `document.body`，不是 `container`。
 3. **Naive 的 NModal 只认元素内容**：纯文本插槽不落地，要传 `h('div', ...)`。
 4. **Element Plus 的 default 导出没有组件**：`import ElementPlus from 'element-plus'` 只有 `version` / `install`，取组件必须命名导入 `import { ElButton } from 'element-plus'`。Arco 的 default 是带组件的，别类推。
+5. **ElTable 在 jsdom 里不渲染任何行**（连表头都没有，只剩空壳）。它靠真实 `width` 算列宽，jsdom 没有布局引擎，`clientWidth` 恒为 0。所以 `ui-pages.test.js` 里 Element 那一页只断言挂载 + 不串味，数据行交给浏览器验证。Antd / Naive / Arco 的表格数据在 jsdom 里能正常渲染，别以为四家都一样。
+6. **ElPagination 传了 `currentPage` 却没挂监听器 → 渲染 `null`**，控制台无输出（`debugWarn` 在生产静默）。详见上面「接口层的常见坑」。
 
 另外 `tests/setup.js` 已经补了 `matchMedia` / `ResizeObserver` / `IntersectionObserver` / `scrollTo`，Arco 的响应式布局和弹层依赖它们，删了会大面积挂。
 
 ## 自检清单
 
-1. `npx vitest run` 全绿（99 个用例：命名空间 5 + ElButton 5 + 组件矩阵 71 + 全量注册 4 + 业务 14）。
+1. `npx vitest run` 全绿（110 个用例：命名空间 5 + ElButton 5 + 组件矩阵 71 + 全量注册 4 + 页面接入 11 + 业务 14）。
 2. `npx vite build` 无 `Failed to resolve component` 警告。
 3. 改动涉及存量页面时，截图对比：标题字号、正文字体、列表边距三项没变。
 4. 用了 `<el-button>` 的页面确认 class 是 `el-button ...` 且不含 `arco-btn`。
