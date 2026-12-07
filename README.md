@@ -110,6 +110,12 @@ npm run pre:folder        # 预览版文件夹版
 
 打包版需要机器装有 [EdgeWebView2Runtime](https://developer.microsoft.com/en-us/microsoft-edge/webview2/)（Win10/11 一般自带）。
 
+Linux 打包版（Qt 后端）：
+
+- 绑定用 **PySide6（LGPLv3）**，不用 PyQt5（GPLv3）——后者会把整包传染成 GPL，闭源分发不合规。
+- 要求 **glibc ≥ 2.34**（Ubuntu 22.04+ / Debian 12+ / RHEL 9+）；PySide6 轮子是 manylinux_2_34，比 PyQt5 时代的 2.17 门槛高。
+- 构建机需要 `libxcb-cursor0`（Qt6 的 xcb 插件硬依赖），装好后 PyInstaller 会自动收进 `_internal/`，用户机器不用另装；`pyapp/spec/linux.spec` 在缺失时直接报错退出。
+
 CEF 兼容模式已移除：pywebview 4 起不再支持 CEF，cefpython3 也没有新版 Python 的轮子，`mainCEF.py`、`hook-cefpython3.py` 与相关脚本一并删除。
 
 ---
