@@ -5,7 +5,9 @@ description: pyflow 前端四套 UI 库（Arco Design Vue / Element Plus / Ant D
 
 # 四套 UI 库共存规范
 
-同一个 Vue 3 应用里同时挂 Arco、Element Plus、Ant Design Vue、Naive UI。共存本身成立，但有两条硬坑必须先知道：**ElButton 会被 Arco 劫持**、**Antd 的 reset.css 会污染存量排版**。
+同一个 Vue 3 应用里同时挂 Arco、Element Plus、Ant Design Vue、Naive UI，四套**全部全局注册**（`app.use`），业务代码直接用 `<Button>` / `<el-button>` / `<a-button>` / `<n-button>`。
+
+策略：**Arco 不带前缀做主力**（存量 222 处裸名标签不动），`src/tag.js` 负责把 Element 的 ElButton 救回来。两个已知坑及处置写在下面。
 
 ## 当前锁定版本
 
@@ -13,12 +15,12 @@ description: pyflow 前端四套 UI 库（Arco Design Vue / Element Plus / Ant D
 
 | 库 | 版本 | 模板写法 | 样式来源 |
 | --- | --- | --- | --- |
-| @arco-design/web-vue | 2.59.0 | `<Button>` 裸名 | `dist/arco.css`（静态） |
-| element-plus | 2.14.9 | `<el-button>` | `dist/index.css`（静态，含 `:root` 变量） |
+| @arco-design/web-vue | 2.59.0 | `<Button>` 裸名（主力） | `dist/arco.css`（静态） |
+| element-plus | 2.14.9 | `<el-button>` / `<ElButton>` | `dist/index.css`（静态，含 `:root` 变量） |
 | ant-design-vue | 4.2.6 | `<a-button>` | cssinjs 运行时注入，**不需要**样式文件 |
 | naive-ui | 2.45.3 | `<n-button>` | css-render 运行时注入，**没有**样式文件 |
 
-升级前先跑 `npx vitest run tests/unit/ui-libs.test.js`，它守的就是这几张表。
+升级前先跑 `npx vitest run tests/unit/ui-libs.test.js tests/unit/el-button.test.js`，它们守的就是这几张表。
 
 ## 命名空间矩阵（实测 551 个组件，两两无交集）
 
@@ -28,22 +30,33 @@ description: pyflow 前端四套 UI 库（Arco Design Vue / Element Plus / Ant D
 | Ant Design Vue | `A*` | 136 | 组件自带 name |
 | Naive UI | `N*` | 174 | 组件自带 name |
 | Arco | 裸名 `Button`/`Input`/`Card`… | 129 | `app.use(ArcoVue, { componentPrefix: '' })` |
+| tag.js | 小写 `button` | 1 | 透传原生 `<button>` 的组件 |
 
 Arco 用裸名是**存量代码决定的**（222 处、27 个标签、48 个文件在用 `<Card>` `<Link>` `<Input>` 等），不要随手改成前缀。
 
-## 硬坑一：ElButton 被 Arco 劫持
+## 硬坑一：ElButton 被 Arco 劫持（已修，机制要看懂）
 
-现象：页面上 `<el-button type="primary">` 渲染出来带 `arco-btn arco-btn-button` 类名，样式是 Arco 的。
+现象：不加处理时，`<el-button type="primary">` 渲染出来带 `arco-btn arco-btn-button` 类名，样式是 Arco 的。
 
-原理：Element Plus 的 ElButton 内部用 `<component :is="tag">` 渲染，`tag` 默认是字符串 `'button'`。Vue 的 `resolveDynamicComponent('button')` 查不到 `button`，会 camelize + capitalize 成 `Button` 去查全局注册表 —— 正好命中 Arco 裸名的 `Button`。实测组件链 `Button → ElButton`。
+原理：Element Plus 的 ElButton 内部是 `createBlock(resolveDynamicComponent(tag))`，`tag` 默认字符串 `'button'`。`resolveDynamicComponent('button')` 查不到同名组件，会 camelize 成 `'Button'` 再查全局注册表 —— 正好命中 Arco 裸名的 `Button`。实测组件链 `Button → ElButton`。
 
-影响面（逐个验过）：**只有 ElButton 中招**。`ElInput`、`ElSelect`、`ElSwitch`、`ElTag`、`ElCheckbox` 全部正常，因为它们的模板用的是 `<input>` 原生标签而不是动态组件。
+**修法（`src/tag.js`，已生效）**：往注册表塞一个小写 `button`，指向透传原生 `<button>` 的组件。Vue 查表顺序是 `registry[name]` → `registry[camelize(name)]` → `registry[capitalize(camelize(name))]`，所以 `'button'` 这一档先命中我们，ElButton 拿回原生壳；模板里的 `<Button>` 走 `registry['Button']`，仍归 Arco。
 
-三条出路，按成本排：
+```js
+// src/tag.js 的 install 里
+app._context.components.button = NativeButton
+```
 
-1. **共存期禁用 `<el-button>`**（当前采用）。按钮用 Arco / Naive / Ant，Element 只负责表单、表格、日期这类控件。
-2. **把 Arco 前缀化**：`app.use(ArcoVue, { componentPrefix: 'Arco' })`，再把 222 处裸名标签改成 `<ArcoButton>` 等，ElButton 即可恢复。彻底但要动 27 个标签、48 个文件，属于大改造，动手前先小范围试跑。
-3. 不 prefix 而想去掉冲突：Vue 3 没有 unregister API，删 `app._context.components.Button` 属于 hack，别用。
+两个实现细节，别改坏：
+
+1. **不能用 `app.component('button', ...)`**。Vue 会判定为内置 HTML 标签名并告警 `Do not use built-in or reserved HTML elements as component id: button`，开发控制台一片红。直接写 `_context.components` 无告警（Vue 3 起该结构稳定）。
+2. **必须 expose `focus/blur/click/disabled`**。ElButton 把内部 `ref` 挂到渲染结果上，外面可能 `btnRef.value.ref.focus()`；不转发就拿不到原生 DOM 方法。实测外部 ref 调 focus 能落到原生 button 上。
+
+已验证的边界（全部实测通过，测试见 `tests/unit/el-button.test.js`）：普通 / `type=primary` / `plain` / `link` / `loading`（含 spinner 与 disabled）/ `disabled` / `el-button-group` / 带 icon / 点击事件 / 外部 ref。**无 Vue 告警，主包只涨 0.46KB**。
+
+影响面（逐个验过）：本来就**只有 ElButton** 中招。`ElInput`、`ElSelect`、`ElSwitch`、`ElTag`、`ElCheckbox` 全部正常，因为它们的模板用的是 `<input>` 原生标签而不是动态组件。
+
+备选方案（仅当哪天要彻底清理时）：把 Arco 前缀化 `componentPrefix: 'Arco'`，再改 222 处裸名标签。属于大改造，别顺手做。
 
 注意：Arco 用**默认** `componentPrefix: 'A'` 更糟 —— 会和 Ant Design Vue 撞 97 个注册名，两套库直接互相覆盖。
 
@@ -81,9 +94,9 @@ import { Button as AntButton } from 'ant-design-vue'
 // Naive UI：无样式文件
 import { NButton } from 'naive-ui'
 
-// Arco：css.js 内部已经 import 基础 style/index.css，缺了它组件会变灰块
+// Arco：目录里只有 css.js（内部已 import 基础 style/index.css），显式写后缀最稳
 import { Button as ArcoButton } from '@arco-design/web-vue'
-import '@arco-design/web-vue/es/button/style/css'
+import '@arco-design/web-vue/es/button/style/css.js'
 ```
 
 Ant 与 Arco 都叫 `a-button`，任何"按需 + 全局注册"的组合都必须显式改名：`app.component('AntButton', AntButton)` / `app.component('ArcoButton', ArcoButton)`。
@@ -99,7 +112,8 @@ Ant 与 Arco 都叫 `a-button`，任何"按需 + 全局注册"的组合都必须
 
 ## 自检清单
 
-1. `npx vitest run tests/unit/ui-libs.test.js` 全绿（命名空间没被侵占）。
+1. `npx vitest run tests/unit/ui-libs.test.js tests/unit/el-button.test.js` 全绿（命名空间没被侵占、ElButton 没被劫持）。
 2. `npx vite build` 无 `Failed to resolve component` 警告。
 3. 改动涉及存量页面时，截图对比：标题字号、正文字体、列表边距三项没变。
-4. 用了 `<el-button>` 的页面必须肉眼确认渲染的是 Element 按钮而不是 Arco 按钮。
+4. 用了 `<el-button>` 的页面确认 class 是 `el-button ...` 且不含 `arco-btn`。
+5. 开发控制台不应出现 `Do not use built-in or reserved HTML elements as component id` —— 出现说明有人把 `_context.components.button` 写回了 `app.component('button', ...)`。
