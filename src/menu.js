@@ -17,8 +17,12 @@ export default [
         title: "SQL形式查询CSV"
       },
       {
-        name: "SqlParameterFillPage",
-        title: "SQL参数填充"
+        name: "MybatisSqlFillPage",
+        title: "MyBatis参数填充"
+      },
+      {
+        name: "BeetlSqlFillPage",
+        title: "BeetlSQL参数填充"
       }
     ]
   },

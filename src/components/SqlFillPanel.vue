@@ -1,20 +1,8 @@
 <template>
-  <Alert type="info" closable>
-    只填<strong>静态</strong> SQL 里的 <code>#{参数}</code>。遇到
-    <code>&lt;if&gt;</code> / <code>&lt;where&gt;</code> / <code>&lt;foreach&gt;</code> / <code>${...}</code>
-    或 BeetlSQL 的 <code>@{...}</code> / <code>@if</code> 一律报错，不猜条件、不剥标签。
-    生成的是 MySQL 单引号字面量，要求目标会话启用 <code>NO_BACKSLASH_ESCAPES</code>；其它方言不自动兼容。
-  </Alert>
-
   <div class="toolbar">
-    <span class="label">来源</span>
-    <RadioGroup v-model="mode" type="button" size="small" @change="rescan">
-      <Radio value="mybatis">MyBatis</Radio>
-      <Radio value="beetlsql">BeetlSQL</Radio>
-    </RadioGroup>
     <Button size="small" @click="loadSample">示例</Button>
     <Button size="small" @click="clearAll">清空</Button>
-    <span class="hint">{{ modeHint }}</span>
+    <span class="hint">{{ hint }}</span>
   </div>
 
   <Textarea
@@ -81,18 +69,16 @@
 </template>
 
 <script setup>
-import { computed, reactive, ref } from 'vue'
+import { reactive, ref } from 'vue'
 import { Message } from '@arco-design/web-vue'
-import { MODES, fillSql, scanSql } from './sqlFill.js'
+import { fillSql, scanSql } from '../pages/sqlFill.js'
 
-const SAMPLE = `SELECT id, user_name, create_time
-FROM sys_user
-WHERE tenant_id = #{tenantId,jdbcType=BIGINT}
-  AND status = #{status,jdbcType=TINYINT}
-  AND user_name LIKE CONCAT('%', #{keyword,jdbcType=VARCHAR}, '%')
-ORDER BY id DESC LIMIT 20`
+const props = defineProps({
+  mode: { type: String, required: true },   // mybatis / beetlsql
+  sample: { type: String, default: '' },
+  hint: { type: String, default: '' },
+})
 
-const mode = ref('mybatis')
 const rawSql = ref('')
 const scan = ref(null)
 const values = reactive({})
@@ -100,12 +86,6 @@ const output = ref('')
 const fillErrors = ref([])
 const copying = ref(false)
 let timer = null
-
-const modeHint = computed(() =>
-  mode.value === 'mybatis'
-    ? 'MyBatis：支持 #{name} 与 #{name,jdbcType=...}，类型后缀会被忽略'
-    : 'BeetlSQL：只接受 #{name}，带类型后缀或模板指令都会拒绝'
-)
 
 const valueOf = (name) => values[name] || { type: 'string', value: '' }
 
@@ -116,7 +96,7 @@ const onEdit = () => {
 }
 
 const rescan = () => {
-  const result = scanSql(rawSql.value, mode.value)
+  const result = scanSql(rawSql.value, props.mode)
   scan.value = result
   output.value = ''
   fillErrors.value = []
@@ -138,7 +118,7 @@ const scheduleScan = () => {
 }
 
 const loadSample = () => {
-  rawSql.value = SAMPLE
+  rawSql.value = props.sample
   rescan()
 }
 
@@ -189,11 +169,6 @@ const copy = async () => {
   align-items: center;
   gap: 10px;
   margin: 10px 0 8px;
-}
-
-.label {
-  font-size: 12px;
-  color: var(--color-text-2);
 }
 
 .hint {

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { fillSql, literalOf, scanSql } from '../../src/pages/sqlFill.js'
+import { BEETLSQL_SAMPLE, MYBATIS_SAMPLE } from '../../src/pages/sqlSamples.js'
 
 const names = (sql, mode = 'mybatis') => scanSql(sql, mode).params.map((item) => item.name)
 
@@ -176,5 +177,258 @@ ORDER BY id DESC LIMIT 20`
     expect(out.sql).toContain('tenant_id = 1001')
     expect(out.sql).toContain("user_name LIKE CONCAT('%', '张', '%')")
     expect(out.sql).not.toContain('#{')
+  })
+})
+
+// ------------------------------------------------------------ 扫描器边界（第二批）
+describe('扫描器细节', () => {
+  it('占位符紧贴标点或彼此相邻时不串位', () => {
+    expect(names('#{a},#{b}')).toEqual(['a', 'b'])
+    expect(names('f(#{a})')).toEqual(['a'])
+    const out = run('SELECT #{a}#{b}', {
+      a: { type: 'number', value: '1' },
+      b: { type: 'number', value: '2' },
+    })
+    expect(out.sql).toBe('SELECT 12')
+  })
+
+  it('占位符内部允许空白，参数名与后缀都 trim', () => {
+    const scan = scanSql('SELECT #{ user.id , jdbcType=VARCHAR }')
+    expect(scan.ok).toBe(true)
+    expect(scan.params[0].name).toBe('user.id')
+    expect(scan.params[0].spec).toBe('jdbcType=VARCHAR')
+  })
+
+  it('空占位、点号结尾、带空格的名字都报错', () => {
+    expect(scanSql('SELECT #{}').errors[0].message).toContain('没有参数名')
+    expect(scanSql('SELECT #{ }').errors[0].message).toContain('没有参数名')
+    expect(scanSql('SELECT #{user.}').errors[0].message).toContain('不合法')
+    expect(scanSql('SELECT #{a b}').errors[0].message).toContain('不合法')
+  })
+
+  it('行中的 # 当注释，行内的 #{...} 不计数', () => {
+    const sql = 'SELECT 1 # note #{skip}\n, #{real}'
+    expect(names(sql)).toEqual(['real'])
+  })
+
+  it('-- 注释到行尾结束，跨行后恢复扫描', () => {
+    expect(names('SELECT 1 -- #{skip}\n, #{real}')).toEqual(['real'])
+  })
+
+  it('字符串里的标签/模板/占位一律不触发', () => {
+    const sql = "SELECT '<if test=\"x\">' AS a, '${x}' AS b, '#{c}' AS c, #{real}"
+    const scan = scanSql(sql)
+    expect(scan.ok).toBe(true)
+    expect(scan.hasDynamic).toBe(false)
+    expect(scan.params.map((p) => p.name)).toEqual(['real'])
+  })
+
+  it('反引号标识符里的 #{} 不参与', () => {
+    expect(names('SELECT `c#{x}` FROM t WHERE v = #{v}')).toEqual(['v'])
+  })
+
+  it('大小写标签与自闭合 include 都识别为动态', () => {
+    expect(scanSql('SELECT <IF test="1">a</IF>').hasDynamic).toBe(true)
+    expect(scanSql('SELECT <include refid="base"/>').errors[0].message).toContain('动态模板')
+  })
+
+  it('比较符与 SQL 运算符不被误判成标签', () => {
+    for (const sql of ['a<b AND c>d', 'a <= #{x}', 'a <> #{y}', 'a<=b']) {
+      const scan = scanSql(sql)
+      expect(scan.errors.filter((e) => e.kind === 'dynamic')).toHaveLength(0)
+    }
+  })
+
+  it('同一动态标签开闭只报一次，不同标签各报一次', () => {
+    const one = scanSql('SELECT 1 <if test="x">a</if>')
+    expect(one.errors.filter((e) => e.kind === 'dynamic')).toHaveLength(1)
+    const two = scanSql('<where><if test="x">a</if></where>')
+    expect(two.errors.filter((e) => e.kind === 'dynamic')).toHaveLength(2)
+  })
+
+  it('@{...} 报错后仍继续扫描后面的占位', () => {
+    const scan = scanSql('SELECT @{x}, #{a}', 'beetlsql')
+    expect(scan.hasDynamic).toBe(true)
+    expect(scan.params.map((p) => p.name)).toEqual(['a'])
+  })
+
+  it('@if 跳过整行，下一行的占位照常统计', () => {
+    const scan = scanSql('@if(x){\nSELECT #{a}\n}', 'beetlsql')
+    expect(scan.params.map((p) => p.name)).toEqual(['a'])
+    expect(scan.hasDynamic).toBe(true)
+  })
+
+  it('未闭合的占位/字符串/注释各自给出位置', () => {
+    expect(scanSql('SELECT #{a').errors[0].offset).toBe(7)
+    expect(scanSql("SELECT 'x").errors[0].offset).toBe(7)
+    expect(scanSql('SELECT /* x').errors[0].offset).toBe(7)
+  })
+
+  it('CRLF 先归一化，报错偏移与 source 一致', () => {
+    const scan = scanSql("SELECT 1\r\nSELECT 'x")
+    expect(scan.source).not.toContain('\r')
+    expect(scan.source.slice(scan.errors[0].offset)).toBe("'x")
+  })
+})
+
+// ------------------------------------------------------------ 字面量第二批
+describe('字面量细节', () => {
+  it('number 保留文本形态，只做合法性检查', () => {
+    for (const text of ['-0', '0.50', '1.50', ' -12 ']) {
+      const out = literalOf('number', text)
+      expect(out.ok).toBe(true)
+      expect(out.text).toBe(text.trim())
+    }
+  })
+
+  it('number 拒绝加号、省略整数位、科学计数与千分位', () => {
+    // 前导零在 MySQL 里可能被当八进制，按"不合法"处理，宁可不生成
+    for (const text of ['+1', '.5', '1.', '1e3', '1,000', '007']) {
+      expect(literalOf('number', text).ok).toBe(false)
+    }
+  })
+
+  it('多行字符串保留换行；制表符放行，NUL 与其它控制字符拒绝', () => {
+    expect(literalOf('string', 'a\nb').text).toBe("'a\nb'")
+    expect(literalOf('string', 'a\tb').ok).toBe(true)
+    expect(literalOf('string', 'a\u0000b').ok).toBe(false)
+    expect(literalOf('string', 'a\u001fb').ok).toBe(false)
+  })
+
+  it('反斜杠原样保留（NO_BACKSLASH_ESCAPES 会话下不是转义符）', () => {
+    expect(literalOf('string', 'C:\\tmp\\x').text).toBe("'C:\\tmp\\x'")
+  })
+
+  it('多处单引号全部翻倍', () => {
+    expect(literalOf('string', "it's 'ok'").text).toBe("'it''s ''ok'''")
+  })
+
+  it('boolean 只认 true/false 的大小写变体', () => {
+    expect(literalOf('boolean', 'TRUE').text).toBe('TRUE')
+    expect(literalOf('boolean', 'false').text).toBe('FALSE')
+    expect(literalOf('boolean', 'True').ok).toBe(false)
+  })
+
+  it('null 忽略传入值，始终输出 NULL', () => {
+    expect(literalOf('null', 'ignored').text).toBe('NULL')
+  })
+
+  it('未知类型拒绝', () => {
+    expect(literalOf('date', '2026-01-01').ok).toBe(false)
+  })
+})
+
+// ------------------------------------------------------------ fillSql 第二批
+describe('fillSql 细节', () => {
+  it('未填参数一次报全，不abort到第一个就停', () => {
+    const out = run('SELECT #{a}, #{b}, #{c}', {})
+    expect(out.errors).toHaveLength(3)
+    expect(out.sql).toBe('')
+  })
+
+  it('多余的值键不影响生成', () => {
+    const out = run('SELECT #{a}', {
+      a: { type: 'number', value: '1' },
+      unused: { type: 'string', value: 'x' },
+    })
+    expect(out.ok).toBe(true)
+  })
+
+  it('只出现在注释里的同名参数不替换', () => {
+    const out = run('-- #{a}\nSELECT #{a}', { a: { type: 'number', value: '7' } })
+    expect(out.sql).toBe('-- #{a}\nSELECT 7')
+  })
+
+  it('select 与 where 复用同一参数', () => {
+    const out = run('SELECT #{v} AS x FROM t WHERE y = #{v}', { v: { type: 'string', value: 'q' } })
+    expect(out.sql).toBe("SELECT 'q' AS x FROM t WHERE y = 'q'")
+  })
+
+  it('scan 为空时给出明确错误', () => {
+    expect(fillSql(null, {}).ok).toBe(false)
+    expect(fillSql(undefined, {}).sql).toBe('')
+  })
+})
+
+// ------------------------------------------------------------ 两个示例的整段结果
+describe('两个页面示例的整段生成', () => {
+  const mybatisExpected = `SELECT id, user_name, create_time
+FROM sys_user
+WHERE tenant_id = 1001
+  AND status = 1
+  AND user_name LIKE CONCAT('%', '张', '%')
+ORDER BY id DESC LIMIT 20`
+
+  const beetlExpected = `SELECT id, user_name, mobile, create_time
+FROM sys_user
+WHERE tenant_id = 1001
+  AND status = 1
+  AND create_time >= '2026-01-01 00:00:00'
+  AND user_name LIKE '%张%'
+ORDER BY create_time DESC
+LIMIT 50`
+
+  it('MyBatis 示例：参数名、顺序与忽略 jdbcType 后缀', () => {
+    const scan = scanSql(MYBATIS_SAMPLE)
+    expect(scan.ok).toBe(true)
+    expect(scan.params.map((p) => p.name)).toEqual(['tenantId', 'status', 'keyword'])
+    expect(scan.params.map((p) => p.spec)).toEqual(['jdbcType=BIGINT', 'jdbcType=TINYINT', 'jdbcType=VARCHAR'])
+  })
+
+  it('MyBatis 示例：整段结果逐字符一致', () => {
+    const out = run(MYBATIS_SAMPLE, {
+      tenantId: { type: 'number', value: '1001' },
+      status: { type: 'number', value: '1' },
+      keyword: { type: 'string', value: '张' },
+    })
+    expect(out.ok).toBe(true)
+    expect(out.sql).toBe(mybatisExpected)
+  })
+
+  it('BeetlSQL 示例：五个参数、无类型后缀', () => {
+    const scan = scanSql(BEETLSQL_SAMPLE, 'beetlsql')
+    expect(scan.ok).toBe(true)
+    expect(scan.params.map((p) => p.name)).toEqual(['tenantId', 'status', 'startTime', 'keyword', 'limit'])
+    expect(scan.params.every((p) => p.spec === '')).toBe(true)
+  })
+
+  it('BeetlSQL 示例：整段结果逐字符一致', () => {
+    const out = run(BEETLSQL_SAMPLE, {
+      tenantId: { type: 'number', value: '1001' },
+      status: { type: 'number', value: '1' },
+      startTime: { type: 'string', value: '2026-01-01 00:00:00' },
+      keyword: { type: 'string', value: '%张%' },
+      limit: { type: 'number', value: '50' },
+    }, 'beetlsql')
+    expect(out.ok).toBe(true)
+    expect(out.sql).toBe(beetlExpected)
+  })
+
+  it('两个示例互换模式时的差异只体现在规则上', () => {
+    // MyBatis 示例拿去 BeetlSQL 模式：带 jdbcType 的三处直接拒绝
+    const wrong = scanSql(MYBATIS_SAMPLE, 'beetlsql')
+    expect(wrong.ok).toBe(false)
+    expect(wrong.errors.filter((e) => e.kind === 'placeholder')).toHaveLength(3)
+
+    // BeetlSQL 示例拿去 MyBatis 模式：本来就合法，扫出来一样
+    const plain = scanSql(BEETLSQL_SAMPLE, 'mybatis')
+    expect(plain.ok).toBe(true)
+    expect(plain.params).toHaveLength(5)
+  })
+
+  it('示例生成后不再残留任何 #{}', () => {
+    for (const [sql, values, mode] of [
+      [MYBATIS_SAMPLE, { tenantId: { type: 'number', value: '1' }, status: { type: 'null', value: '' }, keyword: { type: 'string', value: '' } }, 'mybatis'],
+      [BEETLSQL_SAMPLE, {
+        tenantId: { type: 'number', value: '1' }, status: { type: 'number', value: '0' },
+        startTime: { type: 'string', value: '' }, keyword: { type: 'string', value: '' },
+        limit: { type: 'number', value: '10' },
+      }, 'beetlsql'],
+    ]) {
+      const out = run(sql, values, mode)
+      expect(out.ok).toBe(true)
+      expect(out.sql).not.toContain('#{')
+      expect(out.sql).not.toContain('<')
+    }
   })
 })

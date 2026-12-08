@@ -222,6 +222,9 @@ export function literalOf(type, value) {
     if (!NUMBER_RE.test(text)) return { ok: false, message: `不是合法十进制数字：${text}` }
     return { ok: true, text }
   }
+  if (type !== 'string') {
+    return { ok: false, message: `未知类型：${type}` }
+  }
   // string：空串是合法值，不当作"未填"
   const text = String(value ?? '')
   if (CONTROL_RE.test(text)) return { ok: false, message: '字符串里含控制字符' }
