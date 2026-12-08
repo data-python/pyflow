@@ -57,6 +57,22 @@ describe('App 外壳', () => {
     expect(document.body).not.toHaveAttribute('arco-theme')
   })
 
+  it('侧栏收起时只保留居中的主题切换图标', async () => {
+    const user = userEvent.setup()
+    await renderApp()
+
+    await user.click(document.querySelector('.arco-layout-sider-trigger'))
+
+    expect(screen.queryByRole('button', { name: '导航定制' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '手动更新' })).not.toBeInTheDocument()
+    const themeButton = screen.getByRole('button', { name: '腹黑模式' })
+    expect(themeButton).toBeInTheDocument()
+    expect(themeButton).toHaveClass('theme-toggle-collapsed')
+
+    await user.click(themeButton)
+    expect(document.body).toHaveAttribute('arco-theme', 'dark')
+  })
+
   it('手动更新打开 releases 页面', async () => {
     const user = userEvent.setup()
     const open = vi.spyOn(window, 'open').mockImplementation(() => null)

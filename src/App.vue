@@ -1,9 +1,9 @@
 <template>
   <Layout class="layout-demo">
 
-    <LayoutSider collapsible :collapsed-width="65" :width="280">
+    <LayoutSider v-model:collapsed="collapsed" collapsible :collapsed-width="65" :width="280">
 
-      <Row class="logo">
+      <Row v-if="!collapsed" class="logo">
         <Col :span="8">
         <Button type="text">导航定制</Button>
         </Col>
@@ -14,6 +14,18 @@
         <Button type="text" @click="openLink">手动更新</Button>
         </Col>
       </Row>
+      <div v-else class="logo logo-collapsed">
+        <Button
+          class="theme-toggle-collapsed"
+          type="text"
+          :aria-label="isDark ? '停止腹黑' : '腹黑模式'"
+          :title="isDark ? '停止腹黑' : '腹黑模式'"
+          @click="toggleDark"
+        >
+          <IconSun v-if="isDark" />
+          <IconMoon v-else />
+        </Button>
+      </div>
 
 
       <Menu :style="{ width: '100%' }" @menu-item-click="onClickMenuItem">
@@ -35,6 +47,7 @@
 <script setup>
 import { ref } from "vue"
 import { useRouter } from 'vue-router';
+import { IconMoon, IconSun } from '@arco-design/web-vue/es/icon';
 
 import SideItem from "./components/SideItem.vue";
 // Notification.info({ content: `You select ${key}`, showIcon: true });
@@ -42,6 +55,7 @@ import menu from "./menu";
 const router = useRouter();
 
 const isDark = ref(false)
+const collapsed = ref(false)
 const menuList = ref(menu)
 
 const onClickMenuItem = (key) => {
@@ -99,6 +113,22 @@ body {
   background: rgba(255, 255, 255, 0.2);
   text-align: center;
   overflow: hidden;
+}
+
+.layout-demo :deep(.arco-layout-sider) .logo-collapsed {
+  display: flex;
+  justify-content: center;
+  margin: 8px 0;
+  background: transparent;
+}
+
+.layout-demo :deep(.arco-layout-sider) .theme-toggle-collapsed {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-width: 0;
+  padding: 8px 0;
 }
 
 .layout-demo :deep(.arco-layout-sider-light) .logo {

@@ -9,7 +9,9 @@
 
             <SideItem :menu="menuItem.children" />
         </SubMenu>
-        <MenuItem v-else-if="menuItem.isOk != false && !menuItem.children" :key="menuItem.name">{{ menuItem.title }}
+        <MenuItem v-else-if="menuItem.isOk != false && !menuItem.children" :key="menuItem.name">
+            <template #icon><IconCalendar /></template>
+            {{ menuItem.title }}
         </MenuItem>
     </div>
 </template>
