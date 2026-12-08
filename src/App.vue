@@ -131,6 +131,31 @@ body {
   padding: 8px 0;
 }
 
+.layout-demo :deep(.arco-layout-sider-collapsed .arco-menu) {
+  width: 100%;
+}
+
+.layout-demo :deep(.arco-layout-sider-collapsed .arco-menu .arco-menu-item),
+.layout-demo :deep(.arco-layout-sider-collapsed .arco-menu .arco-menu-group-title),
+.layout-demo :deep(.arco-layout-sider-collapsed .arco-menu .arco-menu-pop-header),
+.layout-demo :deep(.arco-layout-sider-collapsed .arco-menu .arco-menu-inline-header) {
+  justify-content: center;
+  height: 40px;
+  padding-right: 0;
+  padding-left: 0;
+}
+
+.layout-demo :deep(.arco-layout-sider-collapsed .arco-menu .arco-menu-icon) {
+  display: flex;
+  justify-content: center;
+  width: 100%;
+  margin-right: 0;
+}
+
+.layout-demo :deep(.arco-layout-sider-collapsed .arco-menu .arco-menu-has-icon > *:not(.arco-menu-icon)) {
+  display: none;
+}
+
 .layout-demo :deep(.arco-layout-sider-light) .logo {
   background: var(--color-fill-2);
 }

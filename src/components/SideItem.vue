@@ -3,9 +3,8 @@
         <SubMenu
             v-if="menuItem.isOk != false && menuItem.children && menuItem.children.length > 0 && menuItem.children.some(i => i.isOk != false)"
             :key="menuItem.name">
-            <template #title v-slot="{menuItem}">
-                <IconCalendar></IconCalendar> {{ menuItem.title }}
-            </template>
+            <template #icon><IconCalendar /></template>
+            <template #title>{{ menuItem.title }}</template>
 
             <SideItem :menu="menuItem.children" />
         </SubMenu>

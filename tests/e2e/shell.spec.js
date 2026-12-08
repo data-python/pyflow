@@ -48,6 +48,24 @@ test('腹黑模式在 body 上开关 arco-theme', async ({ page }) => {
   await expect(page.locator('body')).not.toHaveAttribute('arco-theme', 'dark')
 })
 
+test('侧栏收起时菜单图标水平居中', async ({ page }) => {
+  await page.goto('/')
+  await page.locator('.arco-layout-sider-trigger').click()
+
+  const sider = page.locator('.arco-layout-sider-collapsed')
+  await expect(sider).toBeVisible()
+  await expect.poll(async () => Math.round((await sider.boundingBox()).width)).toBe(65)
+  const siderBox = await sider.boundingBox()
+  const icons = sider.locator('.arco-menu .arco-menu-icon > .arco-icon:visible')
+  const iconCount = await icons.count()
+  expect(iconCount).toBeGreaterThan(0)
+
+  for (let index = 0; index < iconCount; index++) {
+    const iconBox = await icons.nth(index).boundingBox()
+    expect(Math.abs(iconBox.x + iconBox.width / 2 - (siderBox.x + siderBox.width / 2))).toBeLessThanOrEqual(1)
+  }
+})
+
 test('未知路由落到 404 页', async ({ page }) => {
   await page.goto('/#/NotExists')
 
