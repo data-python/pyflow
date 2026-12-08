@@ -1,5 +1,10 @@
 # 升级记录
 
+## 未发布（2026-12-08）：批量重命名自动预览
+
+- 添加文件或修改命名规则后，停止输入 300 毫秒自动更新预览，移除「生成预览」按钮；配置变化立即禁用旧计划，过期请求的返回不覆盖当前预览。
+- 原名、新名支持换行，最多显示三行，超出显示省略号，悬停可查看完整内容；预览错误直接显示在页面内。
+
 ## 未发布（2026-12-07）：前端包管理统一 pnpm
 
 - 删掉 `package-lock.json`，入库 `pnpm-lock.yaml` + `pnpm-workspace.yaml`；`package.json` 补 `packageManager: pnpm@12.4.1`，`init`/`predev`/`prebuild`/`test:all` 里的 `npm run` 一并改掉。

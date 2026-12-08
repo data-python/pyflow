@@ -70,13 +70,11 @@
 
   <div class="toolbar" style="margin-top: 8px;">
     <Space>
-      <Button type="primary" :disabled="!files.length || running" :loading="previewing" @click="preview">
-        生成预览
-      </Button>
-      <Button :disabled="!planId || running" :loading="applying" @click="apply">执行改名</Button>
+      <Button type="primary" :disabled="!planId || previewing || applying || running" :loading="applying" @click="apply">执行改名</Button>
       <Button v-if="running" status="danger" @click="cancel">取消</Button>
       <Button :disabled="!lastBatch || running" @click="undoLast">撤销本批</Button>
     </Space>
+    <span v-if="previewing" class="hint" role="status">正在更新预览…</span>
     <span v-if="result" class="count">
       {{ result.summary }}
     </span>
@@ -103,7 +101,7 @@
       <span class="col-idx">{{ index + 1 }}</span>
       <span class="col-name" :title="item.path">{{ item.name }}</span>
       <span class="col-arrow">→</span>
-      <span class="col-name" :class="{ changed: targetOf(item.path) && targetOf(item.path) !== item.name }">
+      <span class="col-name" :title="targetOf(item.path)" :class="{ changed: targetOf(item.path) && targetOf(item.path) !== item.name }">
         {{ targetOf(item.path) || '—' }}
       </span>
       <span class="col-size">{{ formatSize(item.size) }}</span>
@@ -115,7 +113,7 @@
 </template>
 
 <script setup>
-import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { Message, Modal } from '@arco-design/web-vue'
 
 const hasApi = ref(false)
@@ -137,6 +135,8 @@ const lastBatch = ref('')
 const recovery = ref([])
 const dropHint = ref('')
 let pollTimer = null
+let previewTimer = null
+let previewVersion = 0
 
 const rules = reactive({
   template: '{name}_{seq:3}',
@@ -208,6 +208,8 @@ onMounted(async () => {
 
 onBeforeUnmount(() => {
   clearPoll()
+  clearTimeout(previewTimer)
+  previewVersion++
   delete window.__pyflowNativeDrop
 })
 
@@ -257,12 +259,31 @@ const clearFiles = () => {
   lastBatch.value = ''
 }
 
-const preview = async () => {
+const schedulePreview = () => {
+  clearTimeout(previewTimer)
+  const version = ++previewVersion
+  planId.value = ''
+  targetMap.value = {}
+  errors.value = []
+  previewing.value = false
+  if (!running.value && !applying.value) result.value = null
+  if (!hasApi.value || !files.value.length || running.value || applying.value) return
+
+  previewing.value = true
+  previewTimer = setTimeout(() => preview(version), 300)
+}
+
+watch([() => files.value.map((item) => item.path), rules, hasApi], schedulePreview, { deep: true, flush: 'sync' })
+watch([running, applying], ([isRunning, isApplying]) => {
+  if (!isRunning && !isApplying) schedulePreview()
+})
+
+const preview = async (version) => {
   if (!rules.template.trim()) {
-    Message.warning('命名模板不能为空')
+    errors.value = [{ kind: '模板', message: '命名模板不能为空' }]
+    previewing.value = false
     return
   }
-  previewing.value = true
   try {
     const res = await window.pywebview.api.renamePlan({
       paths: files.value.map((item) => item.path),
@@ -271,15 +292,15 @@ const preview = async () => {
       seqStep: rules.seqStep,
       trim: rules.trim,
       case: rules.case,
-      replacements: rules.replacements.filter((item) => item.from),
+      replacements: rules.replacements.filter((item) => item.from).map((item) => ({ ...item })),
     })
 
+    if (version !== previewVersion) return
     errors.value = res.errors || []
     if (!res.ok) {
       planId.value = ''
       targetMap.value = {}
       result.value = null
-      Message.warning(`计划有 ${errors.value.length} 处问题，先按下面的提示处理`)
       return
     }
 
@@ -289,14 +310,17 @@ const preview = async () => {
     for (const entry of res.entries) map[entry.src] = entry.targetName
     targetMap.value = map
     result.value = { state: 'preview', summary: `预览 ${res.entries.length} 个，${res.changed} 个会改名` }
-    Message.success('预览完成，确认无误再执行')
+  } catch (err) {
+    if (version !== previewVersion) return
+    errors.value = [{ kind: '预览', message: `更新预览失败：${err}` }]
   } finally {
-    previewing.value = false
+    if (version === previewVersion) previewing.value = false
   }
 }
 
 const apply = async () => {
-  if (!planId.value) return
+  if (!planId.value || previewing.value || applying.value || running.value) return
+  const entries = planEntries.value
   applying.value = true
   try {
     const res = await window.pywebview.api.renameApply({ planId: planId.value })
@@ -342,7 +366,7 @@ const apply = async () => {
         await refreshBatches()
         if (st.state === 'done') {
           Message.success(`改名完成，共 ${st.total} 个；可点「撤销本批」还原`)
-          syncAppliedNames()
+          syncAppliedNames(entries)
         } else if (st.state === 'canceled') {
           Message.info('已取消，已退回原名')
         } else if (st.state === 'recovery') {
@@ -357,8 +381,8 @@ const apply = async () => {
   }
 }
 
-const syncAppliedNames = () => {
-  const byPath = new Map(planEntries.value.map((entry) => [entry.src, entry]))
+const syncAppliedNames = (entries) => {
+  const byPath = new Map(entries.map((entry) => [entry.src, entry]))
   files.value = files.value.map((item) => {
     const entry = byPath.get(item.path)
     if (!entry || !entry.changed) return item
@@ -534,7 +558,17 @@ const recoverAll = async () => {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
+}
+
+.file-row .col-name {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  line-height: 18px;
+  max-height: 54px;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .col-name.changed {

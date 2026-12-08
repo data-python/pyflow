@@ -1,0 +1,192 @@
+import { test, expect } from '@playwright/test'
+
+test.beforeEach(async ({ page }) => {
+  await page.addInitScript(() => {
+    const name = `${'很长的文件名称WithoutSpaces'.repeat(14)}.txt`
+    const file = { path: `E:\\samples\\${name}`, name, size: 1024, mtimeText: '2026-12-08 12:00' }
+    const state = window.__renameTest = { calls: [], pending: [], applied: [], manual: false }
+    window.pywebview = {
+      api: {
+        renameBatches: async () => ({ batches: [] }),
+        openFiles: async () => [file.path],
+        renameExpand: async () => ({ files: [file] }),
+        renamePlan: async (options) => {
+          state.calls.push(structuredClone(options))
+          if (state.manual) return new Promise((resolve, reject) => state.pending.push({ resolve, reject }))
+          return {
+            ok: true,
+            planId: `plan-${state.calls.length}`,
+            entries: options.paths.map((src) => ({
+              src,
+              targetName: `${options.template}_${options.seqStart}.txt`,
+              target: `E:\\samples\\${options.template}_${options.seqStart}.txt`,
+              changed: true,
+            })),
+            changed: 1,
+          }
+        },
+        renameApply: async (options) => {
+          state.applied.push(options)
+          return { ok: true, jobId: 'job', batchId: 'batch', total: 1 }
+        },
+        renameStatus: async () => ({ ok: true, state: 'done', total: 1, processed: 1 }),
+      },
+    }
+  })
+  await page.goto('/#/BatchFileRenamePage')
+  await expect(page.getByRole('button', { name: '添加文件', exact: true })).toBeVisible()
+  await page.clock.install()
+  await page.clock.pauseAt(new Date(Date.now() + 1000))
+})
+
+const addFile = async (page) => {
+  await page.getByRole('button', { name: '添加文件', exact: true }).click()
+  await page.clock.runFor(300)
+  await expect(page.locator('.file-row')).toHaveCount(1)
+}
+
+test('添加文件自动预览，连续修改配置防抖且立即禁用旧计划', async ({ page }) => {
+  await expect(page.getByRole('button', { name: '生成预览' })).toHaveCount(0)
+  await addFile(page)
+  const apply = page.getByRole('button', { name: '执行改名' })
+  await expect(apply).toBeEnabled()
+  await expect.poll(() => page.evaluate(() => window.__renameTest.calls.length)).toBe(1)
+
+  const template = page.getByPlaceholder('{name}_{seq:3}')
+  await template.fill('first')
+  await expect(apply).toBeDisabled()
+  await page.clock.runFor(200)
+  await template.fill('latest')
+  await page.clock.runFor(299)
+  expect(await page.evaluate(() => window.__renameTest.calls.length)).toBe(1)
+  await page.clock.runFor(1)
+  await expect(page.locator('.file-row .col-name').nth(1)).toHaveText('latest_1.txt')
+  await expect(apply).toBeEnabled()
+  expect(await page.evaluate(() => window.__renameTest.calls.length)).toBe(2)
+
+  await page.getByPlaceholder('查找', { exact: true }).fill('查找词')
+  await page.getByPlaceholder('替换为（可空）').fill('替换词')
+  await page.getByText('去首尾空白', { exact: true }).click()
+  await page.clock.runFor(300)
+  const options = await page.evaluate(() => window.__renameTest.calls.at(-1))
+  expect(options).toMatchObject({ trim: true, replacements: [{ from: '查找词', to: '替换词' }] })
+  expect(await page.evaluate(() => window.__renameTest.calls.length)).toBe(3)
+})
+
+test('较早的预览返回不会覆盖最新计划或提前恢复执行按钮', async ({ page }) => {
+  await addFile(page)
+  await page.evaluate(() => { window.__renameTest.manual = true })
+  const template = page.getByPlaceholder('{name}_{seq:3}')
+  await template.fill('old')
+  await page.clock.runFor(300)
+  await template.fill('new')
+  await page.clock.runFor(300)
+  await expect.poll(() => page.evaluate(() => window.__renameTest.pending.length)).toBe(2)
+
+  await page.evaluate(() => window.__renameTest.pending[0].resolve({
+    ok: true, planId: 'old', entries: [{ src: window.__renameTest.calls[0].paths[0], targetName: 'old.txt' }], changed: 1,
+  }))
+  await expect(page.getByRole('button', { name: '执行改名' })).toBeDisabled()
+  await expect(page.locator('.file-row .col-name').nth(1)).toHaveText('—')
+  await page.evaluate(() => window.__renameTest.pending[1].resolve({
+    ok: true, planId: 'new', entries: [{ src: window.__renameTest.calls[0].paths[0], targetName: 'new.txt' }], changed: 1,
+  }))
+  await expect(page.locator('.file-row .col-name').nth(1)).toHaveText('new.txt')
+  await expect(page.getByRole('button', { name: '执行改名' })).toBeEnabled()
+
+  await template.fill('slower')
+  await page.clock.runFor(300)
+  await template.fill('fastest')
+  await page.clock.runFor(300)
+  await page.evaluate(() => window.__renameTest.pending[3].resolve({
+    ok: true, planId: 'fastest', entries: [{ src: window.__renameTest.calls[0].paths[0], targetName: 'fastest.txt' }], changed: 1,
+  }))
+  await expect(page.locator('.file-row .col-name').nth(1)).toHaveText('fastest.txt')
+  await page.evaluate(() => window.__renameTest.pending[2].resolve({ ok: false, errors: [{ message: '过期错误' }] }))
+  await expect(page.locator('.errors')).toHaveCount(0)
+  await expect(page.locator('.file-row .col-name').nth(1)).toHaveText('fastest.txt')
+  await expect(page.getByRole('button', { name: '执行改名' })).toBeEnabled()
+})
+
+test('空模板和请求异常显示行内提示，配置修正后自动恢复', async ({ page }) => {
+  await addFile(page)
+  const template = page.getByPlaceholder('{name}_{seq:3}')
+  await template.fill('')
+  await page.clock.runFor(300)
+  await expect(page.locator('.errors')).toContainText('命名模板不能为空')
+  await expect(page.getByRole('button', { name: '执行改名' })).toBeDisabled()
+  expect(await page.evaluate(() => window.__renameTest.calls.length)).toBe(1)
+
+  await page.evaluate(() => { window.__renameTest.manual = true })
+  await template.fill('retry')
+  await page.clock.runFor(300)
+  await page.evaluate(() => window.__renameTest.pending[0].reject(new Error('连接中断')))
+  await expect(page.locator('.errors')).toContainText('连接中断')
+  await expect(page.getByRole('button', { name: '执行改名' })).toBeDisabled()
+
+  await page.evaluate(() => { window.__renameTest.manual = false })
+  await template.fill('fixed')
+  await page.clock.runFor(300)
+  await expect(page.locator('.errors')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: '执行改名' })).toBeEnabled()
+})
+
+test('清空文件后忽略在途请求，离开页面取消待执行防抖', async ({ page }) => {
+  await addFile(page)
+  await page.evaluate(() => { window.__renameTest.manual = true })
+  await page.getByPlaceholder('{name}_{seq:3}').fill('pending')
+  await page.clock.runFor(300)
+  await page.getByRole('button', { name: '清空', exact: true }).click()
+  await page.evaluate(() => window.__renameTest.pending[0].resolve({ ok: true, planId: 'stale', entries: [], changed: 0 }))
+  await expect(page.locator('.file-row')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: '执行改名' })).toBeDisabled()
+
+  await page.getByRole('button', { name: '添加文件', exact: true }).click()
+  await page.goto('/#/SysInfo')
+  await expect(page.locator('.rules')).toHaveCount(0)
+  await page.clock.runFor(500)
+  expect(await page.evaluate(() => window.__renameTest.calls.length)).toBe(2)
+})
+
+test('执行期间修改配置，完成后按本批计划同步原名再生成新预览', async ({ page }) => {
+  await addFile(page)
+  await page.getByRole('button', { name: '执行改名' }).click()
+  expect(await page.evaluate(() => window.__renameTest.applied)).toEqual([{ planId: 'plan-1' }])
+  await page.getByPlaceholder('{name}_{seq:3}').fill('next')
+  await page.clock.runFor(300)
+  expect(await page.evaluate(() => window.__renameTest.calls.length)).toBe(1)
+  await page.clock.runFor(100)
+  await expect(page.locator('.file-row .col-name').first()).toHaveText('{name}_{seq:3}_1.txt')
+  await page.clock.runFor(300)
+  await expect(page.locator('.file-row .col-name').nth(1)).toHaveText('next_1.txt')
+  expect(await page.evaluate(() => window.__renameTest.calls.at(-1).paths)).toEqual(['E:\\samples\\{name}_{seq:3}_1.txt'])
+})
+
+test('原名和新名换行且最多三行，悬停可查看完整内容', async ({ page }) => {
+  await page.setViewportSize({ width: 1100, height: 850 })
+  await addFile(page)
+  await page.getByPlaceholder('{name}_{seq:3}').fill('VeryLongNameWithoutAnySpaces'.repeat(20))
+  await page.clock.runFor(300)
+  const names = page.locator('.file-row .col-name')
+  for (const name of await names.all()) {
+    const layout = await name.evaluate((element) => {
+      const css = getComputedStyle(element)
+      return {
+        clamp: css.webkitLineClamp,
+        whiteSpace: css.whiteSpace,
+        overflow: css.overflow,
+        height: element.clientHeight,
+        contentHeight: element.scrollHeight,
+        title: element.title,
+        text: element.textContent.trim(),
+      }
+    })
+    expect(layout.clamp).toBe('3')
+    expect(layout.whiteSpace).toBe('normal')
+    expect(layout.overflow).toBe('hidden')
+    expect(layout.height).toBe(54)
+    expect(layout.contentHeight).toBeGreaterThan(layout.height)
+    expect(layout.title).toContain(layout.text)
+  }
+  await page.screenshot({ path: '_temp/batch-rename-auto-preview.png' })
+})
