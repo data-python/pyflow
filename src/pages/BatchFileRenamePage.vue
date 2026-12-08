@@ -12,22 +12,21 @@
 
   <div class="toolbar">
     <Space wrap>
-      <Button @click="addFiles">添加文件</Button>
-      <Button @click="addFolders">添加文件夹</Button>
+      <Button :disabled="!hasApi || restoring || applying || running" @click="addFiles">添加文件</Button>
+      <Button :disabled="!hasApi || restoring || applying || running" @click="addFolders">添加文件夹</Button>
       <Tooltip content="勾选后把子目录里的文件一起展开；不勾只取当前一层">
         <Checkbox v-model="recursive">遍历子目录</Checkbox>
       </Tooltip>
-      <span class="label">保留</span>
-      <Input v-model="include" placeholder="*.jpg，空=全部" style="width: 110px;" allow-clear />
-      <span class="label">排除</span>
-      <Input v-model="exclude" placeholder="*.tmp" style="width: 90px;" allow-clear />
-      <Button :disabled="!files.length || running" @click="clearFiles">清空</Button>
+      <Button :disabled="(!files.length && !folderPaths.length) || restoring || applying || running" @click="clearFiles">清空</Button>
       <span v-if="files.length" class="count">{{ files.length }} 个文件，已选 {{ selectedFiles.length }} 个</span>
+      <span v-if="matchingPaths.size" class="hint">{{ matchingPaths.size }} 个已符合规则</span>
     </Space>
   </div>
   <div class="drop-hint">
-    拖拽只收单个文件；文件夹（含树形目录）请用「添加文件夹」，可连续点多次追加。
+    可同时拖入来自多个目录的文件；文件夹（含树形目录）请用「添加文件夹」，可连续点多次追加。
     <span v-if="dropHint" class="drop-warn">{{ dropHint }}</span>
+    <span v-if="folderPaths.length" :title="folderPaths.join('\n')"> 已记住 {{ folderPaths.length }} 个文件夹，重启自动恢复；清空可忘记。</span>
+    <span v-if="restoring"> 正在恢复文件夹…</span>
   </div>
 
   <div class="rules">
@@ -54,7 +53,7 @@
           :aria-label="renderTagToken(token)"
           title="点击切换是否参与命名；拖拽排序，或 Alt + 左右方向键调整"
           class="template-token"
-          :class="{ dragging: draggedToken?.index === index, 'drag-target': dropTokenIndex === index }"
+          :class="{ dragging: draggedToken?.index === index, 'drag-before': dropTokenIndex === index && index < draggedToken?.index, 'drag-after': dropTokenIndex === index && index > draggedToken?.index }"
           @pointerdown="startTokenPointer($event, index)"
           @pointermove="moveTokenPointer"
           @pointerup="endTokenPointer"
@@ -87,6 +86,11 @@
         </Tag>
       </div>
       <Input v-else v-model="rules.template" class="template-input" placeholder="{name}_{seq:3}" allow-clear />
+      <Teleport to="body">
+        <div v-if="draggedToken" class="token-drag-preview" :style="{ left: `${draggedToken.x}px`, top: `${draggedToken.y}px` }" aria-hidden="true">
+          {{ renderTagToken(tagOrder[draggedToken.index]) }}
+        </div>
+      </Teleport>
       <Divider direction="vertical" class="template-divider" />
       <div class="connector-controls">
         <span class="label">连接符</span>
@@ -99,6 +103,17 @@
     <div v-if="templateMode === 'tags'" class="hint template-summary">当前模板：{{ rules.template || '请至少高亮一个 Tag' }}</div>
     <div v-else class="hint template-summary">可用：{name} {seq} {seq:3} {date} {date:YYYYMMDD} {parent}</div>
 
+    <Collapse class="advanced-options" :default-active-key="[]" :bordered="false">
+      <CollapseItem key="advanced">
+        <template #header>
+          <span class="advanced-title">高级选项 <Badge :count="advancedCount" /></span>
+        </template>
+    <div class="rule-row">
+      <span class="label">保留</span>
+      <Input v-model="include" placeholder="*.jpg，空=全部" style="width: 130px;" allow-clear />
+      <span class="label">排除</span>
+      <Input v-model="exclude" placeholder="*.tmp" style="width: 110px;" allow-clear />
+    </div>
     <div class="rule-row">
       <span class="label">序号</span>
       <span class="hint">从</span>
@@ -128,6 +143,8 @@
       </div>
       <Button size="mini" @click="rules.replacements.push({ from: '', to: '' })">添加替换</Button>
     </div>
+      </CollapseItem>
+    </Collapse>
   </div>
 
   <div class="toolbar" style="margin-top: 8px;">
@@ -135,7 +152,7 @@
       <Button type="primary" :disabled="!planId || previewing || applying || running" :loading="applying" @click="apply">执行改名</Button>
       <Button v-if="running" status="danger" @click="cancel">取消</Button>
       <Button :disabled="!lastBatch || running" @click="undoLast">撤销本批</Button>
-      <Button :disabled="!hasApi || !selectedFolder" :title="selectedFolder ? `打开首个勾选文件所在目录：${selectedFolder}` : '请先勾选文件'" @click="openSelectedFolder">打开文件夹</Button>
+      <Button :disabled="!hasApi || !selectedFolder" :title="selectedFolder ? `仅打开首个待处理（已勾选）文件所在目录：${selectedFolder}` : '请先勾选文件'" @click="openSelectedFolder">打开文件夹</Button>
     </Space>
     <span v-if="previewing" class="hint" role="status">正在更新预览…</span>
     <span v-if="result" class="count">
@@ -152,6 +169,7 @@
   </div>
 
   <div v-if="files.length" class="file-list">
+    <div class="selection-hint hint">已符合连接符、序号及日期格式的文件默认不勾选，名称部分宽松匹配；手动勾选可覆盖。</div>
     <div class="file-head">
       <Checkbox class="col-check" :model-value="allSelected" :indeterminate="partlySelected" :disabled="applying || running" @change="selectAll">
         <span class="sr-only">全选文件</span>
@@ -188,6 +206,14 @@ import { IconDown } from '@arco-design/web-vue/es/icon'
 
 const hasApi = ref(false)
 const files = ref([])
+const folderPaths = ref([])
+const restoring = ref(true)
+const matchingPaths = ref(new Set())
+const manualSelection = new Map()
+let autoSelecting = false
+let disposed = false
+let storageTimer = null
+let storageQueue = Promise.resolve()
 const selectedPaths = ref(new Set())
 const selectedFiles = computed(() => files.value.filter((item) => selectedPaths.value.has(item.path)))
 const allSelected = computed(() => files.value.length > 0 && selectedFiles.value.length === files.value.length)
@@ -217,7 +243,7 @@ let previewTimer = null
 let previewVersion = 0
 
 const rules = reactive({
-  template: '{name}_{seq:3}',
+  template: '{seq:3}-{name}-{date:YYYYMMDD}',
   seqStart: 1,
   seqStep: 1,
   trim: false,
@@ -225,10 +251,14 @@ const rules = reactive({
   replacements: [{ from: '', to: '' }],
 })
 
-const availableTokens = ['name', 'seq', 'date', 'parent']
+const advancedCount = computed(() => Number(Boolean(include.value.trim())) + Number(Boolean(exclude.value.trim()))
+  + Number(rules.seqStart !== 1) + Number(rules.seqStep !== 1) + Number(rules.case !== 'none')
+  + Number(rules.trim) + rules.replacements.filter((item) => item.from || item.to).length)
+
+const availableTokens = ['parent', 'seq', 'name', 'date']
 const templateMode = ref('tags')
 const tagOrder = ref([...availableTokens])
-const activeTokens = ref(new Set(['name', 'seq']))
+const activeTokens = ref(new Set(['name', 'seq', 'date']))
 const sequenceFormat = ref('seq:3')
 const dateFormat = ref('date:YYYYMMDD')
 const sequenceOptions = [
@@ -240,7 +270,7 @@ const dateOptions = [
   ...['YYYYMMDD', 'YYYY-MM-DD', 'YYYY_MM_DD', 'YYYYMMDD_HHmmss', 'YYYY-MM-DD_HH-mm-ss'].map((format) => ({ value: `date:${format}`, label: format })),
 ]
 const renderTagToken = (token) => `{${token === 'seq' ? sequenceFormat.value : token === 'date' ? dateFormat.value : token}}`
-const tagConnector = ref('underscore')
+const tagConnector = ref('dash')
 let savedInputTemplate = null
 const connectorOptions = [
   { key: 'dash', value: '-', label: '-', title: '短横线' },
@@ -248,7 +278,7 @@ const connectorOptions = [
   { key: 'none', value: '', label: 'null', title: '无连接符' },
   { key: 'space', value: ' ', label: 'blank', title: '一个空格' },
 ]
-const preferredConnector = ref('underscore')
+const preferredConnector = ref('dash')
 const draggedToken = ref(null)
 const dropTokenIndex = ref(null)
 let tokenPointer = null
@@ -342,7 +372,8 @@ const moveTemplateToken = (from, to) => {
 const startTokenPointer = (event, index) => {
   if (event.button !== 0 || !event.isPrimary) return
   suppressTokenClick = false
-  tokenPointer = { id: event.pointerId, index, x: event.clientX, y: event.clientY, element: event.currentTarget }
+  const rect = event.currentTarget.getBoundingClientRect()
+  tokenPointer = { id: event.pointerId, index, x: event.clientX, y: event.clientY, offsetX: event.clientX - rect.left, offsetY: event.clientY - rect.top, element: event.currentTarget }
   event.currentTarget.setPointerCapture(event.pointerId)
 }
 
@@ -359,7 +390,7 @@ const moveTokenPointer = (event) => {
   if (!draggedToken.value && Math.hypot(event.clientX - x, event.clientY - y) < 6) return
   // 使用指针排序，避免 HTML5 drag 进入 pywebview 的原生文件拖放桥接。
   suppressTokenClick = true
-  draggedToken.value = { index }
+  draggedToken.value = { index, x: event.clientX - tokenPointer.offsetX, y: event.clientY - tokenPointer.offsetY }
   const target = document.elementFromPoint(event.clientX, event.clientY)?.closest('.template-token')
   const targetIndex = target ? tagOrder.value.indexOf(target.dataset.token) : -1
   dropTokenIndex.value = targetIndex >= 0 ? targetIndex : null
@@ -410,10 +441,12 @@ const formatSize = (size) => {
 const targetOf = (path) => targetMap.value[path]
 
 const selectAll = (checked) => {
+  for (const item of files.value) manualSelection.set(item.path, checked)
   selectedPaths.value = new Set(checked ? files.value.map((item) => item.path) : [])
 }
 
 const selectFile = (path, checked) => {
+  manualSelection.set(path, checked)
   const selected = new Set(selectedPaths.value)
   if (checked) selected.add(path)
   else selected.delete(path)
@@ -444,22 +477,44 @@ const refreshBatches = async () => {
 
 onMounted(async () => {
   hasApi.value = await waitApi()
-  if (!hasApi.value) return
+  if (!hasApi.value || disposed) { restoring.value = false; return }
 
   window.__pyflowNativeDrop = async (items) => {
-    const paths = (items || []).map((item) => item.path).filter(Boolean)
+    if (restoring.value || applying.value || running.value) return
+    const paths = [...new Set((Array.isArray(items) ? items : [])
+      .map((item) => item?.path).filter((path) => typeof path === 'string' && path.trim()))]
     if (!paths.length) {
       dropHint.value = '拖进来的文件夹拿不到路径，请用「添加文件夹」'
       return
     }
     dropHint.value = ''
-    await addPaths(paths)
+    try {
+      await addPaths(paths)
+    } catch (error) {
+      Message.error(`添加拖入文件失败：${error}`)
+    }
   }
 
+  try {
+    const saved = await window.pywebview.api.renameSelection()
+    if (disposed) return
+    if (!saved.ok) throw new Error(saved.error)
+    folderPaths.value = saved.folders || []
+    recursive.value = Boolean(saved.recursive)
+    include.value = saved.include || ''
+    exclude.value = saved.exclude || ''
+    if (folderPaths.value.length) await addPaths([], folderPaths.value)
+  } catch (error) {
+    Message.error(`恢复文件夹失败：${error}`)
+  } finally {
+    restoring.value = false
+  }
   await refreshBatches()
 })
 
 onBeforeUnmount(() => {
+  disposed = true
+  if (storageTimer) { clearTimeout(storageTimer); persistFolders() }
   cancelTokenPointer()
   clearPoll()
   clearTimeout(previewTimer)
@@ -476,6 +531,8 @@ const addPaths = async (paths, folders = []) => {
     include: include.value,
     exclude: exclude.value,
   })
+  if (disposed) return
+  if (!res?.ok) throw new Error(res?.error?.message || res?.error || '展开文件失败')
   const known = new Set(files.value.map((item) => item.path))
   const merged = files.value.slice()
   const selected = new Set(selectedPaths.value)
@@ -505,12 +562,20 @@ const addFolders = async () => {
   const folders = await window.pywebview.api.openFolders()
   if (!folders || !folders.length) return
   await addPaths([], folders)
+  folderPaths.value = [...new Set([...folderPaths.value, ...folders])]
+  await persistFolders()
   if (!recursive.value && files.value.length) {
     Message.info('当前只取一层；要连子目录一起，请勾选「遍历子目录」再添加')
   }
 }
 
 const clearFiles = () => {
+  clearTimeout(storageTimer)
+  storageTimer = null
+  folderPaths.value = []
+  persistFolders()
+  manualSelection.clear()
+  matchingPaths.value = new Set()
   selectedPaths.value = new Set()
   files.value = []
   targetMap.value = {}
@@ -520,7 +585,23 @@ const clearFiles = () => {
   lastBatch.value = ''
 }
 
+const persistFolders = () => {
+  const state = { folders: [...folderPaths.value], recursive: recursive.value, include: include.value, exclude: exclude.value }
+  storageQueue = storageQueue.then(async () => {
+    const res = await window.pywebview.api.renameSelection(state)
+    if (!res.ok) throw new Error(res.error)
+  }).catch((error) => Message.error(`记住文件夹失败：${error}`))
+  return storageQueue
+}
+
+watch([recursive, include, exclude], () => {
+  if (restoring.value || !hasApi.value || !folderPaths.value.length) return
+  clearTimeout(storageTimer)
+  storageTimer = setTimeout(() => { storageTimer = null; persistFolders() }, 300)
+})
+
 const schedulePreview = () => {
+  if (autoSelecting) return
   clearTimeout(previewTimer)
   const version = ++previewVersion
   planId.value = ''
@@ -528,13 +609,13 @@ const schedulePreview = () => {
   errors.value = []
   previewing.value = false
   if (!running.value && !applying.value) result.value = null
-  if (!hasApi.value || !selectedFiles.value.length || running.value || applying.value) return
+  if (!hasApi.value || !files.value.length || running.value || applying.value) return
 
   previewing.value = true
   previewTimer = setTimeout(() => preview(version), 300)
 }
 
-watch([() => selectedFiles.value.map((item) => item.path), rules, hasApi], schedulePreview, { deep: true, flush: 'sync' })
+watch([() => files.value.map((item) => item.path), selectedPaths, rules, hasApi], schedulePreview, { deep: true, flush: 'sync' })
 watch([running, applying], ([isRunning, isApplying]) => {
   if (!isRunning && !isApplying) schedulePreview()
 })
@@ -546,6 +627,16 @@ const preview = async (version) => {
     return
   }
   try {
+    const previewRules = JSON.parse(JSON.stringify(rules))
+    previewRules.replacements = previewRules.replacements.filter((item) => item.from)
+    const match = await window.pywebview.api.renameMatch({ paths: files.value.map((item) => item.path), ...previewRules })
+    if (version !== previewVersion) return
+    if (!match.ok) throw new Error(match.error || '匹配规则失败')
+    matchingPaths.value = new Set(match.matchedPaths)
+    autoSelecting = true
+    selectedPaths.value = new Set(files.value.filter((item) => manualSelection.get(item.path) ?? !matchingPaths.value.has(item.path)).map((item) => item.path))
+    autoSelecting = false
+    if (!selectedFiles.value.length) return
     const res = await window.pywebview.api.renamePlan({
       paths: selectedFiles.value.map((item) => item.path),
       template: rules.template,
@@ -644,6 +735,12 @@ const apply = async () => {
 
 const syncAppliedNames = (entries) => {
   const byPath = new Map(entries.map((entry) => [entry.src, entry]))
+  for (const entry of entries) {
+    if (entry.changed && manualSelection.has(entry.src)) {
+      manualSelection.set(entry.target, manualSelection.get(entry.src))
+      manualSelection.delete(entry.src)
+    }
+  }
   selectedPaths.value = new Set([...selectedPaths.value].map((path) => {
     const entry = byPath.get(path)
     return entry?.changed ? entry.target : path
@@ -748,19 +845,53 @@ const recoverAll = async () => {
 }
 
 .template-token {
+  position: relative;
   cursor: grab;
   user-select: none;
   touch-action: none;
+  transition: opacity 120ms, box-shadow 120ms;
 }
 
 .template-token.dragging {
-  opacity: 0.5;
+  opacity: 0.3;
+  outline: 1px dashed rgb(var(--primary-6));
   cursor: grabbing;
 }
 
-.template-token.drag-target {
-  outline: 2px solid rgb(var(--primary-6));
-  outline-offset: 2px;
+.template-token.drag-before::before,
+.template-token.drag-after::after {
+  content: '';
+  position: absolute;
+  top: -4px;
+  bottom: -4px;
+  width: 3px;
+  border-radius: 2px;
+  background: rgb(var(--primary-6));
+  box-shadow: 0 0 6px rgba(var(--primary-6), 0.3);
+}
+
+.template-token.drag-before::before { left: -5px; }
+.template-token.drag-after::after { right: -5px; }
+
+.token-drag-preview {
+  position: fixed;
+  z-index: 10000;
+  pointer-events: none;
+  padding: 5px 10px;
+  border: 1px solid rgb(var(--primary-6));
+  border-radius: 4px;
+  color: rgb(var(--primary-6));
+  background: var(--color-bg-popup);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.18);
+  transform: translateY(-4px) rotate(-2deg);
+  font-size: 14px;
+}
+
+.advanced-options { margin-top: 8px; }
+.advanced-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .token-options {
@@ -889,6 +1020,8 @@ const recoverAll = async () => {
   max-height: calc(100vh - 430px);
   overflow: auto;
 }
+
+.selection-hint { padding: 6px 10px; }
 
 .file-head,
 .file-row {

@@ -88,6 +88,12 @@ class API:
     def renameExpand(self, payload=None):
         return rename.expand(payload or {})
 
+    def renameSelection(self, payload=None):
+        return rename.selection(payload)
+
+    def renameMatch(self, payload=None):
+        return rename.matching(payload or {})
+
     def renamePlan(self, payload=None):
         return rename.plan(payload or {})
 

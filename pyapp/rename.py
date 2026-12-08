@@ -15,12 +15,16 @@ Description: 批量重命名（场景私有：同目录改基本名，两阶段�
 import json
 import os
 import re
+import sqlite3
 import time
+from contextlib import closing
+from datetime import datetime
 import unicodedata
 import uuid
 import threading
 
 UNDO_DIR = os.path.expanduser('~/.pyflow/rename_undo')
+SELECTION_DB = os.path.expanduser('~/.pyflow/rename.sqlite3')
 LOG_KEEP = 20
 
 PLACEHOLDER_RE = re.compile(r'{([^{}]*)}')
@@ -34,6 +38,89 @@ _lock = threading.Lock()
 _plans = {}
 _jobs = {}
 _WRITE_COUNT = 0
+_selection_lock = threading.Lock()
+
+
+def selection(payload=None):
+    '''只持久化本页添加的目录及展开条件；空列表用于忘记目录。'''
+    try:
+        state = None
+        if payload is not None:
+            if not isinstance(payload, dict):
+                return {'ok': False, 'error': '文件夹配置无效'}
+            folders = payload.get('folders', [])
+            if not isinstance(folders, list) or any(not isinstance(path, str) or not path.strip() for path in folders):
+                return {'ok': False, 'error': '文件夹列表无效'}
+            unique = {}
+            for path in folders:
+                path = os.path.abspath(path)
+                unique.setdefault(os.path.normcase(path), path)
+            state = {'folders': list(unique.values()), 'recursive': bool(payload.get('recursive')),
+                     'include': str(payload.get('include') or ''), 'exclude': str(payload.get('exclude') or '')}
+        with _selection_lock:
+            os.makedirs(os.path.dirname(SELECTION_DB), exist_ok=True)
+            with closing(sqlite3.connect(SELECTION_DB, timeout=5)) as db, db:
+                db.execute('CREATE TABLE IF NOT EXISTS rename_selection (id INTEGER PRIMARY KEY CHECK(id = 1), state TEXT NOT NULL)')
+                if state is not None:
+                    db.execute('INSERT INTO rename_selection VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET state = excluded.state',
+                               (json.dumps(state, ensure_ascii=False),))
+                row = db.execute('SELECT state FROM rename_selection WHERE id = 1').fetchone()
+                return {'ok': True, **(json.loads(row[0]) if row else {'folders': [], 'recursive': False, 'include': '', 'exclude': ''})}
+    except (OSError, sqlite3.Error, ValueError, TypeError) as ex:
+        return {'ok': False, 'error': f'保存或读取文件夹失败：{ex}'}
+
+
+def matching(payload):
+    '''识别已符合模板结构的文件，不按本批序号或修改时间重新比对；name 允许任意非空文字。'''
+    template = (payload.get('template') or '').strip()
+    matched = []
+    for path in payload.get('paths') or []:
+        stem = os.path.splitext(os.path.basename(path))[0]
+        parts, names, dates = [], [], []
+        end = 0
+        try:
+            for index, placeholder in enumerate(PLACEHOLDER_RE.finditer(template)):
+                parts.append(re.escape(template[end:placeholder.start()]))
+                token = placeholder.group(1)
+                group = f'p{index}'
+                if token == 'name':
+                    parts.append(f'(?P<{group}>.+?)')
+                    names.append(group)
+                elif token == 'parent':
+                    parts.append(re.escape(os.path.basename(os.path.dirname(path))))
+                elif token == 'seq' or token.startswith('seq:'):
+                    width = token.split(':', 1)[1] if ':' in token else '1'
+                    if not width.isdigit() or not 1 <= int(width) <= 256:
+                        raise ValueError('序号宽度无效')
+                    parts.append('[0-9]{' + str(int(width)) + ',}')
+                elif token == 'date' or token.startswith('date:'):
+                    fmt = token.split(':', 1)[1] if ':' in token else 'YYYYMMDD'
+                    date_parts, date_end = [], 0
+                    for field in re.finditer('YYYY|MM|DD|HH|mm|ss', fmt):
+                        date_parts.append(re.escape(fmt[date_end:field.start()]))
+                        date_parts.append('[0-9]{4}' if field[0] == 'YYYY' else '[0-9]{2}')
+                        date_end = field.end()
+                    date_parts.append(re.escape(fmt[date_end:]))
+                    parts.append(f'(?P<{group}>' + ''.join(date_parts) + ')')
+                    strptime_format = fmt.replace('%', '%%')
+                    for field, directive in _DATE_TOKENS:
+                        strptime_format = strptime_format.replace(field, directive)
+                    dates.append((group, strptime_format))
+                else:
+                    raise ValueError('未知占位符')
+                end = placeholder.end()
+            parts.append(re.escape(template[end:]))
+            result = re.fullmatch(''.join(parts), stem) if template else None
+            if result is None:
+                continue
+            for group, fmt in dates:
+                datetime.strptime(result[group], fmt)
+            if any(_preprocess(result[group], payload.get('trim'), payload.get('case'), payload.get('replacements')) != result[group] for group in names):
+                continue
+            matched.append(path)
+        except (ValueError, RenameError, re.error):
+            continue
+    return {'ok': True, 'matchedPaths': matched}
 
 
 class RenameError(Exception):

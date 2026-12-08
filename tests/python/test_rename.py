@@ -1,6 +1,7 @@
 import os
 import sys
 import time
+import sqlite3
 
 import pytest
 
@@ -18,6 +19,85 @@ def touch(directory, name, content='x'):
     with open(path, 'w', encoding='utf-8') as fp:
         fp.write(content)
     return path
+
+
+def test_folder_selection_sqlite_roundtrip(tmp_path, monkeypatch):
+    database = tmp_path / 'data' / 'rename.sqlite3'
+    monkeypatch.setattr(rename, 'SELECTION_DB', str(database))
+    assert rename.selection()['folders'] == []
+    folder = str(tmp_path / '照片')
+    saved = rename.selection({'folders': [folder, folder + os.sep], 'recursive': True, 'include': '*.jpg', 'exclude': '*.tmp'})
+    assert saved == rename.selection()
+    assert saved['folders'] == [folder]
+    with sqlite3.connect(database) as db:
+        assert db.execute('SELECT count(*) FROM rename_selection').fetchone()[0] == 1
+    assert not rename.selection({'folders': 'invalid'})['ok']
+    assert rename.selection()['folders'] == [folder]
+    assert rename.selection({'folders': []})['folders'] == []
+    assert rename.selection()['folders'] == []
+
+
+@pytest.mark.parametrize('payload', [[], 'invalid', 42, {'folders': None}, {'folders': [None]}, {'folders': [' ']}])
+def test_folder_selection_invalid_input_preserves_saved_state(tmp_path, monkeypatch, payload):
+    monkeypatch.setattr(rename, 'SELECTION_DB', str(tmp_path / 'rename.sqlite3'))
+    saved = rename.selection({'folders': [str(tmp_path / 'first'), str(tmp_path / 'second')], 'recursive': True})
+    assert rename.selection(payload)['ok'] is False
+    assert rename.selection() == saved
+
+
+def test_folder_selection_corrupt_database_is_reported_without_overwrite(tmp_path, monkeypatch):
+    database = tmp_path / 'rename.sqlite3'
+    database.write_bytes(b'not a sqlite database')
+    monkeypatch.setattr(rename, 'SELECTION_DB', str(database))
+    assert rename.selection()['ok'] is False
+    assert rename.selection({'folders': []})['ok'] is False
+    assert database.read_bytes() == b'not a sqlite database'
+
+
+def test_folder_selection_connection_error_is_reported(tmp_path, monkeypatch):
+    monkeypatch.setattr(rename, 'SELECTION_DB', str(tmp_path / 'rename.sqlite3'))
+    def denied(*args, **kwargs):
+        raise sqlite3.OperationalError('database is locked')
+    monkeypatch.setattr(rename.sqlite3, 'connect', denied)
+    assert 'database is locked' in rename.selection()['error']
+
+
+@pytest.mark.parametrize('template,name,expected', [
+    ('{seq:3}-{name}-{date:YYYYMMDD}', '002-任意名称-20261208.txt', True),
+    ('{seq:3}-{name}-{date:YYYYMMDD}', '002-名称-含-横线-20261208.txt', True),
+    ('{seq:3}-{name}-{date:YYYYMMDD}', '02-名称-20261208.txt', False),
+    ('{seq:3}-{name}-{date:YYYYMMDD}', '002_名称_20261208.txt', False),
+    ('{seq:3}-{name}-{date:YYYYMMDD}', '002-名称-20260230.txt', False),
+    ('{seq:3}-{name}-{date:YYYYMMDD}', '002-名称-20261308.txt', False),
+    ('{date:YYYY-MM-DD}_{name}', '2026-12-08_任意.jpg', True),
+    ('{seq:3}{name}', '001名称.txt', True),
+    ('{seq} {name}', '5 名称.txt', True),
+    ('{parent}-{name}', '照片-名称.txt', True),
+    ('{parent}-{name}', '别处-名称.txt', False),
+    ('{name}', '任意名称.txt', True),
+    ('{seq:bad}-{name}', '001-名称.txt', False),
+    ('{unknown}', 'name.txt', False),
+    ('{seq:3}-{name}-{date}', '0001-名称-20240229.txt', True),
+    ('{seq:3}-{name}-{date}', '001-名称-20230229.txt', False),
+    ('{seq:3}-{name}-{date}', '001--20261208.txt', False),
+    ('{seq:3}-{name}', '１２３-名称.txt', False),
+    ('{seq:0}-{name}', '001-名称.txt', False),
+    ('{seq:257}-{name}', '001-名称.txt', False),
+    ('[{seq:3}]({name})', '[001](名称).txt', True),
+    ('[{seq:3}]({name})', '001名称.txt', False),
+    ('{date:YYYYMMDD-HHmmss}-{name}', '20261208-235959-名称.txt', True),
+    ('{date:YYYYMMDD-HHmmss}-{name}', '20261208-240000-名称.txt', False),
+    ('', '名称.txt', False),
+])
+def test_template_matching_structure(tmp_path, template, name, expected):
+    path = str(tmp_path / '照片' / name)
+    assert bool(rename.matching({'paths': [path], 'template': template})['matchedPaths']) is expected
+
+
+def test_matching_honors_name_preprocessing(tmp_path):
+    paths = [str(tmp_path / name) for name in ['001-ABC.txt', '001-abc.txt', '001- abc .txt']]
+    assert rename.matching({'paths': paths, 'template': '{seq:3}-{name}', 'case': 'lower', 'trim': True})['matchedPaths'] == [paths[1]]
+    assert rename.matching({'paths': paths[:2], 'template': '{seq:3}-{name}', 'replacements': [{'from': 'ABC', 'to': 'abc'}]})['matchedPaths'] == [paths[1]]
 
 
 def make_plan(paths, **rules):
@@ -55,6 +135,51 @@ def test_expand_dedupes_same_file(tmp_path):
     path = touch(tmp_path, 'a.txt')
     res = rename.expand({'files': [path, path], 'folders': [str(tmp_path)]})
     assert len(res['files']) == 1
+
+
+def test_multiple_directories_expand_match_apply_and_undo(tmp_path):
+    first, second = tmp_path / 'first', tmp_path / 'second'
+    first.mkdir()
+    second.mkdir()
+    complete = touch(first, '001-done.txt', 'already complete')
+    source_b = touch(second, 'b.txt', 'B')
+    source_a = touch(first, 'a.txt', 'A')
+    missing = str(tmp_path / 'missing.txt')
+    expanded = rename.expand({'files': [source_b, complete, source_a, source_b, missing, str(first)]})
+    assert [item['path'] for item in expanded['files']] == [complete, source_a, source_b]
+    assert len(expanded['skipped']) == 2
+    paths = [item['path'] for item in expanded['files']]
+    matched = rename.matching({'paths': paths, 'template': '{seq:3}-{name}'})['matchedPaths']
+    assert matched == [complete]
+    pending = [path for path in paths if path not in matched]
+    assert os.path.dirname(pending[0]) == str(first)
+    planned = make_plan(pending, template='{seq:3}-{name}')
+    assert planned['ok'] is True
+    assert [entry['target'] for entry in planned['entries']] == [str(first / '001-a.txt'), str(second / '002-b.txt')]
+    finished = wait_job(rename.dispatch('apply', {'planId': planned['planId']})['jobId'])
+    assert finished['state'] == 'done'
+    assert (first / '001-a.txt').read_text() == 'A'
+    assert (second / '002-b.txt').read_text() == 'B'
+    assert open(complete).read() == 'already complete'
+    assert rename.dispatch('undo', {'batchId': finished['batchId']})['ok'] is True
+    assert os.path.exists(source_a) and os.path.exists(source_b)
+
+
+def test_same_basename_in_separate_directories_is_not_a_conflict(tmp_path):
+    paths = []
+    for folder in ['first', 'second']:
+        directory = tmp_path / folder
+        directory.mkdir()
+        paths.append(touch(directory, 'same.txt', folder))
+    planned = make_plan(paths, template='renamed')
+    assert planned['ok'] is True
+    assert len({entry['target'] for entry in planned['entries']}) == 2
+
+
+def test_parent_matching_uses_each_files_own_directory(tmp_path):
+    paths = [str(tmp_path / 'first' / 'first-report.txt'), str(tmp_path / 'second' / 'first-report.txt'),
+             str(tmp_path / 'second' / 'second-report.txt')]
+    assert rename.matching({'paths': paths, 'template': '{parent}-{name}'})['matchedPaths'] == [paths[0], paths[2]]
 
 
 def test_plan_seq_padding_and_rename(tmp_path):
@@ -297,7 +422,7 @@ def test_hundred_files_preview_matches_result(tmp_path):
 
 def test_expand_skips_symlink(tmp_path):
     real = touch(tmp_path, 'real.txt')
-    os.symlink(real, os.path.join(str(tmp_path), 'link.txt'))
+    create_test_symlink(real, os.path.join(str(tmp_path), 'link.txt'))
     files = rename.expand({'folders': [str(tmp_path)]})['files']
     assert [f['name'] for f in files] == ['real.txt']
     assert any('符号链接' in item['reason'] for item in rename.expand({'folders': [str(tmp_path)]})['skipped'])
@@ -305,10 +430,19 @@ def test_expand_skips_symlink(tmp_path):
 
 def test_plan_rejects_symlink(tmp_path):
     real = touch(tmp_path, 'real.txt')
-    os.symlink(real, os.path.join(str(tmp_path), 'link.txt'))
+    create_test_symlink(real, os.path.join(str(tmp_path), 'link.txt'))
     res = make_plan([os.path.join(str(tmp_path), 'link.txt')], template='x')
     assert res['ok'] is False
     assert '符号链接' in res['errors'][0]['message']
+
+
+def create_test_symlink(source, target):
+    try:
+        os.symlink(source, target)
+    except OSError as error:
+        if getattr(error, 'winerror', None) == 1314:
+            pytest.skip('当前 Windows 用户没有创建符号链接的权限')
+        raise
 
 
 def test_seq_no_gap_when_some_paths_rejected(tmp_path):

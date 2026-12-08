@@ -9,8 +9,20 @@ test.beforeEach(async ({ page }) => {
       api: {
         getTable: async () => null,
         renameBatches: async () => ({ batches: [] }),
+        renameSelection: async (options) => {
+          if (options) localStorage.setItem('rename-folders', JSON.stringify(options))
+          return { ok: true, folders: [], ...JSON.parse(localStorage.getItem('rename-folders') || '{}') }
+        },
+        openFolders: async () => ['E:\\samples'],
+        renameMatch: async (options) => {
+          state.matchOptions = structuredClone(options)
+          return { ok: true, matchedPaths: state.matchedPaths || [] }
+        },
         openFiles: async () => state.files.map((item) => item.path),
-        renameExpand: async () => ({ files: state.files }),
+        renameExpand: async (options) => {
+          state.expandOptions = JSON.parse(JSON.stringify(options))
+          return { ok: true, files: state.files }
+        },
         openPath: async (path) => {
           state.opened.push(path)
           return { ok: true }
@@ -42,6 +54,13 @@ test.beforeEach(async ({ page }) => {
   await expect(page.getByRole('button', { name: '添加文件', exact: true })).toBeVisible()
   await page.clock.install()
   await page.clock.pauseAt(new Date(Date.now() + 1000))
+  // 大部分回归用例沿用旧模板，另有用例专门验证产品默认值。
+  await page.getByRole('button', { name: '{date:YYYYMMDD}', exact: true }).click({ position: { x: 15, y: 10 } })
+  await page.getByRole('button', { name: '{name}', exact: true }).press('Alt+ArrowLeft')
+  await page.getByRole('button', { name: '{parent}', exact: true }).press('Alt+ArrowRight')
+  await page.getByRole('button', { name: '{parent}', exact: true }).press('Alt+ArrowRight')
+  await page.getByRole('button', { name: '{parent}', exact: true }).press('Alt+ArrowRight')
+  await chooseConnector(page, '_')
 })
 
 const addFile = async (page) => {
@@ -58,6 +77,93 @@ const useInputMode = async (page) => {
 const chooseConnector = async (page, label) => {
   await page.locator('.connector-controls .arco-radio-button').filter({ hasText: new RegExp(`^${label}$`) }).click()
 }
+
+test('产品默认模板与截图一致，高级选项默认折叠且配置后显示数字角标', async ({ page }) => {
+  await page.reload()
+  await expect(page.locator('.template-token')).toHaveText(['{parent}', '{seq:3}', '{name}', '{date:YYYYMMDD}'])
+  await expect(page.locator('.template-token[aria-pressed="true"]')).toHaveText(['{seq:3}', '{name}', '{date:YYYYMMDD}'])
+  await expect(page.locator('.template-summary')).toHaveText('当前模板：{seq:3}-{name}-{date:YYYYMMDD}')
+  await expect(page.getByRole('radio', { name: '-', exact: true })).toBeChecked()
+  await expect(page.getByPlaceholder('查找', { exact: true })).not.toBeVisible()
+  await expect(page.locator('.advanced-title .arco-badge-number')).toHaveCount(0)
+  await page.locator('.advanced-title').click()
+  await page.clock.runFor(300)
+  await page.getByPlaceholder('*.jpg，空=全部').fill('*.jpg')
+  await page.getByPlaceholder('*.tmp').fill('*.tmp')
+  await page.getByText('去首尾空白', { exact: true }).click()
+  await page.getByPlaceholder('查找', { exact: true }).fill('旧')
+  await expect(page.locator('.advanced-title .arco-badge-number')).toHaveText('4')
+  await page.locator('.advanced-title').click()
+  await page.clock.runFor(300)
+  await expect(page.getByPlaceholder('查找', { exact: true })).not.toBeVisible()
+  await expect(page.locator('.advanced-title .arco-badge-number')).toHaveText('4')
+  await page.screenshot({ path: '_temp/batch-rename-default-advanced.png' })
+})
+
+test('拖拽中浮层跟随指针并显示插入位置，松手清理效果且不误切换', async ({ page }) => {
+  const name = page.locator('.template-token[data-token="name"]')
+  const date = page.locator('.template-token[data-token="date"]')
+  const origin = await name.boundingBox()
+  const target = await date.boundingBox()
+  await page.mouse.move(origin.x + 15, origin.y + 10)
+  await page.mouse.down()
+  await page.mouse.move(target.x + 15, target.y + 10, { steps: 6 })
+  await expect(page.locator('.token-drag-preview')).toHaveText('{name}')
+  await expect(name).toHaveClass(/dragging/)
+  await expect(date).toHaveClass(/drag-after/)
+  const ghost = await page.locator('.token-drag-preview').boundingBox()
+  expect(Math.abs(ghost.x - target.x)).toBeLessThan(12)
+  await page.screenshot({ path: '_temp/batch-rename-dragging.png' })
+  await page.mouse.up()
+  await expect(page.locator('.token-drag-preview')).toHaveCount(0)
+  await expect(page.locator('.drag-after,.drag-before,.dragging')).toHaveCount(0)
+  await expect(name).toHaveAttribute('aria-pressed', 'true')
+})
+
+test('文件夹与过滤条件跨页面和刷新恢复，空目录也能清除记忆', async ({ page }) => {
+  await page.getByRole('button', { name: '添加文件夹', exact: true }).click()
+  await expect(page.getByText(/已记住 1 个文件夹/)).toBeVisible()
+  await page.locator('.advanced-title').click()
+  await page.clock.runFor(300)
+  await page.getByPlaceholder('*.jpg，空=全部').fill('*.jpg')
+  await page.getByText('遍历子目录', { exact: true }).click()
+  await page.clock.runFor(300)
+  await page.reload()
+  await expect(page.locator('.file-row')).toHaveCount(1)
+  await expect(page.getByRole('checkbox', { name: '遍历子目录' })).toBeChecked()
+  await expect(page.locator('.advanced-title .arco-badge-number')).toHaveText('1')
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('rename-folders')))).toMatchObject({ folders: ['E:\\samples'], recursive: true, include: '*.jpg' })
+  await page.getByRole('button', { name: '清空', exact: true }).click()
+  await page.reload()
+  await expect(page.locator('.file-row')).toHaveCount(0)
+  await page.evaluate(() => { window.__renameTest.files = [] })
+  await page.getByRole('button', { name: '添加文件夹', exact: true }).click()
+  await expect(page.getByRole('button', { name: '清空', exact: true })).toBeEnabled()
+  await page.getByRole('button', { name: '清空', exact: true }).click()
+  await expect(page.getByText(/已记住/)).toHaveCount(0)
+})
+
+test('已符合规则的文件自动取消勾选，手动覆盖保留且模板变化重新判断', async ({ page }) => {
+  await page.evaluate(() => {
+    const state = window.__renameTest
+    state.files = ['001-已符合-20261208', '普通文件'].map((name) => ({ ...state.files[0], name: `${name}.txt`, path: `E:\\samples\\${name}.txt` }))
+    state.matchedPaths = [state.files[0].path]
+  })
+  await page.getByRole('button', { name: '添加文件', exact: true }).click()
+  await page.clock.runFor(300)
+  await expect(page.locator('.file-row').first().getByRole('checkbox')).not.toBeChecked()
+  await expect(page.locator('.file-row').nth(1).getByRole('checkbox')).toBeChecked()
+  expect(await page.evaluate(() => window.__renameTest.calls.at(-1).paths)).toEqual(['E:\\samples\\普通文件.txt'])
+  await page.locator('.file-row .col-check').first().click()
+  await page.clock.runFor(300)
+  expect(await page.evaluate(() => window.__renameTest.calls.at(-1).paths)).toHaveLength(2)
+  await page.evaluate(() => { window.__renameTest.matchedPaths = window.__renameTest.files.map((item) => item.path) })
+  await chooseConnector(page, '-')
+  await page.clock.runFor(300)
+  await expect(page.locator('.file-row').first().getByRole('checkbox')).toBeChecked()
+  await expect(page.locator('.file-row').nth(1).getByRole('checkbox')).not.toBeChecked()
+  expect(await page.evaluate(() => window.__renameTest.calls.at(-1).paths)).toEqual(['E:\\samples\\001-已符合-20261208.txt'])
+})
 
 test('添加文件自动预览，连续修改配置防抖且立即禁用旧计划', async ({ page }) => {
   await expect(page.getByRole('button', { name: '生成预览' })).toHaveCount(0)
@@ -78,6 +184,8 @@ test('添加文件自动预览，连续修改配置防抖且立即禁用旧计�
   await expect(apply).toBeEnabled()
   expect(await page.evaluate(() => window.__renameTest.calls.length)).toBe(2)
 
+  await page.locator('.advanced-title').click()
+  await page.clock.runFor(300)
   await page.getByPlaceholder('查找', { exact: true }).fill('查找词')
   await page.getByPlaceholder('替换为（可空）').fill('替换词')
   await page.getByText('去首尾空白', { exact: true }).click()
@@ -286,8 +394,8 @@ test('打开首个勾选文件所在文件夹，无文件时禁用，失败时�
   await expect(open).toBeDisabled()
 })
 
-test('打开文件夹正确保留 Windows 盘符根目录和 POSIX 根目录', async ({ page }) => {
-  for (const path of ['C:\\root.txt', '/root.txt']) {
+test('打开文件夹正确保留 Windows 盘符、POSIX 根目录及 UNC、空格中文路径', async ({ page }) => {
+  for (const path of ['C:\\root.txt', '/root.txt', '\\\\server\\share\\root.txt', 'E:/含 空格/文件.txt']) {
     await page.evaluate((path) => {
       const state = window.__renameTest
       state.files = [{ ...state.files[0], path, name: 'root.txt' }]
@@ -296,7 +404,111 @@ test('打开文件夹正确保留 Windows 盘符根目录和 POSIX 根目录', a
     await page.getByRole('button', { name: '打开文件夹', exact: true }).click()
     await page.getByRole('button', { name: '清空', exact: true }).click()
   }
-  expect(await page.evaluate(() => window.__renameTest.opened)).toEqual(['C:\\', '/'])
+  expect(await page.evaluate(() => window.__renameTest.opened)).toEqual(['C:\\', '/', '\\\\server\\share\\', 'E:/含 空格/'])
+})
+
+test('跨目录拖入去重，按列表中首个待处理文件打开一个目录，重新勾选顺序不影响结果', async ({ page }) => {
+  await page.evaluate(async () => {
+    const state = window.__renameTest
+    state.files = ['E:\\已符合\\001-a.txt', 'D:\\第二目录\\b.txt', 'C:\\第三目录\\c.txt']
+      .map((path) => ({ ...state.files[0], path, name: path.split('\\').at(-1) }))
+    state.matchedPaths = [state.files[0].path]
+    await window.__pyflowNativeDrop([...state.files, state.files[1], null, {}, { path: 42 }, { path: ' ' }])
+  })
+  await page.clock.runFor(300)
+  const open = page.getByRole('button', { name: '打开文件夹', exact: true })
+  await expect(page.locator('.file-row')).toHaveCount(3)
+  expect(await page.evaluate(() => window.__renameTest.expandOptions.files)).toEqual([
+    'E:\\已符合\\001-a.txt', 'D:\\第二目录\\b.txt', 'C:\\第三目录\\c.txt',
+  ])
+  await open.click()
+  await page.locator('.file-row .col-check').nth(1).click()
+  await open.click()
+  await page.locator('.file-row .col-check').nth(1).click()
+  await open.click()
+  expect(await page.evaluate(() => window.__renameTest.opened)).toEqual([
+    'D:\\第二目录\\', 'C:\\第三目录\\', 'D:\\第二目录\\',
+  ])
+  await page.locator('.file-head .col-check').click()
+  await page.locator('.file-head .col-check').click()
+  await expect(open).toBeDisabled()
+})
+
+test('全部已匹配时无待处理目录，手动选中后才可打开，匹配忽略空替换行', async ({ page }) => {
+  await page.evaluate(() => { window.__renameTest.matchedPaths = window.__renameTest.files.map((item) => item.path) })
+  await addFile(page)
+  await expect(page.getByRole('button', { name: '打开文件夹', exact: true })).toBeDisabled()
+  await expect(page.getByRole('button', { name: '执行改名', exact: true })).toBeDisabled()
+  expect(await page.evaluate(() => window.__renameTest.calls)).toHaveLength(0)
+  expect(await page.evaluate(() => window.__renameTest.matchOptions.replacements)).toEqual([])
+  await page.locator('.file-row .col-check').click()
+  await page.getByRole('button', { name: '打开文件夹', exact: true }).click()
+  expect(await page.evaluate(() => window.__renameTest.opened)).toEqual(['E:\\samples\\'])
+})
+
+test('空拖入或缺少真实路径不添加，展开失败保留列表且后续拖入可恢复', async ({ page }) => {
+  await addFile(page)
+  for (const items of [null, {}, [], [null, {}, { path: '' }]]) {
+    await page.evaluate((items) => window.__pyflowNativeDrop(items), items)
+    await expect(page.locator('.drop-warn')).toContainText('拿不到路径')
+    await expect(page.locator('.file-row')).toHaveCount(1)
+  }
+  await page.evaluate(async () => {
+    const original = window.pywebview.api.renameExpand
+    window.pywebview.api.renameExpand = async () => ({ ok: false, error: '目录无访问权限' })
+    await window.__pyflowNativeDrop([{ path: 'E:\\denied\\file.txt' }])
+    window.pywebview.api.renameExpand = original
+  })
+  await expect(page.locator('.arco-message-content')).toContainText('目录无访问权限')
+  await expect(page.locator('.file-row')).toHaveCount(1)
+  await page.evaluate(async () => {
+    const state = window.__renameTest
+    state.files = [{ ...state.files[0], path: 'D:\\恢复\\next.txt', name: 'next.txt' }]
+    await window.__pyflowNativeDrop(state.files)
+  })
+  await page.clock.runFor(300)
+  await expect(page.locator('.file-row')).toHaveCount(2)
+  await expect(page.locator('.drop-warn')).toHaveCount(0)
+})
+
+for (const mode of ['reject', 'empty']) {
+  test(`打开目录接口${mode === 'reject' ? '抛异常' : '返回空值'}时提示且可重试`, async ({ page }) => {
+    await addFile(page)
+    await page.evaluate((mode) => {
+      window.pywebview.api.openPath = async () => {
+        if (mode === 'reject') throw new Error('系统文件管理器不可用')
+        return null
+      }
+    }, mode)
+    const open = page.getByRole('button', { name: '打开文件夹', exact: true })
+    await open.click()
+    await expect(page.locator('.arco-message-content')).toContainText('打开文件夹失败')
+    await page.evaluate(() => {
+      window.pywebview.api.openPath = async (path) => { window.__renameTest.opened.push(path); return { ok: true } }
+    })
+    await open.click()
+    expect(await page.evaluate(() => window.__renameTest.opened)).toEqual(['E:\\samples\\'])
+  })
+}
+
+test('匹配请求过期返回不能覆盖最新勾选与打开目录', async ({ page }) => {
+  await page.evaluate(() => {
+    const state = window.__renameTest
+    state.files = ['E:\\first\\a.txt', 'D:\\second\\b.txt'].map((path) => ({ ...state.files[0], path, name: path.split('\\').at(-1) }))
+    state.matchPending = []
+    window.pywebview.api.renameMatch = () => new Promise((resolve) => state.matchPending.push(resolve))
+  })
+  await page.getByRole('button', { name: '添加文件', exact: true }).click()
+  await page.clock.runFor(300)
+  await chooseConnector(page, '-')
+  await page.clock.runFor(300)
+  await expect.poll(() => page.evaluate(() => window.__renameTest.matchPending.length)).toBe(2)
+  await page.evaluate(() => window.__renameTest.matchPending[1]({ ok: true, matchedPaths: ['E:\\first\\a.txt'] }))
+  const open = page.getByRole('button', { name: '打开文件夹', exact: true })
+  await expect(open).toHaveAttribute('title', /D:\\second\\/)
+  await page.evaluate(() => window.__renameTest.matchPending[0]({ ok: true, matchedPaths: ['D:\\second\\b.txt'] }))
+  await open.click()
+  expect(await page.evaluate(() => window.__renameTest.opened)).toEqual(['D:\\second\\'])
 })
 
 test('默认 Tag 模式全部片段各显示一次，可高亮取消并防抖预览', async ({ page }) => {
