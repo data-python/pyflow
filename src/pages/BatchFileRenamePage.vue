@@ -304,6 +304,12 @@ const apply = async () => {
       Message.error(res.error?.message || '执行失败')
       return
     }
+    if (res.empty) {
+      Message.info(res.message || '所有文件的新名与原一致，无需执行')
+      result.value = { state: 'done', summary: '无需执行：新名与原一致' }
+      lastBatch.value = res.batchId || ''
+      return
+    }
     running.value = true
     currentJobId.value = res.jobId
     job.value = { total: res.total, processed: 0 }
@@ -339,6 +345,8 @@ const apply = async () => {
           syncAppliedNames()
         } else if (st.state === 'canceled') {
           Message.info('已取消，已退回原名')
+        } else if (st.state === 'recovery') {
+          Message.error(st.errors?.length ? st.errors[0].message : '部分文件停在临时名，请用顶部「对账恢复」')
         } else {
           Message.error(st.errors?.length ? st.errors[0].message : '执行未全部成功，已退回原名')
         }

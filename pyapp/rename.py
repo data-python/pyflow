@@ -189,6 +189,9 @@ def expand(payload):
         return True
 
     for path in files:
+        if os.path.islink(path):
+            skipped.append({'path': path, 'reason': '不跟随符号链接'})
+            continue
         if not os.path.isfile(path):
             skipped.append({'path': path, 'reason': '不是普通文件'})
             continue
@@ -204,10 +207,17 @@ def expand(payload):
         if recursive:
             for root, _dirs, names in os.walk(folder):
                 for name in names:
+                    full = os.path.join(root, name)
+                    if os.path.islink(full):
+                        skipped.append({'path': full, 'reason': '不跟随符号链接'})
+                        continue
                     if accept(name):
-                        collected.append(os.path.join(root, name))
+                        collected.append(full)
         else:
             for entry in os.scandir(folder):
+                if entry.is_symlink():
+                    skipped.append({'path': entry.path, 'reason': '不跟随符号链接'})
+                    continue
                 if entry.is_file() and accept(entry.name):
                     collected.append(entry.path)
 
@@ -261,6 +271,7 @@ def plan(payload):
     entries = []
     errors = []
     dirs = {}
+    planned = 0
 
     for index, path in enumerate(paths):
         real = os.path.abspath(path)
@@ -292,7 +303,7 @@ def plan(payload):
             continue
 
         try:
-            rendered = _render(template, entry, seq_start + index * seq_step)
+            rendered = _render(template, entry, seq_start + planned * seq_step)
         except RenameError as ex:
             errors.append(ex.as_dict())
             continue
@@ -310,6 +321,7 @@ def plan(payload):
         entry['_key'] = _norm(target_name, insensitive)
         entry['_src_key'] = _norm(os.path.basename(real), insensitive)
         entries.append(entry)
+        planned += 1
 
     # 批内目标重复（同一目录下多对一）
     by_target = {}
@@ -479,6 +491,19 @@ def start_apply(plan_id):
     }
     _write_log(log)
 
+    if not log['entries']:
+        log['state'] = 'done'
+        log['counts'] = {'dst': 0}
+        _write_log(log)
+        with _lock:
+            _plans.pop(plan_id, None)
+        return {'ok': True, 'empty': True, 'batchId': batch_id, 'total': 0,
+                'jobId': '', 'message': '所有文件的新名与原一致，无需执行'}
+
+    # 计划一次性：开工即消费，防止同一个 planId 重复提交
+    with _lock:
+        _plans.pop(plan_id, None)
+
     job_id = uuid.uuid4().hex[:12]
     job = {'id': job_id, 'batchId': batch_id, 'state': 'running', 'phase': 'prepare',
            'processed': 0, 'total': len(log['entries']), 'errors': [], 'cancel': False}
@@ -636,6 +661,8 @@ def undo(batch_id):
         try:
             if not os.path.isfile(entry['dst']):
                 raise RenameError('missing', '目标文件不见了', entry['dst'])
+            if not _same_identity(entry['identity'], _identity(entry['dst'])):
+                raise RenameError('changed', '文件在改名后被改动过，不自动撤销', entry['dst'])
             _move(entry['dst'], entry['undoTmp'])
         except (RenameError, OSError) as ex:
             errors.append({'kind': 'undo1', 'message': getattr(ex, 'message', str(ex)),

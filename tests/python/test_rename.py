@@ -291,3 +291,290 @@ def test_hundred_files_preview_matches_result(tmp_path):
     assert st['state'] == 'done'
     names = set(os.listdir(tmp_path))
     assert names == {f'log-{i:03d}.log' for i in range(1, 101)}
+
+
+# ------------------------------------------------------------------ 补充边界
+
+def test_expand_skips_symlink(tmp_path):
+    real = touch(tmp_path, 'real.txt')
+    os.symlink(real, os.path.join(str(tmp_path), 'link.txt'))
+    files = rename.expand({'folders': [str(tmp_path)]})['files']
+    assert [f['name'] for f in files] == ['real.txt']
+    assert any('符号链接' in item['reason'] for item in rename.expand({'folders': [str(tmp_path)]})['skipped'])
+
+
+def test_plan_rejects_symlink(tmp_path):
+    real = touch(tmp_path, 'real.txt')
+    os.symlink(real, os.path.join(str(tmp_path), 'link.txt'))
+    res = make_plan([os.path.join(str(tmp_path), 'link.txt')], template='x')
+    assert res['ok'] is False
+    assert '符号链接' in res['errors'][0]['message']
+
+
+def test_seq_no_gap_when_some_paths_rejected(tmp_path):
+    a = touch(tmp_path, 'a.txt')
+    b = touch(tmp_path, 'b.txt')
+    missing = os.path.join(str(tmp_path), 'gone.txt')
+    res = make_plan([a, missing, b], template='n-{seq:2}', seqStart=1)
+    assert res['ok'] is False
+    # 计划本身被拒，但预览条目里的序号不因缺失文件跳号
+    targets = [e['targetName'] for e in res.get('entries', [])]
+    assert targets == ['n-01.txt', 'n-02.txt']
+
+    res2 = make_plan([a, b], template='n-{seq:2}', seqStart=1)
+    assert [e['targetName'] for e in res2['entries']] == ['n-01.txt', 'n-02.txt']
+
+
+def test_seq_start_step(tmp_path):
+    paths = [touch(tmp_path, f'f{i}.txt') for i in range(3)]
+    res = make_plan(paths, template='s{seq}', seqStart=10, seqStep=5)
+    assert [e['targetName'] for e in res['entries']] == ['s10.txt', 's15.txt', 's20.txt']
+
+
+def test_date_placeholder_uses_mtime(tmp_path):
+    a = touch(tmp_path, 'a.txt')
+    stamp = time.mktime((2021, 3, 4, 5, 6, 7, 0, 0, -1))
+    os.utime(a, (stamp, stamp))
+    res = make_plan([a], template='{date:YYYY-MM-DD}', trim=False)
+    assert res['entries'][0]['targetName'] == '2021-03-04.txt'
+    res2 = make_plan([a], template='d-{date}')
+    assert res2['entries'][0]['targetName'] == 'd-20210304.txt'
+
+
+def test_case_only_rename_allowed_on_insensitive_dir(tmp_path, monkeypatch):
+    monkeypatch.setattr(rename, '_dir_case_insensitive', lambda directory, sample: True)
+    a = touch(tmp_path, 'report.txt', 'R')
+    res = make_plan([a], template='REPORT')
+    assert res['ok'] is True, res
+    st = wait_job(rename.dispatch('apply', {'planId': res['planId']})['jobId'])
+    assert st['state'] == 'done'
+    assert os.listdir(tmp_path) == ['REPORT.txt']
+    assert open(os.path.join(tmp_path, 'REPORT.txt')).read() == 'R'
+
+
+def test_unicode_normalisation_conflict(tmp_path):
+    touch(tmp_path, 'e\u0301.txt')          # NFD 的 é
+    src = touch(tmp_path, 'src.txt')
+    res = make_plan([src], template='\u00e9')   # NFC 的 é
+    assert res['ok'] is False
+    assert any(item['kind'] == 'conflict' for item in res['errors'])
+
+
+def test_windows_reserved_and_illegal_names(tmp_path, monkeypatch):
+    monkeypatch.setattr(rename, '_is_windows', lambda: True)
+    a = touch(tmp_path, 'a.txt')
+    # 保留名 CON 无论扩展名都拒
+    assert make_plan([a], template='CON')['ok'] is False
+    assert make_plan([a], template='COM1')['ok'] is False
+    assert make_plan([a], template='a:b')['ok'] is False
+    assert make_plan([a], template='a?b')['ok'] is False
+    # 首尾空白在渲染前就 strip 掉，Windows 的"不能以空格结尾"因此天然碰不到
+    assert make_plan([a], template='tail ')['ok'] is True
+
+
+def test_windows_path_length_limit(tmp_path, monkeypatch):
+    monkeypatch.setattr(rename, '_is_windows', lambda: True)
+    a = touch(tmp_path, 'a.txt')
+    res = make_plan([a], template='n' * 300)
+    assert res['ok'] is False
+    assert '260' in res['errors'][0]['message']
+
+
+def test_plan_consumed_after_apply(tmp_path):
+    a = touch(tmp_path, 'a.txt')
+    res = make_plan([a], template='b')
+    first = rename.dispatch('apply', {'planId': res['planId']})
+    assert first['ok'] is True
+    wait_job(first['jobId'])
+    second = rename.dispatch('apply', {'planId': res['planId']})
+    assert second['ok'] is False
+    assert second['error']['kind'] == 'plan'
+
+
+def test_no_change_plan_is_empty_not_a_job(tmp_path):
+    a = touch(tmp_path, 'a.txt')
+    res = make_plan([a], template='{name}')
+    out = rename.dispatch('apply', {'planId': res['planId']})
+    assert out['ok'] is True
+    assert out['empty'] is True
+    assert out['total'] == 0
+    assert out['jobId'] == ''
+
+
+def test_undo_twice_rejected(tmp_path):
+    a = touch(tmp_path, 'a.txt')
+    res = make_plan([a], template='b')
+    st = wait_job(rename.dispatch('apply', {'planId': res['planId']})['jobId'])
+    assert rename.dispatch('undo', {'batchId': st['batchId']})['ok'] is True
+    second = rename.dispatch('undo', {'batchId': st['batchId']})
+    assert second['ok'] is False
+    assert '不能撤销' in second['error']['message']
+
+
+def test_undo_refuses_file_modified_after_rename(tmp_path):
+    a = touch(tmp_path, 'a.txt', 'A')
+    res = make_plan([a], template='b')
+    st = wait_job(rename.dispatch('apply', {'planId': res['planId']})['jobId'])
+    target = os.path.join(str(tmp_path), 'b.txt')
+    with open(target, 'a', encoding='utf-8') as fp:
+        fp.write('extra')
+
+    out = rename.dispatch('undo', {'batchId': st['batchId']})
+    assert out['ok'] is False
+    assert any(item['kind'] == 'undo1' and '改动' in item['message'] for item in out['errors'])
+    # 被动过的文件保持目标名，不硬搬
+    assert os.path.exists(target)
+    assert not os.path.exists(a)
+
+
+def test_undo_without_entries_reports_reason(tmp_path):
+    out = rename.dispatch('undo', {'batchId': 'nope'})
+    assert out['ok'] is False
+    assert out['error']['kind'] == 'batch'
+
+
+def test_recover_missing_temp_reports_manual(tmp_path):
+    log = {'id': 'x1', 'createdAt': '2026-01-01T00:00:00', 'state': 'failed',
+           'entries': [{'src': os.path.join(str(tmp_path), 'a.txt'),
+                        'tmp': os.path.join(str(tmp_path), 'a.txt~rename~x'),
+                        'dst': os.path.join(str(tmp_path), 'b.txt'), 'stage': 'tmp',
+                        'identity': [0, 0, 0, 0], 'insensitive': False}]}
+    rename._write_log(log)
+    out = rename.dispatch('recover', {'batchId': 'x1'})
+    assert out['ok'] is False
+    assert '人工确认' in out['errors'][0]['message']
+
+
+def test_batches_flags_recovery(tmp_path):
+    log = {'id': 'x2', 'createdAt': '2026-01-01T00:00:00', 'state': 'failed',
+           'entries': [{'src': 's', 'tmp': 't', 'dst': 'd', 'stage': 'tmp'}]}
+    rename._write_log(log)
+    listing = rename.dispatch('batches', {})
+    item = next(b for b in listing['batches'] if b['id'] == 'x2')
+    assert item['needsRecovery'] is True
+
+
+def test_prune_keeps_logs_with_pending_tmp(tmp_path, monkeypatch):
+    monkeypatch.setattr(rename, 'LOG_KEEP', 1)
+    pending = {'id': 'keep', 'createdAt': '2020-01-01T00:00:00', 'state': 'failed',
+               'entries': [{'src': 's', 'tmp': 't', 'dst': 'd', 'stage': 'tmp'}]}
+    rename._write_log(pending)
+    for index in range(3):
+        rename._write_log({'id': f'old{index}', 'createdAt': '2026-01-01T00:00:00',
+                           'state': 'done', 'entries': []})
+    rename._prune_logs()
+    assert os.path.exists(rename._log_path('keep'))
+    assert len([n for n in os.listdir(rename.UNDO_DIR) if n.endswith('.json')]) <= 2
+
+
+def test_dispatch_unknown_action():
+    out = rename.dispatch('explode', {})
+    assert out['ok'] is False
+    assert out['error']['kind'] == 'action'
+
+
+def test_status_and_cancel_bad_job():
+    assert rename.dispatch('status', {'jobId': 'nope'})['ok'] is False
+    assert rename.dispatch('cancel', {'jobId': 'nope'})['ok'] is False
+
+
+def test_hidden_and_dotted_files_kept(tmp_path):
+    touch(tmp_path, '.hidden.txt')
+    res = rename.expand({'folders': [str(tmp_path)]})
+    assert [f['name'] for f in res['files']] == ['.hidden.txt']
+    planed = make_plan([os.path.join(str(tmp_path), '.hidden.txt')], template='vis-{seq}')
+    assert planed['entries'][0]['targetName'] == 'vis-1.txt'
+
+
+def test_bad_seq_width_and_empty_replacement(tmp_path):
+    a = touch(tmp_path, 'a.txt')
+    res = make_plan([a], template='x-{seq:0}')
+    assert res['ok'] is False
+    assert '宽度' in res['errors'][0]['message']
+
+    res2 = make_plan([a], template='{name}', replacements=[{'from': '', 'to': 'x'}])
+    assert res2['ok'] is False
+    assert '查找' in res2['errors'][0]['message']
+
+
+def test_expand_reports_bad_inputs(tmp_path):
+    touch(tmp_path, 'b.txt')
+    res = rename.expand({
+        'files': [str(tmp_path), os.path.join(str(tmp_path), 'ghost.txt')],
+        'folders': [str(tmp_path / 'no-such-dir')],
+    })
+    reasons = sorted(item['reason'] for item in res['skipped'])
+    assert '不是普通文件' in reasons
+    assert '文件夹不存在' in reasons
+    assert res['files'] == []
+
+    filtered = rename.expand({'folders': [str(tmp_path)], 'exclude': '*.txt'})
+    assert filtered['files'] == []
+    assert all(item['reason'] == '被过滤规则排除' for item in filtered['skipped'])
+
+
+def test_plan_reports_missing_and_directory(tmp_path):
+    (tmp_path / 'dir').mkdir()
+    res = rename.plan({
+        'paths': [os.path.join(str(tmp_path), 'ghost.txt'), str(tmp_path / 'dir')],
+        'template': 'x',
+    })
+    assert res['ok'] is False
+    assert len(res['errors']) == 2
+    assert all(item['kind'] == 'format' for item in res['errors'])
+
+
+def test_corrupted_log_rejected(tmp_path):
+    os.makedirs(rename.UNDO_DIR, exist_ok=True)
+    with open(rename._log_path('broken'), 'w', encoding='utf-8') as fp:
+        fp.write('{not json')
+    out = rename.dispatch('undo', {'batchId': 'broken'})
+    assert out['ok'] is False
+    assert '损坏' in out['error']['message']
+
+
+def test_prune_keeps_active_states(tmp_path, monkeypatch):
+    monkeypatch.setattr(rename, 'LOG_KEEP', 1)
+    for state in ('planned', 'applying', 'undoing'):
+        rename._write_log({'id': state, 'createdAt': '2020-01-01T00:00:00', 'state': state,
+                           'entries': []})
+    rename._write_log({'id': 'fresh', 'createdAt': '2026-01-01T00:00:00', 'state': 'done', 'entries': []})
+    rename._prune_logs()
+    for state in ('planned', 'applying', 'undoing'):
+        assert os.path.exists(rename._log_path(state))
+
+
+def test_slash_in_template_rejected(tmp_path):
+    a = touch(tmp_path, 'a.txt')
+    res = make_plan([a], template='sub/a')
+    assert res['ok'] is False
+    assert '路径分隔符' in res['errors'][0]['message']
+
+
+def test_move_never_overwrites(tmp_path):
+    a = touch(tmp_path, 'a.txt')
+    b = touch(tmp_path, 'b.txt')
+    with pytest.raises(rename.RenameError) as exc:
+        rename._move(a, b)
+    assert exc.value.kind == 'conflict'
+    assert open(b).read() == 'x'
+
+
+def test_apply_unknown_plan():
+    out = rename.dispatch('apply', {'planId': 'nope'})
+    assert out['ok'] is False
+    assert out['error']['kind'] == 'plan'
+
+
+def test_recover_keeps_members_already_at_dst(tmp_path):
+    src = os.path.join(str(tmp_path), 'a.txt')
+    dst = os.path.join(str(tmp_path), 'b.txt')
+    touch(tmp_path, 'b.txt')
+    log = {'id': 'x3', 'createdAt': '2026-01-01T00:00:00', 'state': 'failed',
+           'entries': [{'src': src, 'tmp': src + '~rename~x3', 'dst': dst,
+                        'stage': 'tmp', 'identity': [0, 0, 0, 0], 'insensitive': False}]}
+    rename._write_log(log)
+    out = rename.dispatch('recover', {'batchId': 'x3'})
+    assert out['ok'] is True
+    assert out['kept'] == 1
+    assert os.path.exists(dst)
