@@ -4,8 +4,8 @@
 
 import { literalOf } from './sqlFill.js'
 
-const MY_TAGS = ['if', 'choose', 'when', 'otherwise', 'where', 'set', 'trim']
-const MY_UNSUPPORTED = ['foreach', 'include', 'bind', 'selectKey', 'sql']
+const MY_TAGS = ['if', 'choose', 'when', 'otherwise', 'where', 'set', 'trim', 'foreach']
+const MY_UNSUPPORTED = ['include', 'bind', 'selectKey', 'sql']
 const PLACEHOLDER_RE = /#\{([^{}]*)\}/g
 const NAME_RE = /^[A-Za-z_$][A-Za-z0-9_$]*(?:\.[A-Za-z_$][A-Za-z0-9_$]*)*$/
 const KEYWORDS = new Set(['and', 'or', 'not', 'true', 'false', 'null'])
@@ -149,6 +149,20 @@ function parseMybatis(sql) {
       continue
     }
 
+    if (name === 'foreach') {
+      const attrs = parseAttrs(raw)
+      const node = {
+        kind: 'foreach', id: nextId(), attrs, children: [], offset,
+        item: attrs.item || 'item', collection: attrs.collection || '',
+        index: attrs.index || '',
+      }
+      if (!attrs.collection) errors.push({ kind: 'tag', message: '<foreach> 缺少 collection 属性', offset })
+      if (!attrs.item) errors.push({ kind: 'tag', message: '<foreach> 缺少 item 属性', offset })
+      top().children.push(node)
+      stack.push(node)
+      continue
+    }
+
     if (MY_UNSUPPORTED.includes(name)) {
       errors.push({ kind: 'unsupported', message: `<${name}> 属于 B2 范围，当前只支持 if / choose / where / set / trim`, offset })
       continue
@@ -249,9 +263,19 @@ function parseBeetl(sql) {
       stack.push(node.elseNode)
       continue
     }
-    // for / trim 指令：B2 范围，明确拒绝
-    errors.push({ kind: 'unsupported', message: `-- @${keyword} 属于 B2 范围，当前只支持 -- @if / -- @else`, offset: offsetAt })
-    // 仍然把块跳过，避免后续行被误当成内容
+    if (keyword === 'for') {
+      const loop = /^\(?(\w+)\s+in\s+(\w+)\)?\s*\{\s*$/.exec(rest) || /^(\w+)\s+in\s+(\w+)$/.exec(rest)
+      const node = {
+        kind: 'for', id: nextId(), children: [], offset: offsetAt,
+        item: loop ? loop[1] : 'item', collection: loop ? loop[2] : '', test: rest,
+      }
+      if (!loop) errors.push({ kind: 'tag', message: '-- @for 只支持 “item in list” 形式', offset: offsetAt })
+      top().children.push(node)
+      stack.push(node)
+      continue
+    }
+    // trim 指令仍属后续范围
+    errors.push({ kind: 'unsupported', message: `-- @${keyword} 暂不支持`, offset: offsetAt })
     let depth = 1
     while (depth > 0 && offset < sql.length) {
       const nextBreak = sql.indexOf('\n', offset)
@@ -432,7 +456,11 @@ function evalNode(node, ctx) {
     case 'call': {
       const name = node.name
       if (name === 'size') {
-        const inner = evalNode(node.args[0], ctx)
+        const first = node.args[0]
+        if (first.type === 'path' && ctx.collections && Object.hasOwn(ctx.collections, first.path)) {
+          return known(ctx.collections[first.path])
+        }
+        const inner = evalNode(first, ctx)
         if (inner.state !== 'known') return UNKNOWN
         const value = inner.value
         if (typeof value === 'string') return known(value.length)
@@ -489,10 +517,10 @@ function evalNode(node, ctx) {
   }
 }
 
-export function evaluateCondition(test, values) {
+export function evaluateCondition(test, values, collections = {}) {
   const ast = parseExpr((test || '').trim())
   if (!ast) return { state: 'unknown', reason: '表达式不在白名单内' }
-  const result = evalNode(ast, { values })
+  const result = evalNode(ast, { values, collections })
   return result.state === 'known'
     ? { state: result.value ? 'true' : 'false', reason: '按已填参数求值' }
     : { state: 'unknown', reason: '含未填参数或无法判定' }
@@ -517,25 +545,58 @@ function renderAst(parsed, options = {}) {
   const ctx = {
     values: options.values || {},
     decisions: options.decisions || {},
+    rows: options.rows || {},
     mode: parsed.mode,
     params: [],
+    scope: null,
+    collections: {},
+  }
+  const nodeMap = {}
+  const walk = (nodes) => {
+    for (const node of nodes || []) {
+      if (node.id) nodeMap[node.id] = node
+      walk(node.children)
+      walk(node.elseChildren || [])
+      for (const when of node.whens || []) walk(when.children)
+      if (node.otherwise) walk(node.otherwise.children)
+    }
+  }
+  walk(parsed.program?.children)
+  for (const [nodeId, rows] of Object.entries(ctx.rows)) {
+    const node = nodeMap[nodeId]
+    if (node?.collection) ctx.collections[node.collection] = rows.length
   }
   const errors = []
   const assumptions = []
 
   const renderChildren = (children) => (children || []).map(renderNode).join('')
 
+  const entryOf = (name) => {
+    const parts = name.split('.')
+    if (ctx.scope && parts[0] === ctx.scope.item) {
+      const field = parts.length > 1 ? parts.slice(1).join('.') : '__self'
+      return ctx.scope.fields[field]
+    }
+    if (ctx.scope && ctx.scope.indexName && parts[0] === ctx.scope.indexName) return ctx.scope.index
+    return ctx.values[name]
+  }
+
   function renderNode(node) {
     if (node.kind === 'text') return node.text
     if (node.kind === 'param') {
       const index = ctx.params.length
-      ctx.params.push({ name: node.name, raw: node.raw })
+      const parts = node.name.split('.')
+      const field = parts.length > 1 ? parts.slice(1).join('.') : '__self'
+      const row = ctx.scope && parts[0] === ctx.scope.item
+        ? { nodeId: ctx.scope.nodeId, rowIndex: ctx.scope.rowIndex, field }
+        : null
+      ctx.params.push({ name: node.name, raw: node.raw, entry: entryOf(node.name), row })
       // 用哨兵占位，结构收敛（去 AND、去尾逗号）之后再拆回参数段
       return `\u0000#${index}\u0000`
     }
 
     if (node.kind === 'if') {
-      const verdict = evaluateCondition(node.test, ctx.values)
+      const verdict = evaluateCondition(node.test, ctx.values, ctx.collections)
       let keep
       if (Object.hasOwn(ctx.decisions, node.id)) {
         keep = Boolean(ctx.decisions[node.id])
@@ -555,7 +616,7 @@ function renderAst(parsed, options = {}) {
       let selected = null
       let unknownSeen = false
       for (const when of whens) {
-        const verdict = evaluateCondition(when.test, ctx.values)
+        const verdict = evaluateCondition(when.test, ctx.values, ctx.collections)
         if (verdict.state === 'true') { selected = when; break }
         if (verdict.state === 'unknown') unknownSeen = true
       }
@@ -576,6 +637,32 @@ function renderAst(parsed, options = {}) {
         return ''
       }
       return renderChildren(selected.children)
+    }
+
+    if (node.kind === 'foreach' || node.kind === 'for') {
+      const rows = ctx.rows[node.id] || []
+      const indexName = node.attrs?.index || node.index || ''
+      ctx.collections[node.collection] = rows.length
+      assumptions.push({
+        id: node.id, test: `${node.item} in ${node.collection || 'list'}`, state: 'rows',
+        action: String(rows.length), manual: false,
+      })
+      if (!rows.length) return ''
+      const saved = ctx.scope
+      const pieces = rows.map((fields, rowIndex) => {
+        ctx.scope = {
+          item: node.item, fields, indexName,
+          nodeId: node.id, rowIndex,
+          index: { type: 'number', value: String(rowIndex + 1) },
+        }
+        const body = renderChildren(node.children).trim()
+        ctx.scope = saved
+        return body
+      })
+      const separator = node.attrs?.separator ?? (node.kind === 'for' ? '\n' : '')
+      const open = node.attrs?.open ?? ''
+      const close = node.attrs?.close ?? ''
+      return `${open}${pieces.join(separator)}${close}`
     }
 
     if (node.kind === 'where') {
@@ -623,7 +710,7 @@ function renderAst(parsed, options = {}) {
   for (const match of raw.matchAll(/\u0000#(\d+)\u0000/g)) {
     if (match.index > cursor) segments.push({ kind: 'text', text: raw.slice(cursor, match.index) })
     const param = ctx.params[Number(match[1])]
-    segments.push({ kind: 'param', name: param.name, raw: param.raw })
+    segments.push({ kind: 'param', name: param.name, raw: param.raw, entry: param.entry, row: param.row })
     cursor = match.index + match[0].length
   }
   if (cursor < raw.length) segments.push({ kind: 'text', text: raw.slice(cursor) })
@@ -631,7 +718,7 @@ function renderAst(parsed, options = {}) {
   const parts = []
   for (const segment of segments) {
     if (segment.kind === 'text') { parts.push(segment.text); continue }
-    const entry = ctx.values[segment.name]
+    const entry = segment.entry
     if (!entry) {
       errors.push({ kind: 'value', message: `参数 ${segment.name} 还没选类型和填值` })
       parts.push(segment.raw)

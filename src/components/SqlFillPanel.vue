@@ -30,11 +30,11 @@
           </header>
           <div v-if="dynamicMode || (scan.ok && rawSql.trim())" class="inline-sql code-surface" aria-label="SQL 占位填参">
             <template v-for="(part, index) in displayParts" :key="index">
-              <span v-if="part.name && values[part.name]" class="param-slot" :class="`param-${values[part.name].type}`" :title="`${part.raw} · ${typeLabel(values[part.name].type)} · 同名参数共享值`">
-                <span v-if="values[part.name].type === 'null'" class="null-value" :aria-label="part.name">NULL</span>
-                <Select v-else-if="values[part.name].type === 'boolean'" v-model="values[part.name].value" :aria-label="part.name" size="mini"><Option value="true">TRUE</Option><Option value="false">FALSE</Option></Select>
-                <DatePicker v-else-if="['date', 'datetime'].includes(values[part.name].type)" :model-value="values[part.name].value || undefined" :show-time="values[part.name].type === 'datetime'" :format="dateFormat(values[part.name].type)" :value-format="dateFormat(values[part.name].type)" :aria-label="part.name" :placeholder="part.name" size="mini" allow-clear @update:model-value="values[part.name].value = String($event ?? '')" />
-                <Input v-else v-model="values[part.name].value" :placeholder="part.name" :input-attrs="{ 'aria-label': part.name, inputmode: values[part.name].type === 'number' ? 'decimal' : 'text' }" size="mini" />
+              <span v-if="part.name && part.entry" class="param-slot" :class="`param-${part.entry.type}`" :title="`${part.raw} · ${typeLabel(part.entry.type)}`">
+                <span v-if="part.entry.type === 'null'" class="null-value" :aria-label="part.name">NULL</span>
+                <Select v-else-if="part.entry.type === 'boolean'" v-model="part.entry.value" :aria-label="part.name" size="mini"><Option value="true">TRUE</Option><Option value="false">FALSE</Option></Select>
+                <DatePicker v-else-if="['date', 'datetime'].includes(part.entry.type)" :model-value="part.entry.value || undefined" :show-time="part.entry.type === 'datetime'" :format="dateFormat(part.entry.type)" :value-format="dateFormat(part.entry.type)" :aria-label="part.name" :placeholder="part.name" size="mini" allow-clear @update:model-value="part.entry.value = String($event ?? '')" />
+                <Input v-else v-model="part.entry.value" :placeholder="part.name" :input-attrs="{ 'aria-label': part.name, inputmode: part.entry.type === 'number' ? 'decimal' : 'text' }" size="mini" />
               </span>
               <template v-else><span v-for="(token, i) in highlight(part.text || '')" :key="i" :class="token.kind">{{ token.text }}</span></template>
             </template>
@@ -56,6 +56,35 @@
                   <Option v-for="(when, index) in node.whens" :key="index" :value="index">when {{ when.test }}</Option>
                   <Option value="otherwise">otherwise</Option>
                 </Select>
+              </div>
+            </div>
+            <div v-if="foreachNodes.length" class="foreach-editor">
+              <div class="foreach-title">循环行编辑器 <small>你给几行就展开几行，不猜集合内容</small></div>
+              <div v-for="node in foreachNodes" :key="node.id" class="foreach-block">
+                <div class="foreach-head">
+                  <code>{{ node.item }} in {{ node.collection }}</code>
+                  <small>第 {{ node.line }} 行 · {{ (rows[node.id] || []).length }} 行</small>
+                  <Button size="mini" @click="addRow(node)">+ 行</Button>
+                  <Button size="mini" status="danger" :disabled="!(rows[node.id] || []).length" @click="removeRow(node)">− 行</Button>
+                </div>
+                <div v-if="node.fields.length" class="foreach-columns">
+                  <span class="foreach-num"></span>
+                  <span v-for="field in node.fields" :key="field" class="foreach-col">
+                    <code>{{ field === '__self' ? node.item : field }}</code>
+                    <Select :model-value="rows[node.id][0]?.[field]?.type" size="mini" class="foreach-type" :aria-label="`${field === '__self' ? node.item : field} 类型`" @change="(value) => syncFieldType(node, field, value)">
+                      <Option v-for="type in types" :key="type.value" :value="type.value">{{ type.label }}</Option>
+                    </Select>
+                  </span>
+                </div>
+                <div v-for="(row, r) in rows[node.id]" :key="r" class="foreach-row">
+                  <span class="foreach-num">{{ r + 1 }}</span>
+                  <span v-for="field in node.fields" :key="field" class="foreach-cell">
+                    <Select v-if="row[field].type === 'boolean'" v-model="row[field].value" size="mini" :aria-label="`${node.id}-${r}-${field}`"><Option value="true">true</Option><Option value="false">false</Option></Select>
+                    <Input v-else-if="row[field].type !== 'null'" v-model="row[field].value" size="mini" :placeholder="field === '__self' ? node.item : field" :input-attrs="{ 'aria-label': `${node.id}-${r}-${field}` }" />
+                    <span v-else class="dyn-null">NULL</span>
+                  </span>
+                </div>
+                <div v-if="!node.fields.length" class="foreach-no-fields">循环体没有参数，只按行数重复文本</div>
               </div>
             </div>
             <div class="dyn-all-params">
@@ -95,7 +124,7 @@
             </div>
           </div>
           <div v-else class="code-surface result-placeholder" :role="resultErrors.length ? 'alert' : undefined"><template v-if="resultErrors.length"><div v-for="(error, index) in resultErrors" :key="index">{{ error.message }}</div></template><span v-else>填充结果会显示在这里</span></div>
-          <p class="scope-note">{{ dynamicMode ? '动态模板只做 if / choose 求值，以及 where / set / trim 的结构收敛；foreach 与 BeetlSQL 的 -- @for 留到下一批。' : '仅替换静态占位符；不执行 SQL，也不计算动态条件或循环。MySQL 会话需启用 NO_BACKSLASH_ESCAPES。' }}</p>
+          <p class="scope-note">{{ dynamicMode ? '动态模板：if / choose 求值、where / set / trim 收敛、foreach 与 -- @for 按你给的行展开；<include> 与 ${} 尚未支持。' : '仅替换静态占位符；不执行 SQL，也不计算动态条件或循环。MySQL 会话需启用 NO_BACKSLASH_ESCAPES。' }}</p>
         </section>
       </div>
     </div>
@@ -163,10 +192,33 @@ const dynamicNodes = computed<DynNode[]>(() => {
   })
   return list
 })
+const foreachNodes = computed(() => {
+  const list: { id: string; item: string; collection: string; fields: string[]; line: number }[] = []
+  const source = dynamicParsed.value.source
+  collect(dynamicParsed.value.program?.children, (node) => {
+    if (node.kind !== 'foreach' && node.kind !== 'for') return
+    const fields: string[] = []
+    collect(node.children, (child) => {
+      if (child.kind !== 'param') return
+      const parts = child.name.split('.')
+      const field = parts[0] === node.item ? (parts.length > 1 ? parts.slice(1).join('.') : '__self') : ''
+      if (field && !fields.includes(field)) fields.push(field)
+    })
+    list.push({
+      id: node.id, item: node.item, collection: node.collection || 'list', fields,
+      line: source.slice(0, node.offset).split('\n').length,
+    })
+  })
+  return list
+})
+const itemPrefixes = computed(() => foreachNodes.value.map(node => node.item))
 const dynamicParams = computed<string[]>(() => {
   const names: string[] = []
   collect(dynamicParsed.value.program?.children, (node) => {
-    if (node.kind === 'param' && !names.includes(node.name)) names.push(node.name)
+    if (node.kind !== 'param' || names.includes(node.name)) return
+    const parts = node.name.split('.')
+    if (itemPrefixes.value.includes(parts[0])) return
+    names.push(node.name)
   })
   return names
 })
@@ -185,6 +237,51 @@ const dynamicShape = computed(() => {
   return count
 })
 const dynamicMode = computed(() => dynamicParsed.value.ok && dynamicShape.value > 0)
+const rows = shallowReactive<Record<string, any[]>>(Object.create(null))
+const makeRow = (node: { fields: string[] }) => {
+  const row: Record<string, any> = {}
+  for (const field of node.fields) row[field] = reactive({ type: 'string', value: '' })
+  return row
+}
+const resetRows = () => {
+  for (const id of Object.keys(rows)) delete rows[id]
+  for (const node of foreachNodes.value) rows[node.id] = [makeRow(node)]
+}
+const addRow = (node: any) => {
+  // shallowReactive 只跟踪到第一层，整组替换才能让行数变化触发重算
+  rows[node.id] = [...(rows[node.id] || []), makeRow(node)]
+}
+const removeRow = (node: any) => {
+  if (!rows[node.id]?.length) return
+  rows[node.id] = rows[node.id].slice(0, -1)
+}
+const syncFieldType = (node: any, field: string, type: string) => {
+  for (const row of rows[node.id] || []) {
+    if (!row[field]) row[field] = reactive({ type, value: '' })
+    row[field].type = type
+    if (type === 'boolean' && !['true', 'false'].includes(row[field].value)) row[field].value = 'false'
+    if (['date', 'datetime'].includes(type) && !row[field].value) row[field].value = ''
+  }
+}
+// 行编辑器：用户给几行就展开几行，不替用户造集合内容
+watch(foreachNodes, (nodes) => {
+  const alive = new Set(nodes.map(node => node.id))
+  for (const id of Object.keys(rows)) if (!alive.has(id)) delete rows[id]
+  for (const node of nodes) {
+    if (!rows[node.id]) rows[node.id] = [makeRow(node)]
+  }
+}, { immediate: true, flush: 'sync' })
+const rowValues = computed(() => {
+  const out: Record<string, any[]> = Object.create(null)
+  for (const node of foreachNodes.value) {
+    out[node.id] = (rows[node.id] || []).map(row => {
+      const fields: Record<string, any> = Object.create(null)
+      for (const field of node.fields) fields[field] = row[field] ? { ...row[field] } : { type: 'string', value: '' }
+      return fields
+    })
+  }
+  return out
+})
 const decisions = shallowReactive<Record<string, any>>(Object.create(null))
 const touched = ref<string[]>([])
 const literalValues = () => {
@@ -194,7 +291,7 @@ const literalValues = () => {
   }
   return literals
 }
-const dynamicResult = computed(() => renderSegments(dynamicParsed.value, { values: literalValues(), decisions: activeDecisions.value }))
+const dynamicResult = computed(() => renderSegments(dynamicParsed.value, { values: literalValues(), decisions: activeDecisions.value, rows: rowValues.value }))
 const activeDecisions = computed(() => {
   const picked: Record<string, any> = Object.create(null)
   for (const id of touched.value) {
@@ -246,6 +343,7 @@ const stateLabel = (id: string) => {
   return item.state === 'true' ? '条件成立' : '条件不成立'
 }
 const assumptionText = (item: { state: string; action: string; manual: boolean }) => {
+  if (item.state === 'rows') return `用户给的 ${item.action} 行`
   if (item.state === 'unknown') {
     if (item.action === 'otherwise') return '判不了，走 otherwise'
     if (/^\d+$/.test(item.action)) return `判不了，手动选第 ${Number(item.action) + 1} 个 when`
@@ -261,6 +359,7 @@ const loadSample = () => {
   for (const name of Object.keys(values)) delete values[name]
   for (const id of Object.keys(decisions)) delete decisions[id]
   touched.value = []
+  resetRows()
   rawSql.value = sample.sql
   // 相同示例重复加载时 computed scan 不一定重新触发。
   for (const name of [...scan.value.params.map(param => param.name), ...dynamicParams.value]) {
@@ -276,6 +375,7 @@ const clearAll = () => {
   settingsVisible.value = false
   for (const id of Object.keys(decisions)) delete decisions[id]
   touched.value = []
+  resetRows()
 }
 const changeType = (name: string) => {
   const entry = values[name]
@@ -309,10 +409,19 @@ const parts = computed<Part[]>(() => {
   list.push({ text: scan.value.source.slice(cursor) })
   return list
 })
-const displayParts = computed<Part[]>(() => {
-  if (!dynamicMode.value) return parts.value
+const entryOfPart = (segment: any) => {
+  if (segment.row) {
+    return rows[segment.row.nodeId]?.[segment.row.rowIndex]?.[segment.row.field]
+  }
+  return values[segment.name]
+}
+const displayParts = computed<any[]>(() => {
+  if (!dynamicMode.value) {
+    return parts.value.map(part => part.name ? { ...part, entry: values[part.name] } : part)
+  }
   return dynamicResult.value.segments.map(segment => segment.kind === 'param'
-    ? { name: segment.name, raw: segment.raw } : { text: segment.text })
+    ? { name: segment.name, raw: segment.raw, entry: entryOfPart(segment) }
+    : { text: segment.text })
 })
 const settingParams = computed(() => {
   if (!dynamicMode.value) return scan.value.params
@@ -383,9 +492,9 @@ const copyText = async (text: string) => {
 .sql-string { color: #f1fa8c; }
 .sql-param { color: #8be9fd; }
 .sql-number { color: #bd93f9; }
-.param-slot { display: inline-block; width: 142px; margin: 1px 2px; vertical-align: middle; line-height: 24px; }
+.param-slot { display: inline-block; width: 152px; margin: 1px 2px; vertical-align: middle; line-height: 24px; }
 .param-number { width: 105px; }
-.param-date { width: 155px; }
+.param-date { width: 168px; }
 .param-datetime { width: 208px; }
 .param-boolean { width: 92px; }
 .param-null { width: auto; }
@@ -411,6 +520,21 @@ const copyText = async (text: string) => {
 .type-select { width: 190px; min-width: 0; }
 .dynamic-fill { flex: 0 0 auto; display: flex; flex-direction: column; gap: 8px; }
 .dynamic-head { display: flex; align-items: baseline; gap: 8px; flex-shrink: 0; }
+.foreach-editor { flex-shrink: 0; display: flex; flex-direction: column; gap: 6px; padding-top: 8px; border-top: 1px dashed var(--color-border-2); }
+.foreach-title { color: var(--color-text-2); font-size: 12px; }
+.foreach-title small { color: var(--color-text-3); font-size: 11px; margin-left: 4px; }
+.foreach-block { display: flex; flex-direction: column; gap: 4px; padding: 6px 8px; border: 1px solid var(--color-border-2); border-radius: 6px; background: var(--color-fill-1); }
+.foreach-head { display: flex; align-items: center; gap: 8px; }
+.foreach-head code { color: var(--color-text-1); font-size: 11px; }
+.foreach-head small { flex: 1; color: var(--color-text-3); font-size: 11px; }
+.foreach-columns { display: grid; grid-template-columns: 18px repeat(auto-fit, minmax(120px, 1fr)); gap: 6px; align-items: center; }
+.foreach-col { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.foreach-col code { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-text-3); font-size: 11px; }
+.foreach-type { width: 104px; flex-shrink: 0; }
+.foreach-row { display: grid; grid-template-columns: 18px repeat(auto-fit, minmax(120px, 1fr)); gap: 6px; align-items: center; }
+.foreach-num { color: var(--color-text-3); font-size: 11px; text-align: right; }
+.foreach-cell { min-width: 0; }
+.foreach-no-fields { color: var(--color-text-3); font-size: 11px; }
 .dyn-all-params { flex-shrink: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 12px; padding-top: 8px; border-top: 1px dashed var(--color-border-2); }
 .dyn-all-title { grid-column: 1 / -1; color: var(--color-text-2); font-size: 12px; }
 .dyn-all-title small { color: var(--color-text-3); font-size: 11px; margin-left: 4px; }

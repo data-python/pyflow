@@ -144,12 +144,30 @@ WHERE 1 = 1
 -- @}
 ORDER BY id DESC`
 
+const MYBATIS_FOREACH_SAMPLE = `INSERT INTO demo_dept (name, create_time)
+VALUES
+<foreach collection="rows" item="it" separator=",">
+  (#{it.name}, #{it.createTime})
+</foreach>;
+
+UPDATE sys_user SET enabled = TRUE
+WHERE id IN
+<foreach collection="ids" item="id" open="(" close=")" separator=",">#{id}</foreach>`
+
+const BEETLSQL_FOR_SAMPLE = `-- 每行一条 INSERT，行数由右侧“循环行编辑器”决定
+-- @for(it in rows){
+INSERT INTO demo_dept (name, create_time) VALUES (#{it.name}, #{it.createTime});
+-- @}`
+
 export const MYBATIS_SAMPLES = [
   ...commonSamples,
   { id: 'query', label: '查询 · jdbcType 后缀', sql: MYBATIS_SAMPLE,
     description: '演示 jdbcType 后缀只记录不推断类型，以及 CONCAT 模糊查询。',
     values: { tenantId: value('number', '1001'), status: value('number', '1'), keyword: value('string', '张') },
   },
+  { id: 'foreach', label: '动态模板 · 循环展开', sql: MYBATIS_FOREACH_SAMPLE,
+    description: 'foreach 的行由你给：右边增删行、填字段，展开后每个占位都能单独改；不替你造集合数据。',
+    values: {} },
   { id: 'dynamic', label: '动态模板 · 可展开', sql: MYBATIS_DYNAMIC_SAMPLE,
     description: '演示 if / choose / where / set：条件按已填参数求值，判不了的开关交给你，收敛结果附假设清单。',
     values: {
@@ -165,6 +183,9 @@ export const BEETLSQL_SAMPLES = [
     values: { tenantId: value('number', '1001'), status: value('number', '1'),
       startTime: value('datetime', '2026-12-08 00:00:00'), keyword: value('string', '%张%'), limit: value('number', '50') },
   },
+  { id: 'foreach', label: '动态模板 · 循环展开', sql: BEETLSQL_FOR_SAMPLE,
+    description: 'BeetlSQL 的 -- @for 同样按行展开：加一行就多一条 INSERT，字段值由你给。',
+    values: {} },
   { id: 'dynamic', label: '动态模板 · 可展开', sql: BEETLSQL_DYNAMIC_SAMPLE,
     description: '演示 -- @if / -- @else：条件成立走 if 段，不成立走 else 段，同样列出假设。',
     values: { userName: value('string', '张') } },

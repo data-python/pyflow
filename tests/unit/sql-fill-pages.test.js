@@ -120,7 +120,7 @@ it('BeetlSQL 注释模板及类型后缀阻止生成', async () => {
 })
 
 describe.each([['mybatis', MYBATIS_SAMPLES], ['beetlsql', BEETLSQL_SAMPLES]])('%s 示例覆盖', (mode, samples) => {
-  it.each(samples.filter(sample => sample.id !== 'dynamic'))('$label 的所有占位均配置演示值且可完整生成', sample => {
+  it.each(samples.filter(sample => !['dynamic', 'foreach'].includes(sample.id)))('$label 的所有占位均配置演示值且可完整生成', sample => {
     const scan = scanSql(sample.sql, mode)
     expect(scan.ok).toBe(true)
     expect(new Set(scan.params.map(p => p.name))).toEqual(new Set(Object.keys(sample.values)))
@@ -193,4 +193,43 @@ describe('动态模板的内联挖空', () => {
     expect(output()).toContain("WHERE amount = '500'")
     expect(document.querySelector('.dyn-all-params .dyn-type')).not.toBeNull()
   })
+})
+
+describe('循环行编辑器', () => {
+  it('每个循环默认一行，加行后按行展开，字段值各自独立', async () => {
+    renderPage(MybatisPage)
+    const sample = MYBATIS_SAMPLES.find(item => item.id === 'foreach')
+    await fireEvent.input(screen.getByLabelText('原始 SQL'), { target: { value: sample.sql } })
+    expect(document.querySelectorAll('.foreach-block')).toHaveLength(2)
+    expect(document.querySelectorAll('.foreach-row')).toHaveLength(2)
+    const first = document.querySelector('.foreach-row input[aria-label$="-0-name"]')
+    await fireEvent.input(first, { target: { value: '研发部' } })
+    expect(output()).toContain("'研发部'")
+    expect(output().match(/\(\s*'/g)).toHaveLength(2)
+    // 第一个循环加一行，INSERT 展开成两条
+    const addButton = document.querySelectorAll('.foreach-block')[0].querySelector('.arco-btn')
+    await fireEvent.click(addButton)
+    expect(document.querySelectorAll('.foreach-block')[0].querySelectorAll('.foreach-row')).toHaveLength(2)
+    expect(output().match(/\(\s*'/g)).toHaveLength(3)
+    const second = document.querySelector('.foreach-block input[aria-label$="-1-name"]')
+    await fireEvent.input(second, { target: { value: '测试部' } })
+    expect(output()).toContain("'测试部'")
+    // 重置回下拉里当前选中的示例（首个静态示例），循环块随之消失
+    await fireEvent.click(screen.getByRole('button', { name: '重置示例' }))
+    expect(document.querySelectorAll('.foreach-block')).toHaveLength(0)
+  })
+})
+
+it('循环展开的每个占位在内联 SQL 里也是独立槽，改槽即改对应行', async () => {
+  renderPage(MybatisPage)
+  const sample = MYBATIS_SAMPLES.find(item => item.id === 'foreach')
+  await fireEvent.input(screen.getByLabelText('原始 SQL'), { target: { value: sample.sql } })
+  const slots = [...document.querySelectorAll('.inline-sql .param-slot')]
+  // 第一段循环两个字段 + IN 循环一个字段
+  expect(slots).toHaveLength(3)
+  const slot = document.querySelector('.inline-sql input[aria-label="it.name"]')
+  await fireEvent.input(slot, { target: { value: '研发部' } })
+  // 行编辑器里的同一字段同步
+  expect(document.querySelector('.foreach-editor input[aria-label="n1-0-name"]').value).toBe('研发部')
+  expect(output()).toContain("'研发部'")
 })

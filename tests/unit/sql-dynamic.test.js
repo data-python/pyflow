@@ -36,11 +36,10 @@ describe('解析：MyBatis', () => {
     expect(parseTemplate('<if>x</if>', 'mybatis').errors[0].message).toContain('缺少 test')
   })
 
-  it('foreach / include / bind 明确划到 B2', () => {
-    for (const tag of ['<foreach collection="l" item="i">#{i}</foreach>', '<include refid="x"/>', '<bind name="x" value="1"/>']) {
+  it('include / bind 仍明确拒绝', () => {
+    for (const tag of ['<include refid="x"/>', '<bind name="x" value="1"/>']) {
       const parsed = parseTemplate(tag, 'mybatis')
       expect(parsed.ok).toBe(false)
-      expect(parsed.errors[0].message).toContain('B2')
     }
   })
 
@@ -66,12 +65,10 @@ describe('解析：BeetlSQL', () => {
     expect(parsed.ok).toBe(true)
   })
 
-  it('-- @for / -- @trim 划到 B2', () => {
-    for (const head of ['-- @for(item in list){', '-- @trim(){']) {
-      const parsed = parseTemplate(`${head}\n  X\n-- @}`, 'beetlsql')
-      expect(parsed.ok).toBe(false)
-      expect(parsed.errors[0].message).toContain('B2')
-    }
+  it('-- @trim 仍暂不支持，-- @for 已支持', () => {
+    const trim = parseTemplate('-- @trim(){\n  X\n-- @}', 'beetlsql')
+    expect(trim.ok).toBe(false)
+    expect(parseTemplate('-- @for(item in list){\n  X\n-- @}', 'beetlsql').ok).toBe(true)
   })
 
   it('字符串里的 -- @ 不当指令', () => {
@@ -297,7 +294,9 @@ describe('分段渲染：给内联挖空用', () => {
   it('文本与参数段分开，sql 仍按字面量拼接', () => {
     const parsed = parseTemplate('SELECT #{a}, #{b}', 'mybatis')
     const out = renderSegments(parsed, { values: { a: v('number', '1'), b: v('string', 'x') } })
-    expect(out.segments).toEqual([
+    expect(out.segments.map(item => item.kind === 'param'
+      ? { kind: 'param', name: item.name, raw: item.raw }
+      : { kind: 'text', text: item.text })).toEqual([
       { kind: 'text', text: 'SELECT ' },
       { kind: 'param', name: 'a', raw: '#{a}' },
       { kind: 'text', text: ', ' },
@@ -347,5 +346,100 @@ describe('属性里的比较符', () => {
     const parsed = parseTemplate('<if test="a >= 1 and b != null">X</if>', 'mybatis')
     expect(parsed.ok).toBe(true)
     expect(renderTemplate(parsed, { values: { a: v('number', '2'), b: v('string', '') } }).sql).toBe('X')
+  })
+})
+
+describe('循环展开：MyBatis foreach', () => {
+  const batch = `INSERT INTO t (a, b) VALUES
+<foreach collection="rows" item="it" separator=",">
+  (#{it.a}, #{it.b})
+</foreach>`
+  const rowsOf = (parsed, rows) => {
+    const node = parsed.program.children.find(item => item.kind === 'foreach')
+    return { [node.id]: rows }
+  }
+
+  it('解析 item / collection / separator / open / close / index', () => {
+    const parsed = parseTemplate('<foreach collection="ids" item="id" index="i" open="(" close=")" separator=",">#{id}</foreach>', 'mybatis')
+    expect(parsed.ok).toBe(true)
+    const node = parsed.program.children.find(item => item.kind === 'foreach')
+    expect(node).toMatchObject({ item: 'id', collection: 'ids', index: 'i' })
+    expect(node.attrs).toMatchObject({ open: '(', close: ')', separator: ',' })
+  })
+
+  it('缺 collection / item 直接报错', () => {
+    expect(parseTemplate('<foreach>X</foreach>', 'mybatis').errors.map(item => item.message).join('|')).toContain('collection')
+    expect(parseTemplate('<foreach collection="l">X</foreach>', 'mybatis').errors.map(item => item.message).join('|')).toContain('item')
+  })
+
+  it('两行按 separator 展开，字段各自独立', () => {
+    const parsed = parseTemplate(batch, 'mybatis')
+    const out = renderSegments(parsed, { rows: rowsOf(parsed, [
+      { a: v('number', '1'), b: v('string', 'x') },
+      { a: v('number', '2'), b: v('string', 'y') },
+    ]) })
+    expect(out.sql).toBe("INSERT INTO t (a, b) VALUES\n(1, 'x'),(2, 'y')")
+  })
+
+  it('空行集合输出空串，并在假设里标 0 行', () => {
+    const parsed = parseTemplate('A<foreach collection="rows" item="it">#{it.x}</foreach>B', 'mybatis')
+    const out = renderSegments(parsed, { rows: rowsOf(parsed, []) })
+    expect(out.sql).toBe('AB')
+    expect(out.assumptions.find(item => item.state === 'rows')).toMatchObject({ action: '0' })
+  })
+
+  it('标量 item 与 index 都能取到', () => {
+    const parsed = parseTemplate('<foreach collection="ids" item="id" index="i" separator="|">#{i}:#{id}</foreach>', 'mybatis')
+    const node = parsed.program.children.find(item => item.kind === 'foreach')
+    const out = renderSegments(parsed, { rows: { [node.id]: [
+      { __self: v('number', '7') }, { __self: v('number', '8') },
+    ] } })
+    expect(out.sql).toBe('1:7|2:8')
+  })
+
+  it('某一行字段缺值时不产出 SQL，并指出字段', () => {
+    const parsed = parseTemplate(batch, 'mybatis')
+    const out = renderSegments(parsed, { rows: rowsOf(parsed, [
+      { a: v('number', '1'), b: v('string', 'x') },
+      {},
+    ]) })
+    expect(out.ok).toBe(false)
+    expect(out.errors.map(item => item.message).join('|')).toContain('it.a')
+  })
+
+  it('where 里的循环片段保留 AND 语义、只吞开头', () => {
+    const parsed = parseTemplate('SELECT 1<where><foreach collection="ids" item="id" separator=",">AND id = #{id}</foreach></where>', 'mybatis')
+    const node = parsed.program.children.find(item => item.kind === 'where').children.find(item => item.kind === 'foreach')
+    const out = renderSegments(parsed, { rows: { [node.id]: [{ __self: v('number', '1') }, { __self: v('number', '2') }] } })
+    expect(out.sql).toBe('SELECT 1WHERE id = 1,AND id = 2')
+  })
+
+  it('list.size() 跟着行数求值：有行成立、无行不成立', () => {
+    const parsed = parseTemplate('<if test="ids.size() > 0">A<foreach collection="ids" item="id">#{id}</foreach></if>', 'mybatis')
+    const node = parsed.program.children.find(item => item.kind === 'if').children.find(item => item.kind === 'foreach')
+    expect(renderSegments(parsed, { rows: { [node.id]: [{ __self: v('number', '1') }] } }).sql).toBe('A1')
+    expect(renderSegments(parsed, { rows: { [node.id]: [] } }).sql).toBe('')
+  })
+
+  it('open / close 包住整段展开结果', () => {
+    const parsed = parseTemplate('IN <foreach collection="ids" item="id" open="(" close=")" separator=",">#{id}</foreach>', 'mybatis')
+    const node = parsed.program.children.find(item => item.kind === 'foreach')
+    expect(renderSegments(parsed, { rows: { [node.id]: [{ __self: v('number', '1') }, { __self: v('number', '2') }] } }).sql).toBe('IN (1,2)')
+  })
+})
+
+describe('循环展开：BeetlSQL -- @for', () => {
+  it('按行重复整段，两行出两条 INSERT', () => {
+    const sql = '-- @for(it in rows){\nINSERT INTO t (a) VALUES (#{it.a});\n-- @}'
+    const parsed = parseTemplate(sql, 'beetlsql')
+    expect(parsed.ok).toBe(true)
+    const node = parsed.program.children.find(item => item.kind === 'for')
+    const out = renderSegments(parsed, { rows: { [node.id]: [{ a: v('number', '1') }, { a: v('number', '2') }] } })
+    expect(out.sql).toBe('INSERT INTO t (a) VALUES (1);\nINSERT INTO t (a) VALUES (2);')
+  })
+
+  it('-- @for 语法错误只认 item in list', () => {
+    const parsed = parseTemplate('-- @for(x){\nX\n-- @}', 'beetlsql')
+    expect(parsed.ok).toBe(false)
   })
 })
