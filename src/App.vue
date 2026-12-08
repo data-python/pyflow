@@ -64,7 +64,7 @@ const onClickMenuItem = (key) => {
 }
 
 const openLink = () => {
-  window.open("https://github.com/data-python/pyflow/releases")
+  window.open("https://github.com/data-python/pyflow-releases/releases")
 }
 
 const toggleDark = () => {
