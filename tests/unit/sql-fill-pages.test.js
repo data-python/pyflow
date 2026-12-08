@@ -1,126 +1,99 @@
-import { describe, expect, it } from 'vitest'
-import { fireEvent, render } from '@testing-library/vue'
+import { describe, expect, it, vi } from 'vitest'
+import { fireEvent, render, screen } from '@testing-library/vue'
+import { h } from 'vue'
 import ArcoVue from '@arco-design/web-vue'
 import MybatisPage from '../../src/pages/MybatisSqlFillPage.vue'
 import BeetlPage from '../../src/pages/BeetlSqlFillPage.vue'
+import { BEETLSQL_SAMPLES, MYBATIS_SAMPLES } from '../../src/pages/sqlSamples.js'
+import { fillSql, scanSql } from '../../src/pages/sqlFill.js'
 
-const renderPage = (Page) =>
-  render(Page, { global: { plugins: [[ArcoVue, { componentPrefix: '' }]] } })
+// Monaco 的真实编辑、布局和重进页面在 Playwright 验证。
+vi.mock('../../src/components/SqlSourceEditor.vue', () => ({ default: {
+  props: ['modelValue'], emits: ['update:modelValue'],
+  setup: (props, { emit }) => () => h('textarea', {
+    'aria-label': '原始 SQL', value: props.modelValue,
+    onInput: event => emit('update:modelValue', event.target.value),
+  }),
+} }))
+const renderPage = Page => render(Page, { global: { plugins: [[ArcoVue, { componentPrefix: '' }]] } })
+const output = () => document.querySelector('[data-testid=sql-output]')?.textContent
+const input = name => document.querySelector(`.inline-sql input[aria-label="${name}"]`)
 
-const clickButton = async (text) => {
-  const button = [...document.querySelectorAll('button')].find((item) => item.textContent.trim() === text)
-  expect(button, `找不到按钮：${text}`).toBeTruthy()
-  await fireEvent.click(button)
-}
-
-// 参数行里的值输入框（排除类型下拉自带的 input）
-const valueInputs = () =>
-  [...document.querySelectorAll('.param-row')].map((row) =>
-    [...row.querySelectorAll('input')].filter((el) => !el.closest('.arco-select')).at(-1))
-
-const fillValues = async (list) => {
-  const inputs = valueInputs()
-  expect(inputs).toHaveLength(list.length)
-  for (const [index, value] of list.entries()) {
-    await fireEvent.input(inputs[index], { target: { value } })
-  }
-}
-
-const lastTextarea = () => [...document.querySelectorAll('textarea')].at(-1)
-
-describe('MyBatis 参数填充页', () => {
-  it('示例只出 MyBatis 的三个参数，带 jdbcType 也能扫', async () => {
-    renderPage(MybatisPage)
-    await clickButton('示例')
-    const keys = [...document.querySelectorAll('.param-row .col-key')].map((el) => el.textContent.trim())
-    expect(keys).toEqual(['tenantId', 'status', 'keyword'])
-    expect(document.body.textContent).toContain('MyBatis')
+describe.each([['MyBatis', MybatisPage], ['BeetlSQL', BeetlPage]])('%s 挖空填参页', (_, Page) => {
+  it('默认展示增删改查与显式预填值，不用再点击生成', () => {
+    renderPage(Page)
+    expect(output()).toContain('SELECT id, user_name, enabled FROM sys_user')
+    expect(output()).toContain("'O''Reilly'")
+    expect(output()).toContain('UPDATE sys_user')
+    expect(output()).toContain("remark = '', mobile = NULL")
+    expect(output()).toContain('DELETE FROM sys_user')
+    expect(document.querySelectorAll('.param-slot')).toHaveLength(14)
   })
-
-  it('填值后生成整段 SQL，与预期逐字符一致', async () => {
-    renderPage(MybatisPage)
-    await clickButton('示例')
-    await fillValues(['1001', '1', '张'])
-    await clickButton('生成 SQL')
-
-    expect(lastTextarea()?.value).toBe(`SELECT id, user_name, create_time
-FROM sys_user
-WHERE tenant_id = '1001'
-  AND status = '1'
-  AND user_name LIKE CONCAT('%', '张', '%')
-ORDER BY id DESC LIMIT 20`)
+  it('同名占位处联动并实时更新所有语句', async () => {
+    renderPage(Page)
+    await fireEvent.input(input('userId'), { target: { value: '777' } })
+    const linked = document.querySelectorAll('.inline-sql input[aria-label="userId"]')
+    expect([...linked].map(el => el.value)).toEqual(['777', '777', '777'])
+    expect(output().match(/id = 777/g)).toHaveLength(3)
   })
-
-  it('空串是合法 string 值，不会被当成"没填"', async () => {
-    renderPage(MybatisPage)
-    await clickButton('示例')
-    await fillValues(['1001', '', ''])
-    await clickButton('生成 SQL')
-
-    // 三个参数都选了 string，空串照常生成 ''，不报"未填"
-    expect(lastTextarea()?.value).toBe(`SELECT id, user_name, create_time
-FROM sys_user
-WHERE tenant_id = '1001'
-  AND status = ''
-  AND user_name LIKE CONCAT('%', '', '%')
-ORDER BY id DESC LIMIT 20`)
+  it('非法数字立即撤下旧结果且禁止复制，修复后恢复', async () => {
+    renderPage(Page)
+    await fireEvent.input(input('userId'), { target: { value: '1e3' } })
+    expect(output()).toBeUndefined()
+    expect(screen.getByRole('button', { name: '复制结果' }).disabled).toBe(true)
+    expect(document.body.textContent).toContain('不是合法十进制数字')
+    await fireEvent.input(input('userId'), { target: { value: '0' } })
+    expect(output()).toContain('id = 0')
   })
-
-  it('贴进 <if> 动态模板会被拦下来', async () => {
-    renderPage(MybatisPage)
-    const [input] = [...document.querySelectorAll('textarea')].filter((el) => !el.readOnly)
-    await fireEvent.input(input, {
-      target: { value: 'SELECT * FROM t WHERE <if test="x">a = #{a}</if>' },
-    })
-    await new Promise((resolve) => setTimeout(resolve, 700))
-
-    const errors = [...document.querySelectorAll('.error-row')].map((el) => el.textContent)
-    expect(errors.some((text) => text.includes('动态模板'))).toBe(true)
-    expect(document.querySelectorAll('.param-row')).toHaveLength(0)
+  it('重置恢复值；清空后可粘贴自己的 SQL', async () => {
+    renderPage(Page)
+    await fireEvent.input(input('displayName'), { target: { value: '修改后' } })
+    await fireEvent.click(screen.getByRole('button', { name: '重置示例' }))
+    expect(input('displayName').value).toBe('张三')
+    await fireEvent.click(screen.getByRole('button', { name: '清空' }))
+    expect(output()).toBeUndefined()
+    await fireEvent.input(screen.getByLabelText('原始 SQL'), { target: { value: 'SELECT #{user.id}, #{user_id}, #{__proto__}' } })
+    await fireEvent.input(input('user.id'), { target: { value: 'A' } })
+    await fireEvent.input(input('user_id'), { target: { value: 'B' } })
+    await fireEvent.input(input('__proto__'), { target: { value: 'C' } })
+    expect(output()).toBe("SELECT 'A', 'B', 'C'")
+  })
+  it('SQL 中的 HTML 只作为文本展示', async () => {
+    renderPage(Page)
+    await fireEvent.input(screen.getByLabelText('原始 SQL'), { target: { value: "SELECT '<img src=x onerror=alert(1)>', #{text}" } })
+    expect(document.querySelectorAll('.inline-sql img, .result-sql img')).toHaveLength(0)
+    expect(output()).toContain('<img src=x onerror=alert(1)>')
   })
 })
 
-describe('BeetlSQL 参数填充页', () => {
-  it('示例只出 BeetlSQL 的五个参数，且没有类型后缀', async () => {
-    renderPage(BeetlPage)
-    await clickButton('示例')
-    const keys = [...document.querySelectorAll('.param-row .col-key')].map((el) => el.textContent.trim())
-    expect(keys).toEqual(['tenantId', 'status', 'startTime', 'keyword', 'limit'])
+it('MyBatis 动态标签阻止内联填参与复制', async () => {
+  renderPage(MybatisPage)
+  await fireEvent.input(screen.getByLabelText('原始 SQL'), { target: { value: '<if test="x">SELECT #{a}</if>' } })
+  expect(document.body.textContent).toContain('不支持动态模板')
+  expect(document.querySelector('.inline-sql')).toBeNull()
+  expect(screen.getByRole('button', { name: '复制结果' }).disabled).toBe(true)
+})
+
+it('BeetlSQL 注释模板及类型后缀阻止生成', async () => {
+  renderPage(BeetlPage)
+  for (const sql of ['-- @ if(x){' + String.fromCharCode(10) + 'SELECT #{a}', 'SELECT #{a,jdbcType=VARCHAR}']) {
+    await fireEvent.input(screen.getByLabelText('原始 SQL'), { target: { value: sql } })
     expect(document.body.textContent).toContain('BeetlSQL')
-  })
+    expect(output()).toBeUndefined()
+    expect(screen.getByRole('button', { name: '复制结果' }).disabled).toBe(true)
+  }
+})
 
-  it('填值后生成整段 SQL，日期与 LIKE 值原样带引号', async () => {
-    renderPage(BeetlPage)
-    await clickButton('示例')
-    await fillValues(['1001', '1', '2026-01-01 00:00:00', '%张%', '50'])
-    await clickButton('生成 SQL')
-
-    expect(lastTextarea()?.value).toBe(`SELECT id, user_name, mobile, create_time
-FROM sys_user
-WHERE tenant_id = '1001'
-  AND status = '1'
-  AND create_time >= '2026-01-01 00:00:00'
-  AND user_name LIKE '%张%'
-ORDER BY create_time DESC
-LIMIT '50'`)
-  })
-
-  it('带 jdbcType 后缀在 BeetlSQL 模式被拒绝', async () => {
-    renderPage(BeetlPage)
-    const [input] = [...document.querySelectorAll('textarea')].filter((el) => !el.readOnly)
-    await fireEvent.input(input, { target: { value: 'SELECT #{a,jdbcType=VARCHAR}' } })
-    await new Promise((resolve) => setTimeout(resolve, 700))
-
-    const errors = [...document.querySelectorAll('.error-row')].map((el) => el.textContent)
-    expect(errors.some((text) => text.includes('BeetlSQL'))).toBe(true)
-  })
-
-  it('@{...} 模板表达式被拦下来', async () => {
-    renderPage(BeetlPage)
-    const [input] = [...document.querySelectorAll('textarea')].filter((el) => !el.readOnly)
-    await fireEvent.input(input, { target: { value: 'SELECT * FROM t WHERE id = @{id}' } })
-    await new Promise((resolve) => setTimeout(resolve, 700))
-
-    expect(document.body.textContent).toContain('模板语法')
+describe.each([['mybatis', MYBATIS_SAMPLES], ['beetlsql', BEETLSQL_SAMPLES]])('%s 示例覆盖', (mode, samples) => {
+  it.each(samples)('$label 的所有占位均配置演示值且可完整生成', sample => {
+    const scan = scanSql(sample.sql, mode)
+    expect(scan.ok).toBe(true)
+    expect(new Set(scan.params.map(p => p.name))).toEqual(new Set(Object.keys(sample.values)))
+    const values = Object.fromEntries(Object.entries(sample.values).map(([name, entry]) => [name, {
+      ...entry, type: ['date', 'datetime'].includes(entry.type) ? 'string' : entry.type,
+    }]))
+    const result = fillSql(scan, values)
+    expect(result.ok).toBe(true)
+    expect(scanSql(result.sql, mode).params).toHaveLength(0)
   })
 })

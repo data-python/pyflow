@@ -72,6 +72,14 @@ SELECT id FROM t WHERE id = #{id}`
 })
 
 describe('动态模板一律拒绝', () => {
+  it('BeetlSQL 的注释控制语句不按普通注释放过', () => {
+    for (const directive of ['-- @ if(x){', '-- @trim(){for(item in list) {', '-- @ }', '@trim(){']) {
+      const scan = scanSql(directive + String.fromCharCode(10) + 'SELECT #{a}', 'beetlsql')
+      expect(scan.ok).toBe(false)
+      expect(scan.hasDynamic).toBe(true)
+    }
+    expect(scanSql('-- 普通注释 #{skip}' + String.fromCharCode(10) + 'SELECT #{a}', 'beetlsql').ok).toBe(true)
+  })
   it('MyBatis 的 if / where / foreach 标签', () => {
     for (const sql of [
       'SELECT * FROM t WHERE <if test="x">a=#{a}</if>',

@@ -14,3 +14,115 @@ WHERE tenant_id = #{tenantId}
   AND user_name LIKE #{keyword}
 ORDER BY create_time DESC
 LIMIT #{limit}`
+
+const value = (type, value) => ({ type, value })
+
+// 示例类型来自显式配置；粘贴自己的 SQL 时不会按参数名猜类型。
+const commonSamples = [
+  {
+    id: 'crud', label: '增删改查综合',
+    description: '四条静态语句：数字、文本、布尔、NULL、日期时间，以及跨语句同名参数联动。',
+    sql: `-- 查：同一个 userId 也用于下面的修改和删除
+SELECT id, user_name, enabled FROM sys_user
+WHERE tenant_id = #{tenantId} AND id = #{userId};
+
+-- 增：文本自动加引号，单引号会转义
+INSERT INTO sys_user (id, tenant_id, user_name, enabled, create_time)
+VALUES (#{newUser.id}, #{tenantId}, #{newUser.name}, #{enabled}, #{createdAt});
+
+-- 改：空字符串与 NULL 不同
+UPDATE sys_user
+SET user_name = #{displayName}, remark = #{remark}, mobile = #{mobile}
+WHERE tenant_id = #{tenantId} AND id = #{userId};
+
+-- 删：只演示占位替换，不连接或执行数据库
+DELETE FROM sys_user
+WHERE tenant_id = #{tenantId} AND id = #{userId};`,
+    values: {
+      tenantId: value('number', '1001'), userId: value('number', '42'),
+      'newUser.id': value('number', '43'), 'newUser.name': value('string', "O'Reilly"),
+      enabled: value('boolean', 'true'), createdAt: value('datetime', '2026-12-08 09:30:00'),
+      displayName: value('string', '张三'), remark: value('string', ''), mobile: value('null', ''),
+    },
+  },
+  {
+    id: 'insert', label: '新增 · 嵌套参数',
+    description: '点号参数名原样保留；大整数按文本填写，避免精度丢失。',
+    sql: `INSERT INTO sys_user (id, user_name, balance, enabled, birthday)
+VALUES (#{user.id}, #{user.name}, #{user.balance}, #{user.enabled}, #{user.birthday});`,
+    values: {
+      'user.id': value('number', '9007199254740993'), 'user.name': value('string', '李四'),
+      'user.balance': value('number', '128.50'), 'user.enabled': value('boolean', 'false'),
+      'user.birthday': value('date', '1996-05-20'),
+    },
+  },
+  {
+    id: 'update', label: '修改 · 空串与 NULL',
+    description: '空文本生成两个单引号，NULL 不加引号，false 和 0 各自保留。',
+    sql: `UPDATE sys_user
+SET nickname = #{nickname}, mobile = #{mobile},
+    enabled = #{enabled}, login_count = #{loginCount}
+WHERE id = #{userId};`,
+    values: { nickname: value('string', ''), mobile: value('null', ''),
+      enabled: value('boolean', 'false'), loginCount: value('number', '0'), userId: value('number', '42') },
+  },
+  {
+    id: 'delete', label: '删除 · IN 多个占位',
+    description: 'IN 中每个值各占一个位置；不会把逗号分隔的文本自动展开为列表。',
+    sql: `DELETE FROM sys_user
+WHERE tenant_id = #{tenantId}
+  AND id IN (#{firstId}, #{secondId}, #{thirdId})
+  AND status = #{status};`,
+    values: { tenantId: value('number', '1001'), firstId: value('number', '41'),
+      secondId: value('number', '42'), thirdId: value('number', '43'), status: value('string', 'disabled') },
+  },
+  {
+    id: 'batch', label: '批量新增 · 多行占位',
+    description: '显式写出两行 VALUES，演示点号参数与共享创建时间；不执行循环模板。',
+    sql: `INSERT INTO demo_dept (id, name, date_create)
+VALUES
+  (#{first.id}, #{first.name}, #{createdAt}),
+  (#{second.id}, #{second.name}, #{createdAt});`,
+    values: { 'first.id': value('number', '10'), 'first.name': value('string', '研发部'),
+      'second.id': value('number', '20'), 'second.name': value('string', '运营部'),
+      createdAt: value('datetime', '2026-12-08 09:30:00') },
+  },
+  {
+    id: 'range', label: '查询 · 日期与范围',
+    description: '日期、完整时间、金额范围、LIKE 通配符与分页数字。',
+    sql: `SELECT id, order_no, amount FROM sys_order
+WHERE business_date = #{businessDate}
+  AND create_time >= #{startTime} AND create_time < #{endTime}
+  AND amount >= #{minAmount} AND amount < #{maxAmount}
+  AND order_no LIKE #{keyword}
+ORDER BY id DESC LIMIT #{limit} OFFSET #{offset};`,
+    values: { businessDate: value('date', '2026-12-08'),
+      startTime: value('datetime', '2026-12-08 00:00:00'), endTime: value('datetime', '2026-12-09 00:00:00'),
+      minAmount: value('number', '0'), maxAmount: value('number', '999.50'),
+      keyword: value('string', '%PY%'), limit: value('number', '20'), offset: value('number', '0') },
+  },
+  {
+    id: 'linked', label: '查询 · 重复与同名边界',
+    description: '同名参数两处联动；user.id 与 user_id 是两个独立参数。注释和字符串中的占位文本不替换。',
+    sql: `-- 注释里的 #{ignored} 保持原样
+SELECT '#{notAParam}' AS literal, id FROM sys_user
+WHERE (created_by = #{operator} OR updated_by = #{operator})
+  AND id = #{user.id} AND legacy_id = #{user_id};`,
+    values: { operator: value('string', 'admin'), 'user.id': value('number', '42'), user_id: value('number', '420') },
+  },
+]
+
+export const MYBATIS_SAMPLES = [
+  ...commonSamples,
+  { id: 'query', label: '查询 · jdbcType 后缀', sql: MYBATIS_SAMPLE,
+    description: '演示 jdbcType 后缀只记录不推断类型，以及 CONCAT 模糊查询。',
+    values: { tenantId: value('number', '1001'), status: value('number', '1'), keyword: value('string', '张') } },
+]
+
+export const BEETLSQL_SAMPLES = [
+  ...commonSamples,
+  { id: 'query', label: '查询 · 分页占位', sql: BEETLSQL_SAMPLE,
+    description: '演示纯 #{name} 占位：租户、状态、起始时间、LIKE 和 LIMIT。',
+    values: { tenantId: value('number', '1001'), status: value('number', '1'),
+      startTime: value('datetime', '2026-12-08 00:00:00'), keyword: value('string', '%张%'), limit: value('number', '50') } },
+]
