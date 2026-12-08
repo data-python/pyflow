@@ -80,8 +80,21 @@ function tokenizeMybatis(sql) {
       const rest = sql.slice(index + 1, index + 12)
       const tagMatch = /^(\/?)([A-Za-z][\w-]*)/.exec(rest)
       if (tagMatch) {
-        let end = sql.indexOf('>', index)
-        if (end === -1) end = sql.length - 1
+        // 属性值里可能有 `>`（test="amount > 100"），不能在第一个 > 处截断
+        let end = index + 1
+        let quote = ''
+        while (end < sql.length) {
+          const current = sql[end]
+          if (quote) {
+            if (current === quote) quote = ''
+          } else if (current === "'" || current === '"') {
+            quote = current
+          } else if (current === '>') {
+            break
+          }
+          end += 1
+        }
+        if (end >= sql.length) end = sql.length - 1
         flush(index)
         tokens.push({
           type: 'tag', name: tagMatch[2].toLowerCase(), closing: tagMatch[1] === '/',
@@ -500,11 +513,12 @@ function stripLeading(text, pattern) {
   return result
 }
 
-export function renderTemplate(parsed, options = {}) {
+function renderAst(parsed, options = {}) {
   const ctx = {
     values: options.values || {},
     decisions: options.decisions || {},
     mode: parsed.mode,
+    params: [],
   }
   const errors = []
   const assumptions = []
@@ -514,17 +528,10 @@ export function renderTemplate(parsed, options = {}) {
   function renderNode(node) {
     if (node.kind === 'text') return node.text
     if (node.kind === 'param') {
-      const entry = ctx.values[node.name]
-      if (!entry) {
-        errors.push({ kind: 'value', message: `参数 ${node.name} 还没选类型和填值` })
-        return node.raw
-      }
-      const literal = literalOf(entry.type, entry.value)
-      if (!literal.ok) {
-        errors.push({ kind: 'value', message: `参数 ${node.name}：${literal.message}` })
-        return node.raw
-      }
-      return literal.text
+      const index = ctx.params.length
+      ctx.params.push({ name: node.name, raw: node.raw })
+      // 用哨兵占位，结构收敛（去 AND、去尾逗号）之后再拆回参数段
+      return `\u0000#${index}\u0000`
     }
 
     if (node.kind === 'if') {
@@ -610,12 +617,50 @@ export function renderTemplate(parsed, options = {}) {
     return ''
   }
 
-  const sql = renderChildren(parsed.program?.children || [])
+  const raw = renderChildren(parsed.program?.children || []).trim()
+  const segments = []
+  let cursor = 0
+  for (const match of raw.matchAll(/\u0000#(\d+)\u0000/g)) {
+    if (match.index > cursor) segments.push({ kind: 'text', text: raw.slice(cursor, match.index) })
+    const param = ctx.params[Number(match[1])]
+    segments.push({ kind: 'param', name: param.name, raw: param.raw })
+    cursor = match.index + match[0].length
+  }
+  if (cursor < raw.length) segments.push({ kind: 'text', text: raw.slice(cursor) })
+
+  const parts = []
+  for (const segment of segments) {
+    if (segment.kind === 'text') { parts.push(segment.text); continue }
+    const entry = ctx.values[segment.name]
+    if (!entry) {
+      errors.push({ kind: 'value', message: `参数 ${segment.name} 还没选类型和填值` })
+      parts.push(segment.raw)
+      continue
+    }
+    const literal = literalOf(entry.type, entry.value)
+    if (!literal.ok) {
+      errors.push({ kind: 'value', message: `参数 ${segment.name}：${literal.message}` })
+      parts.push(segment.raw)
+      continue
+    }
+    parts.push(literal.text)
+  }
+
   return {
     ok: errors.length === 0,
-    sql: errors.length ? '' : sql.trim(),
+    sql: errors.length ? '' : parts.join(''),
+    segments,
     errors,
     assumptions,
     conditions: assumptions.map((item) => ({ ...item })),
   }
+}
+
+export function renderTemplate(parsed, options = {}) {
+  const { ok, sql, errors, assumptions, conditions } = renderAst(parsed, options)
+  return { ok, sql, errors, assumptions, conditions }
+}
+
+export function renderSegments(parsed, options = {}) {
+  return renderAst(parsed, options)
 }

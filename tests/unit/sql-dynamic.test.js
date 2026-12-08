@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { evaluateCondition, parseCondition, parseTemplate, renderTemplate } from '../../src/pages/sqlDynamic.js'
+import { evaluateCondition, parseCondition, parseTemplate, renderSegments, renderTemplate } from '../../src/pages/sqlDynamic.js'
 
 const v = (type, value) => ({ type, value })
 
@@ -290,5 +290,62 @@ describe('边界：不误伤、可回溯', () => {
     expect(out.assumptions).toHaveLength(2)
     expect(out.assumptions[0].manual).toBe(false)
     expect(out.assumptions[1].manual).toBe(true)
+  })
+})
+
+describe('分段渲染：给内联挖空用', () => {
+  it('文本与参数段分开，sql 仍按字面量拼接', () => {
+    const parsed = parseTemplate('SELECT #{a}, #{b}', 'mybatis')
+    const out = renderSegments(parsed, { values: { a: v('number', '1'), b: v('string', 'x') } })
+    expect(out.segments).toEqual([
+      { kind: 'text', text: 'SELECT ' },
+      { kind: 'param', name: 'a', raw: '#{a}' },
+      { kind: 'text', text: ', ' },
+      { kind: 'param', name: 'b', raw: '#{b}' },
+    ])
+    expect(out.sql).toBe("SELECT 1, 'x'")
+  })
+
+  it('where 收敛后的文本段仍带 WHERE，参数段位置不变', () => {
+    const parsed = parseTemplate('SELECT 1<where><if test="a == 1"> AND a = #{a}</if></where>', 'mybatis')
+    const out = renderSegments(parsed, { values: { a: v('number', '1') } })
+    expect(out.segments[0].text).toBe('SELECT 1WHERE a = ')
+    expect(out.segments[1]).toMatchObject({ kind: 'param', name: 'a' })
+  })
+
+  it('被条件挡掉的分支不产生参数段', () => {
+    const parsed = parseTemplate('<if test="a == 1">#{x}</if>#{y}', 'mybatis')
+    const out = renderSegments(parsed, { values: { a: v('number', '2'), y: v('string', '') } })
+    expect(out.segments.filter(item => item.kind === 'param').map(item => item.name)).toEqual(['y'])
+  })
+
+  it('缺值时仍给出参数段，但整体不出 SQL', () => {
+    const parsed = parseTemplate('SELECT #{a}', 'mybatis')
+    const out = renderSegments(parsed, { values: {} })
+    expect(out.ok).toBe(false)
+    expect(out.segments[1]).toMatchObject({ kind: 'param', name: 'a' })
+    expect(out.sql).toBe('')
+  })
+
+  it('手动关掉条件后对应参数段一起消失', () => {
+    const parsed = parseTemplate('<if test="a == 1">#{x}</if>', 'mybatis')
+    const id = parsed.program.children.find((node) => node.kind === 'if').id
+    const out = renderSegments(parsed, { values: { a: v('number', '1'), x: v('string', '') }, decisions: { [id]: false } })
+    expect(out.segments.filter(item => item.kind === 'param')).toHaveLength(0)
+  })
+})
+
+describe('属性里的比较符', () => {
+  it('test="amount > 100" 不会在第一个 > 处截断标签', () => {
+    const parsed = parseTemplate('<if test="amount > 100">A</if>', 'mybatis')
+    expect(parsed.ok).toBe(true)
+    const node = parsed.program.children.find((item) => item.kind === 'if')
+    expect(node.test).toBe('amount > 100')
+  })
+
+  it('test 里的 and / >= 组合照常求值', () => {
+    const parsed = parseTemplate('<if test="a >= 1 and b != null">X</if>', 'mybatis')
+    expect(parsed.ok).toBe(true)
+    expect(renderTemplate(parsed, { values: { a: v('number', '2'), b: v('string', '') } }).sql).toBe('X')
   })
 })

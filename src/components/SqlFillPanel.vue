@@ -26,8 +26,19 @@
         <section class="sql-card fill-card">
           <header class="card-heading">
             <h3><span class="step">02</span>挖空界面 <small>可输入参数</small></h3>
-            <Button v-if="!dynamicMode" type="text" size="small" :disabled="!scan.ok || !scan.params.length" @click="settingsVisible = true">类型设置</Button>
+            <Button type="text" size="small" :disabled="dynamicMode ? !dynamicParams.length : !scan.ok || !scan.params.length" @click="settingsVisible = true">类型设置</Button>
           </header>
+          <div v-if="dynamicMode || (scan.ok && rawSql.trim())" class="inline-sql code-surface" aria-label="SQL 占位填参">
+            <template v-for="(part, index) in displayParts" :key="index">
+              <span v-if="part.name && values[part.name]" class="param-slot" :class="`param-${values[part.name].type}`" :title="`${part.raw} · ${typeLabel(values[part.name].type)} · 同名参数共享值`">
+                <span v-if="values[part.name].type === 'null'" class="null-value" :aria-label="part.name">NULL</span>
+                <Select v-else-if="values[part.name].type === 'boolean'" v-model="values[part.name].value" :aria-label="part.name" size="mini"><Option value="true">TRUE</Option><Option value="false">FALSE</Option></Select>
+                <DatePicker v-else-if="['date', 'datetime'].includes(values[part.name].type)" :model-value="values[part.name].value || undefined" :show-time="values[part.name].type === 'datetime'" :format="dateFormat(values[part.name].type)" :value-format="dateFormat(values[part.name].type)" :aria-label="part.name" :placeholder="part.name" size="mini" allow-clear @update:model-value="values[part.name].value = String($event ?? '')" />
+                <Input v-else v-model="values[part.name].value" :placeholder="part.name" :input-attrs="{ 'aria-label': part.name, inputmode: values[part.name].type === 'number' ? 'decimal' : 'text' }" size="mini" />
+              </span>
+              <template v-else><span v-for="(token, i) in highlight(part.text || '')" :key="i" :class="token.kind">{{ token.text }}</span></template>
+            </template>
+          </div>
           <div v-if="dynamicMode" class="dynamic-fill" aria-label="动态模板条件">
             <div class="dynamic-head">
               <strong>动态模板</strong>
@@ -47,7 +58,8 @@
                 </Select>
               </div>
             </div>
-            <div class="dyn-params">
+            <div class="dyn-all-params">
+              <div class="dyn-all-title">全部参数 <small>含当前被条件挡住的，先在这填也能把条件翻开</small></div>
               <div v-for="param in dynamicParams" :key="param" class="dyn-param-row">
                 <code class="dyn-param-name">{{ param }}</code>
                 <Select v-model="values[param].type" size="mini" class="dyn-type" :aria-label="`${param} 类型`" @change="changeType(param)">
@@ -57,17 +69,6 @@
                 <span v-else class="dyn-null">NULL</span>
               </div>
             </div>
-          </div>
-          <div v-else-if="scan.ok && rawSql.trim()" class="inline-sql code-surface" aria-label="SQL 占位填参">
-            <template v-for="(part, index) in parts" :key="index">
-              <span v-if="part.name" class="param-slot" :class="`param-${values[part.name].type}`" :title="`${part.raw} · ${typeLabel(values[part.name].type)} · 同名参数共享值`">
-                <span v-if="values[part.name].type === 'null'" class="null-value" :aria-label="part.name">NULL</span>
-                <Select v-else-if="values[part.name].type === 'boolean'" v-model="values[part.name].value" :aria-label="part.name" size="mini"><Option value="true">TRUE</Option><Option value="false">FALSE</Option></Select>
-                <DatePicker v-else-if="['date', 'datetime'].includes(values[part.name].type)" :model-value="values[part.name].value || undefined" :show-time="values[part.name].type === 'datetime'" :format="dateFormat(values[part.name].type)" :value-format="dateFormat(values[part.name].type)" :aria-label="part.name" :placeholder="part.name" size="mini" allow-clear @update:model-value="values[part.name].value = String($event ?? '')" />
-                <Input v-else v-model="values[part.name].value" :placeholder="part.name" :input-attrs="{ 'aria-label': part.name, inputmode: values[part.name].type === 'number' ? 'decimal' : 'text' }" size="mini" />
-              </span>
-              <template v-else><span v-for="(token, i) in highlight(part.text || '')" :key="i" :class="token.kind">{{ token.text }}</span></template>
-            </template>
           </div>
           <div v-else-if="!scan.ok" class="scan-errors code-surface" role="alert">
             <strong>请先调整原始 SQL</strong>
@@ -101,7 +102,7 @@
     <Modal v-model:visible="settingsVisible" title="参数类型设置" :footer="false" :width="560">
       <p class="settings-note">手动选择类型；日期与时间作为字符串生成。数字按原文保留，空文本生成 ''。</p>
       <div class="type-settings">
-        <div v-for="param in scan.params" :key="param.name" class="type-setting-row">
+        <div v-for="param in settingParams" :key="param.name" class="type-setting-row">
           <div class="param-name"><code>{{ param.name }}</code><small>{{ param.count }} 处{{ param.spec ? ` · ${param.spec}` : '' }}</small></div>
           <div class="type-select"><Select v-model="values[param.name].type" :aria-label="`${param.name} 类型`" @change="changeType(param.name)">
             <Option v-for="type in types" :key="type.value" :value="type.value">{{ type.label }}</Option>
@@ -117,7 +118,7 @@ import { computed, reactive, ref, shallowReactive, watch } from 'vue'
 import { Message } from '@arco-design/web-vue'
 import SqlSourceEditor from './SqlSourceEditor.vue'
 import { fillSql, scanSql } from '../pages/sqlFill.js'
-import { evaluateCondition, parseTemplate, renderTemplate } from '../pages/sqlDynamic.js'
+import { evaluateCondition, parseTemplate, renderSegments } from '../pages/sqlDynamic.js'
 
 type Entry = { type: string; value: string }
 type Sample = { id: string; label: string; description: string; sql: string; values: Record<string, Entry> }
@@ -169,6 +170,13 @@ const dynamicParams = computed<string[]>(() => {
   })
   return names
 })
+const dynamicParamCounts = computed(() => {
+  const counts: Record<string, number> = Object.create(null)
+  collect(dynamicParsed.value.program?.children, (node) => {
+    if (node.kind === 'param') counts[node.name] = (counts[node.name] || 0) + 1
+  })
+  return counts
+})
 const dynamicShape = computed(() => {
   let count = 0
   collect(dynamicParsed.value.program?.children, (node) => {
@@ -186,7 +194,7 @@ const literalValues = () => {
   }
   return literals
 }
-const dynamicResult = computed(() => renderTemplate(dynamicParsed.value, { values: literalValues(), decisions: activeDecisions.value }))
+const dynamicResult = computed(() => renderSegments(dynamicParsed.value, { values: literalValues(), decisions: activeDecisions.value }))
 const activeDecisions = computed(() => {
   const picked: Record<string, any> = Object.create(null)
   for (const id of touched.value) {
@@ -301,6 +309,15 @@ const parts = computed<Part[]>(() => {
   list.push({ text: scan.value.source.slice(cursor) })
   return list
 })
+const displayParts = computed<Part[]>(() => {
+  if (!dynamicMode.value) return parts.value
+  return dynamicResult.value.segments.map(segment => segment.kind === 'param'
+    ? { name: segment.name, raw: segment.raw } : { text: segment.text })
+})
+const settingParams = computed(() => {
+  if (!dynamicMode.value) return scan.value.params
+  return dynamicParams.value.map(name => ({ name, count: dynamicParamCounts.value[name] || 0, spec: '' }))
+})
 // 仅作展示着色；替换区间始终由 scanSql 决定。Vue 文本插值避免 SQL 被当作 HTML。
 const keywords = new Set('select from where and or insert into values update set delete order by asc desc limit offset in is not null true false like concat as between join left right on group having distinct'.split(' '))
 const highlight = (text: string) => {
@@ -350,7 +367,7 @@ const copyText = async (text: string) => {
 .sample-select { width: 220px; }
 .sample-description { flex: 1; min-width: 200px; line-height: 1.5; }
 .sql-workspace { flex: 1; min-height: 600px; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); gap: 16px; }
-.sql-card { display: flex; flex-direction: column; min-width: 0; min-height: 0; padding: 12px; border: 1px solid var(--color-border-2); border-radius: 10px; background: var(--color-bg-2); box-shadow: 0 2px 12px rgb(0 0 0 / 4%); }
+.sql-card { overflow: auto; display: flex; flex-direction: column; min-width: 0; min-height: 0; padding: 12px; border: 1px solid var(--color-border-2); border-radius: 10px; background: var(--color-bg-2); box-shadow: 0 2px 12px rgb(0 0 0 / 4%); }
 .card-heading { display: flex; justify-content: space-between; align-items: center; gap: 8px; border-bottom: 1px solid var(--color-border-2); margin-bottom: 12px; padding-bottom: 8px; flex-shrink: 0; }
 .card-heading h3 { display: flex; align-items: center; gap: 8px; margin: 0; color: var(--color-text-1); font-size: 14px; font-weight: 600; }
 .card-heading small { color: var(--color-text-3); font-size: 12px; font-weight: 400; }
@@ -360,6 +377,7 @@ const copyText = async (text: string) => {
 .right-column { display: grid; grid-template-rows: minmax(0, 1.6fr) minmax(0, 1.25fr); min-width: 0; min-height: 0; gap: 16px; }
 .code-surface { flex: 1; min-height: 0; overflow: auto; margin: 0; padding: 14px; border-radius: 6px; background: #1a1b26; color: #c0caf5; font: 13px/26px Consolas, Monaco, monospace; tab-size: 2; }
 .inline-sql, .result-sql { white-space: pre-wrap; overflow-wrap: anywhere; }
+.inline-sql { flex: 1 1 auto; min-height: 170px; }
 .sql-keyword { color: #ff79c6; }
 .sql-comment { color: #8392be; font-style: italic; }
 .sql-string { color: #f1fa8c; }
@@ -391,18 +409,21 @@ const copyText = async (text: string) => {
 .param-name { min-width: 0; overflow-wrap: anywhere; }
 .param-name small { display: block; margin-top: 4px; color: var(--color-text-3); font-size: 11px; }
 .type-select { width: 190px; min-width: 0; }
-.dynamic-fill { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 10px; overflow: auto; }
+.dynamic-fill { flex: 0 0 auto; display: flex; flex-direction: column; gap: 8px; }
 .dynamic-head { display: flex; align-items: baseline; gap: 8px; flex-shrink: 0; }
+.dyn-all-params { flex-shrink: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 12px; padding-top: 8px; border-top: 1px dashed var(--color-border-2); }
+.dyn-all-title { grid-column: 1 / -1; color: var(--color-text-2); font-size: 12px; }
+.dyn-all-title small { color: var(--color-text-3); font-size: 11px; margin-left: 4px; }
 .dynamic-head strong { color: var(--color-text-1); font-size: 13px; }
 .dynamic-head span { color: var(--color-text-3); font-size: 12px; }
 .dyn-conditions { flex-shrink: 0; display: flex; flex-direction: column; gap: 6px; }
-.dyn-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 8px; border: 1px solid var(--color-border-2); border-radius: 6px; background: var(--color-fill-1); }
+.dyn-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 3px 8px; border: 1px solid var(--color-border-2); border-radius: 6px; background: var(--color-fill-1); }
 .dyn-meta { min-width: 0; }
-.dyn-meta code { display: block; color: var(--color-text-1); font-size: 12px; overflow-wrap: anywhere; }
+.dyn-meta code { display: block; color: var(--color-text-1); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .dyn-meta small { color: var(--color-text-3); font-size: 11px; }
 .dyn-branch { width: 190px; flex-shrink: 0; }
 .dyn-params { flex-shrink: 0; display: flex; flex-direction: column; gap: 6px; padding-top: 4px; border-top: 1px dashed var(--color-border-2); }
-.dyn-param-row { display: grid; grid-template-columns: minmax(0, 1fr) 128px minmax(0, 1.1fr); align-items: center; gap: 8px; }
+.dyn-param-row { display: grid; grid-template-columns: minmax(0, 1fr) 104px minmax(0, 1fr); align-items: center; gap: 6px; }
 .dyn-param-name { min-width: 0; overflow-wrap: anywhere; color: var(--color-text-1); font-size: 12px; }
 .dyn-type, .dyn-value { width: 100%; min-width: 0; }
 .dyn-null { color: var(--color-text-3); font-size: 12px; }

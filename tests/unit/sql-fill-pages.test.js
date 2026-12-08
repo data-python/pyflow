@@ -70,9 +70,9 @@ it('MyBatis 动态模板：条件按参数求值，开关可人工改，结果�
   renderPage(MybatisPage)
   await fireEvent.input(screen.getByLabelText('原始 SQL'), { target: { value: 'SELECT 1<where><if test="a == 1"> AND a = #{a}</if></where>' } })
   expect(document.querySelector('.dynamic-fill')).not.toBeNull()
-  await fireEvent.input(document.querySelector('.dyn-value input[aria-label="a"]'), { target: { value: '1' } })
+  await fireEvent.input(document.querySelector('.dyn-all-params input[aria-label="a"]'), { target: { value: '1' } })
   // 默认类型是文本，'1' == 1 不成立，条件为假
-  expect(document.querySelector('.dyn-param-row .dyn-type')).not.toBeNull()
+  expect(document.querySelector('.dyn-all-params .dyn-type')).not.toBeNull()
   expect(document.body.textContent).toContain('条件不成立')
   expect(output()).toBe('SELECT 1')
   // 人工打开开关后强制保留该段
@@ -96,7 +96,7 @@ it('MyBatis 动态示例默认生成两段 SQL，条件全部可算', async () =
   const sample = MYBATIS_SAMPLES.find(item => item.id === 'dynamic')
   await fireEvent.input(screen.getByLabelText('原始 SQL'), { target: { value: sample.sql } })
   for (const [name, entry] of Object.entries(sample.values)) {
-    const field = document.querySelector(`.dyn-value input[aria-label="${name}"]`)
+    const field = document.querySelector(`.dyn-all-params input[aria-label="${name}"]`)
     if (field && entry.type !== 'boolean') await fireEvent.input(field, { target: { value: entry.value } })
   }
   expect(output()).toContain("LIKE CONCAT('%', '张', '%')")
@@ -144,7 +144,7 @@ describe('BeetlSQL 上游语法拦截', () => {
   it('-- @if / -- @} 可展开：条件成立保留、填空值改走 else', async () => {
     renderPage(BeetlPage)
     await setSql('SELECT * FROM sys_user WHERE 1=1\n-- @if(!isEmpty(name)){\n  AND name = #{name}\n-- @else{\n  AND name IS NULL\n-- @}')
-    const nameInput = document.querySelector('.dyn-value input[aria-label="name"]')
+    const nameInput = document.querySelector('.dyn-all-params input[aria-label="name"]')
     expect(output()).toContain('AND name IS NULL')
     await fireEvent.input(nameInput, { target: { value: 'x' } })
     expect(output()).toContain("AND name = 'x'")
@@ -163,5 +163,34 @@ describe('BeetlSQL 上游语法拦截', () => {
     renderPage(BeetlPage)
     await setSql('SELECT * FROM sys_user WHERE id = #userId#')
     expect(document.body.textContent).toContain('BeetlSQL2')
+  })
+})
+
+describe('动态模板的内联挖空', () => {
+  it('保留静态页同款挖空槽：输入框直接嵌在 SQL 里，并与条件联动', async () => {
+    renderPage(MybatisPage)
+    await fireEvent.input(screen.getByLabelText('原始 SQL'), { target: { value: 'SELECT 1<where><if test="userName != \'\'"> AND name = #{userName}</if></where>' } })
+    // 空值时条件不成立，内联区没有槽
+    expect(document.querySelectorAll('.inline-sql .param-slot')).toHaveLength(0)
+    await fireEvent.input(document.querySelector('.dyn-all-params input[aria-label="userName"]'), { target: { value: 'x' } })
+    // 条件翻开后，槽位出现在内联 SQL 中
+    expect(document.querySelectorAll('.inline-sql .param-slot')).toHaveLength(1)
+    expect(output()).toContain("WHERE name = 'x'")
+    // 在槽里清空，条件回落，槽与片段一起消失
+    await fireEvent.input(document.querySelector('.inline-sql input[aria-label="userName"]'), { target: { value: '' } })
+    expect(document.querySelectorAll('.inline-sql .param-slot')).toHaveLength(0)
+    expect(output()).toBe('SELECT 1')
+  })
+
+  it('被挡住的分支也能在“全部参数”里先填，再把条件翻开', async () => {
+    renderPage(MybatisPage)
+    await fireEvent.input(screen.getByLabelText('原始 SQL'), { target: { value: 'SELECT 1<where><if test="amount > 100"> AND amount = #{amount}</if></where>' } })
+    expect(document.querySelectorAll('.inline-sql .param-slot')).toHaveLength(0)
+    const field = document.querySelector('.dyn-all-params input[aria-label="amount"]')
+    await fireEvent.input(field, { target: { value: '500' } })
+    // 文本 '500' 与数字 100 比较仍成立，条件翻开，槽出现
+    expect(document.querySelectorAll('.inline-sql .param-slot')).toHaveLength(1)
+    expect(output()).toContain("WHERE amount = '500'")
+    expect(document.querySelector('.dyn-all-params .dyn-type')).not.toBeNull()
   })
 })
