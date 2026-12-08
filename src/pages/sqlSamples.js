@@ -112,11 +112,46 @@ WHERE (created_by = #{operator} OR updated_by = #{operator})
   },
 ]
 
+// 上游示例里最有价值的一块：动态 SQL。这里保留它，但用来演示"会被拒绝"，
+// 免得用户拿真实业务里的 <if>/-- @if 来试，还以为工具能猜条件真假。
+const MYBATIS_DYNAMIC_SAMPLE = `SELECT
+  u.id, u.user_name, o.order_no, o.order_amount
+FROM sys_user u
+LEFT JOIN sys_user_order o ON u.id = o.user_id
+WHERE 1 = 1
+<where>
+  <if test="userName != null and userName != ''">
+    AND u.user_name LIKE CONCAT('%', #{userName}, '%')
+  </if>
+  <if test="orderStatus != null">
+    AND o.order_status = #{orderStatus}
+  </if>
+</where>
+ORDER BY \${orderColumn} DESC`
+
+const BEETLSQL_DYNAMIC_SAMPLE = `SELECT id, user_name FROM sys_user
+WHERE 1 = 1
+-- @if(!isEmpty(userName)){
+  AND user_name = #{userName}
+-- @}
+ORDER BY \${orderColumn} DESC;
+
+-- 批量插入：循环展开在这里，本工具不做
+INSERT INTO demo_dept (name, create_time)
+VALUES
+-- @for(item in list){
+  (#{item.name}, #{item.createTime}),
+-- @}`
+
 export const MYBATIS_SAMPLES = [
   ...commonSamples,
   { id: 'query', label: '查询 · jdbcType 后缀', sql: MYBATIS_SAMPLE,
     description: '演示 jdbcType 后缀只记录不推断类型，以及 CONCAT 模糊查询。',
-    values: { tenantId: value('number', '1001'), status: value('number', '1'), keyword: value('string', '张') } },
+    values: { tenantId: value('number', '1001'), status: value('number', '1'), keyword: value('string', '张') },
+  },
+  { id: 'dynamic', label: '动态模板 · 会被拒绝', sql: MYBATIS_DYNAMIC_SAMPLE,
+    description: '上游示例里的 <if>/<where>/${}。选中后右侧直接列出拒绝原因，方便判断该拆哪一段。',
+    values: {} },
 ]
 
 export const BEETLSQL_SAMPLES = [
@@ -124,5 +159,9 @@ export const BEETLSQL_SAMPLES = [
   { id: 'query', label: '查询 · 分页占位', sql: BEETLSQL_SAMPLE,
     description: '演示纯 #{name} 占位：租户、状态、起始时间、LIKE 和 LIMIT。',
     values: { tenantId: value('number', '1001'), status: value('number', '1'),
-      startTime: value('datetime', '2026-12-08 00:00:00'), keyword: value('string', '%张%'), limit: value('number', '50') } },
+      startTime: value('datetime', '2026-12-08 00:00:00'), keyword: value('string', '%张%'), limit: value('number', '50') },
+  },
+  { id: 'dynamic', label: '动态模板 · 会被拒绝', sql: BEETLSQL_DYNAMIC_SAMPLE,
+    description: '上游示例里的 -- @if / -- @for 与 ${}。BeetlSQL 用注释承载指令，这里会被逐条指出。',
+    values: {} },
 ]
