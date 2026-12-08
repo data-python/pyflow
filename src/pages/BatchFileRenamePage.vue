@@ -22,7 +22,7 @@
       <span class="label">排除</span>
       <Input v-model="exclude" placeholder="*.tmp" style="width: 90px;" allow-clear />
       <Button :disabled="!files.length || running" @click="clearFiles">清空</Button>
-      <span v-if="files.length" class="count">{{ files.length }} 个文件</span>
+      <span v-if="files.length" class="count">{{ files.length }} 个文件，已选 {{ selectedFiles.length }} 个</span>
     </Space>
   </div>
   <div class="drop-hint">
@@ -73,6 +73,7 @@
       <Button type="primary" :disabled="!planId || previewing || applying || running" :loading="applying" @click="apply">执行改名</Button>
       <Button v-if="running" status="danger" @click="cancel">取消</Button>
       <Button :disabled="!lastBatch || running" @click="undoLast">撤销本批</Button>
+      <Button :disabled="!hasApi || !selectedFolder" :title="selectedFolder ? `打开首个勾选文件所在目录：${selectedFolder}` : '请先勾选文件'" @click="openSelectedFolder">打开文件夹</Button>
     </Space>
     <span v-if="previewing" class="hint" role="status">正在更新预览…</span>
     <span v-if="result" class="count">
@@ -90,6 +91,9 @@
 
   <div v-if="files.length" class="file-list">
     <div class="file-head">
+      <Checkbox class="col-check" :model-value="allSelected" :indeterminate="partlySelected" :disabled="applying || running" @change="selectAll">
+        <span class="sr-only">全选文件</span>
+      </Checkbox>
       <span class="col-idx">#</span>
       <span class="col-name">原名</span>
       <span class="col-arrow"></span>
@@ -98,6 +102,9 @@
       <span class="col-time">修改时间</span>
     </div>
     <div v-for="(item, index) of files" :key="item.path" class="file-row">
+      <Checkbox class="col-check" :model-value="selectedPaths.has(item.path)" :disabled="applying || running" @change="checked => selectFile(item.path, checked)">
+        <span class="sr-only">选择 {{ item.name }}</span>
+      </Checkbox>
       <span class="col-idx">{{ index + 1 }}</span>
       <span class="col-name" :title="item.path">{{ item.name }}</span>
       <span class="col-arrow">→</span>
@@ -118,6 +125,14 @@ import { Message, Modal } from '@arco-design/web-vue'
 
 const hasApi = ref(false)
 const files = ref([])
+const selectedPaths = ref(new Set())
+const selectedFiles = computed(() => files.value.filter((item) => selectedPaths.value.has(item.path)))
+const allSelected = computed(() => files.value.length > 0 && selectedFiles.value.length === files.value.length)
+const partlySelected = computed(() => selectedFiles.value.length > 0 && !allSelected.value)
+const selectedFolder = computed(() => {
+  const path = selectedFiles.value[0]?.path || ''
+  return path.slice(0, Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\')) + 1)
+})
 const include = ref('')
 const exclude = ref('')
 const recursive = ref(false)
@@ -177,6 +192,27 @@ const formatSize = (size) => {
 
 const targetOf = (path) => targetMap.value[path]
 
+const selectAll = (checked) => {
+  selectedPaths.value = new Set(checked ? files.value.map((item) => item.path) : [])
+}
+
+const selectFile = (path, checked) => {
+  const selected = new Set(selectedPaths.value)
+  if (checked) selected.add(path)
+  else selected.delete(path)
+  selectedPaths.value = selected
+}
+
+const openSelectedFolder = async () => {
+  if (!hasApi.value || !selectedFolder.value) return
+  try {
+    const res = await window.pywebview.api.openPath(selectedFolder.value)
+    if (!res?.ok) Message.error(res?.error || '打开文件夹失败')
+  } catch (err) {
+    Message.error(`打开文件夹失败：${err}`)
+  }
+}
+
 const clearPoll = () => {
   if (pollTimer) {
     clearInterval(pollTimer)
@@ -224,9 +260,15 @@ const addPaths = async (paths, folders = []) => {
   })
   const known = new Set(files.value.map((item) => item.path))
   const merged = files.value.slice()
+  const selected = new Set(selectedPaths.value)
   for (const item of res.files || []) {
-    if (!known.has(item.path)) merged.push(item)
+    if (!known.has(item.path)) {
+      known.add(item.path)
+      merged.push(item)
+      selected.add(item.path)
+    }
   }
+  selectedPaths.value = selected
   files.value = merged
 
   const skipped = (res.skipped || []).length
@@ -251,6 +293,7 @@ const addFolders = async () => {
 }
 
 const clearFiles = () => {
+  selectedPaths.value = new Set()
   files.value = []
   targetMap.value = {}
   errors.value = []
@@ -267,13 +310,13 @@ const schedulePreview = () => {
   errors.value = []
   previewing.value = false
   if (!running.value && !applying.value) result.value = null
-  if (!hasApi.value || !files.value.length || running.value || applying.value) return
+  if (!hasApi.value || !selectedFiles.value.length || running.value || applying.value) return
 
   previewing.value = true
   previewTimer = setTimeout(() => preview(version), 300)
 }
 
-watch([() => files.value.map((item) => item.path), rules, hasApi], schedulePreview, { deep: true, flush: 'sync' })
+watch([() => selectedFiles.value.map((item) => item.path), rules, hasApi], schedulePreview, { deep: true, flush: 'sync' })
 watch([running, applying], ([isRunning, isApplying]) => {
   if (!isRunning && !isApplying) schedulePreview()
 })
@@ -286,7 +329,7 @@ const preview = async (version) => {
   }
   try {
     const res = await window.pywebview.api.renamePlan({
-      paths: files.value.map((item) => item.path),
+      paths: selectedFiles.value.map((item) => item.path),
       template: rules.template,
       seqStart: rules.seqStart,
       seqStep: rules.seqStep,
@@ -383,12 +426,16 @@ const apply = async () => {
 
 const syncAppliedNames = (entries) => {
   const byPath = new Map(entries.map((entry) => [entry.src, entry]))
+  selectedPaths.value = new Set([...selectedPaths.value].map((path) => {
+    const entry = byPath.get(path)
+    return entry?.changed ? entry.target : path
+  }))
   files.value = files.value.map((item) => {
     const entry = byPath.get(item.path)
     if (!entry || !entry.changed) return item
     return { ...item, path: entry.target, name: entry.targetName }
   })
-  result.value = { state: 'done', summary: `已完成 ${files.value.length} 个` }
+  result.value = { state: 'done', summary: `已完成 ${entries.length} 个` }
 }
 
 const cancel = async () => {
@@ -411,6 +458,7 @@ const undoLast = async () => {
       }
       Message.success(`已撤销 ${res.rolled} 个`)
       lastBatch.value = ''
+      selectedPaths.value = new Set()
       files.value = []
       targetMap.value = {}
       result.value = null
@@ -551,6 +599,21 @@ const recoverAll = async () => {
 .col-idx {
   width: 36px;
   color: var(--color-text-3);
+}
+
+.col-check {
+  flex: 0 0 20px;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 .col-name {

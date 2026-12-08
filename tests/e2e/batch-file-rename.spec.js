@@ -4,12 +4,16 @@ test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => {
     const name = `${'很长的文件名称WithoutSpaces'.repeat(14)}.txt`
     const file = { path: `E:\\samples\\${name}`, name, size: 1024, mtimeText: '2026-12-08 12:00' }
-    const state = window.__renameTest = { calls: [], pending: [], applied: [], manual: false }
+    const state = window.__renameTest = { files: [file], calls: [], pending: [], applied: [], opened: [], manual: false }
     window.pywebview = {
       api: {
         renameBatches: async () => ({ batches: [] }),
-        openFiles: async () => [file.path],
-        renameExpand: async () => ({ files: [file] }),
+        openFiles: async () => state.files.map((item) => item.path),
+        renameExpand: async () => ({ files: state.files }),
+        openPath: async (path) => {
+          state.opened.push(path)
+          return { ok: true }
+        },
         renamePlan: async (options) => {
           state.calls.push(structuredClone(options))
           if (state.manual) return new Promise((resolve, reject) => state.pending.push({ resolve, reject }))
@@ -157,6 +161,7 @@ test('执行期间修改配置，完成后按本批计划同步原名再生成�
   expect(await page.evaluate(() => window.__renameTest.calls.length)).toBe(1)
   await page.clock.runFor(100)
   await expect(page.locator('.file-row .col-name').first()).toHaveText('{name}_{seq:3}_1.txt')
+  await expect(page.locator('.file-row input[type="checkbox"]')).toBeChecked()
   await page.clock.runFor(300)
   await expect(page.locator('.file-row .col-name').nth(1)).toHaveText('next_1.txt')
   expect(await page.evaluate(() => window.__renameTest.calls.at(-1).paths)).toEqual(['E:\\samples\\{name}_{seq:3}_1.txt'])
@@ -189,4 +194,97 @@ test('原名和新名换行且最多三行，悬停可查看完整内容', async
     expect(layout.title).toContain(layout.text)
   }
   await page.screenshot({ path: '_temp/batch-rename-auto-preview.png' })
+})
+
+test('默认全选，可逐行勾选和全选，预览与执行仅处理勾选项', async ({ page }) => {
+  await page.evaluate(() => {
+    const state = window.__renameTest
+    state.files = ['first', 'second', 'third'].map((name) => ({
+      ...state.files[0], name: `${name}.txt`, path: `E:\\${name}\\${name}.txt`,
+    }))
+  })
+  const all = page.getByRole('checkbox', { name: '全选文件', exact: true })
+  const apply = page.getByRole('button', { name: '执行改名' })
+  await page.getByRole('button', { name: '添加文件', exact: true }).click()
+  await expect(all).toBeChecked()
+  await page.clock.runFor(300)
+  expect(await page.evaluate(() => window.__renameTest.calls.at(-1).paths)).toHaveLength(3)
+
+  await page.locator('.file-row .col-check').nth(0).click()
+  await expect(apply).toBeDisabled()
+  await expect(page.locator('.file-head .arco-checkbox')).toHaveClass(/arco-checkbox-indeterminate/)
+  await page.locator('.file-row .col-check').nth(1).click()
+  await page.clock.runFor(300)
+  expect(await page.evaluate(() => window.__renameTest.calls.at(-1).paths)).toEqual(['E:\\third\\third.txt'])
+  await expect(page.locator('.file-row .col-name').nth(1)).toHaveText('—')
+  await expect(page.getByRole('button', { name: '打开文件夹' })).toHaveAttribute('title', /E:\\third\\/)
+
+  await page.locator('.file-head .col-check').click()
+  await page.clock.runFor(300)
+  expect(await page.evaluate(() => window.__renameTest.calls.at(-1).paths)).toHaveLength(3)
+  await page.locator('.file-head .col-check').click()
+  await expect(apply).toBeDisabled()
+  await expect(page.getByRole('button', { name: '打开文件夹' })).toBeDisabled()
+  const count = await page.evaluate(() => window.__renameTest.calls.length)
+  await page.clock.runFor(300)
+  expect(await page.evaluate(() => window.__renameTest.calls.length)).toBe(count)
+
+  await page.locator('.file-row .col-check').nth(1).click()
+  await page.clock.runFor(300)
+  const plan = await page.evaluate(() => ({
+    id: `plan-${window.__renameTest.calls.length}`, paths: window.__renameTest.calls.at(-1).paths,
+  }))
+  expect(plan.paths).toEqual(['E:\\second\\second.txt'])
+  await apply.click()
+  expect(await page.evaluate(() => window.__renameTest.applied)).toEqual([{ planId: plan.id }])
+  await expect(all).toBeDisabled()
+  await page.clock.runFor(400)
+  await expect(page.locator('.file-row').nth(1).getByRole('checkbox')).toBeChecked()
+  await expect(page.locator('.file-row .col-name').first()).toHaveText('first.txt')
+  await page.screenshot({ path: '_temp/batch-rename-selection.png' })
+})
+
+test('追加文件默认勾选，保留已有文件的取消勾选状态并去重', async ({ page }) => {
+  await addFile(page)
+  await page.locator('.file-head .col-check').click()
+  await page.evaluate(() => {
+    const state = window.__renameTest
+    state.files.push({ ...state.files[0], name: 'new.txt', path: 'E:\\new\\new.txt' })
+    state.files.push(state.files[1])
+  })
+  await page.getByRole('button', { name: '添加文件', exact: true }).click()
+  await page.clock.runFor(300)
+  await expect(page.locator('.file-row')).toHaveCount(2)
+  await expect(page.locator('.file-row').first().getByRole('checkbox')).not.toBeChecked()
+  await expect(page.locator('.file-row').nth(1).getByRole('checkbox')).toBeChecked()
+  expect(await page.evaluate(() => window.__renameTest.calls.at(-1).paths)).toEqual(['E:\\new\\new.txt'])
+})
+
+test('打开首个勾选文件所在文件夹，无文件时禁用，失败时提示', async ({ page }) => {
+  const open = page.getByRole('button', { name: '打开文件夹', exact: true })
+  await expect(open).toBeDisabled()
+  await addFile(page)
+  await open.click()
+  expect(await page.evaluate(() => window.__renameTest.opened)).toEqual(['E:\\samples\\'])
+
+  await page.evaluate(() => {
+    window.pywebview.api.openPath = async () => ({ ok: false, error: '路径不存在' })
+  })
+  await open.click()
+  await expect(page.locator('.arco-message-content')).toContainText('路径不存在')
+  await page.getByRole('button', { name: '清空', exact: true }).click()
+  await expect(open).toBeDisabled()
+})
+
+test('打开文件夹正确保留 Windows 盘符根目录和 POSIX 根目录', async ({ page }) => {
+  for (const path of ['C:\\root.txt', '/root.txt']) {
+    await page.evaluate((path) => {
+      const state = window.__renameTest
+      state.files = [{ ...state.files[0], path, name: 'root.txt' }]
+    }, path)
+    await page.getByRole('button', { name: '添加文件', exact: true }).click()
+    await page.getByRole('button', { name: '打开文件夹', exact: true }).click()
+    await page.getByRole('button', { name: '清空', exact: true }).click()
+  }
+  expect(await page.evaluate(() => window.__renameTest.opened)).toEqual(['C:\\', '/'])
 })
