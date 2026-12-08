@@ -25,6 +25,10 @@
       <span v-if="files.length" class="count">{{ files.length }} 个文件</span>
     </Space>
   </div>
+  <div class="drop-hint">
+    拖拽只收单个文件；文件夹（含树形目录）请用「添加文件夹」，可连续点多次追加。
+    <span v-if="dropHint" class="drop-warn">{{ dropHint }}</span>
+  </div>
 
   <div class="rules">
     <div class="rule-row">
@@ -131,6 +135,7 @@ const result = ref(null)
 const job = ref(null)
 const lastBatch = ref('')
 const recovery = ref([])
+const dropHint = ref('')
 let pollTimer = null
 
 const rules = reactive({
@@ -191,9 +196,10 @@ onMounted(async () => {
   window.__pyflowNativeDrop = async (items) => {
     const paths = (items || []).map((item) => item.path).filter(Boolean)
     if (!paths.length) {
-      Message.warning('拖进来的文件夹拿不到路径，请用「添加文件夹」')
+      dropHint.value = '拖进来的文件夹拿不到路径，请用「添加文件夹」'
       return
     }
+    dropHint.value = ''
     await addPaths(paths)
   }
 
@@ -395,6 +401,17 @@ const recoverAll = async () => {
   display: flex;
   align-items: center;
   gap: 12px;
+}
+
+.drop-hint {
+  font-size: 12px;
+  color: var(--color-text-3);
+  margin: -4px 0 8px;
+}
+
+.drop-warn {
+  color: rgb(var(--warning-6));
+  margin-left: 6px;
 }
 
 .rules {
