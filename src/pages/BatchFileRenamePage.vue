@@ -51,7 +51,7 @@
           tabindex="0"
           role="button"
           :aria-pressed="activeTokens.has(token)"
-          :aria-label="token"
+          :aria-label="renderTagToken(token)"
           title="点击切换是否参与命名；拖拽排序，或 Alt + 左右方向键调整"
           class="template-token"
           :class="{ dragging: draggedToken?.index === index, 'drag-target': dropTokenIndex === index }"
@@ -67,7 +67,24 @@
           @dragstart.prevent
           @keydown.alt.left.prevent="moveTemplateToken(index, index - 1)"
           @keydown.alt.right.prevent="moveTemplateToken(index, index + 1)"
-        >{{ token }}</Tag>
+        >
+          <span>{{ renderTagToken(token) }}</span>
+          <span v-if="token === 'seq' || token === 'date'" class="token-options" @pointerdown.stop @click.stop @keydown.stop>
+            <Dropdown trigger="click" position="bl" @select="value => setTagFormat(token, value)">
+              <button type="button" class="token-format-button" :aria-label="token === 'seq' ? '序号位数' : '日期格式'" :title="token === 'seq' ? '选择序号补零位数' : '选择日期格式（文件修改时间）'">
+                <IconDown />
+              </button>
+              <template #content>
+                <Doption
+                  v-for="option of token === 'seq' ? sequenceOptions : dateOptions"
+                  :key="option.value"
+                  :value="option.value"
+                  :class="{ 'token-format-selected': option.value === (token === 'seq' ? sequenceFormat : dateFormat) }"
+                >{{ option.label }}</Doption>
+              </template>
+            </Dropdown>
+          </span>
+        </Tag>
       </div>
       <Input v-else v-model="rules.template" class="template-input" placeholder="{name}_{seq:3}" allow-clear />
       <Divider direction="vertical" class="template-divider" />
@@ -167,6 +184,7 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { Message, Modal } from '@arco-design/web-vue'
+import { IconDown } from '@arco-design/web-vue/es/icon'
 
 const hasApi = ref(false)
 const files = ref([])
@@ -207,10 +225,21 @@ const rules = reactive({
   replacements: [{ from: '', to: '' }],
 })
 
-const availableTokens = ['{name}', '{seq}', '{seq:3}', '{date}', '{date:YYYYMMDD}', '{parent}']
+const availableTokens = ['name', 'seq', 'date', 'parent']
 const templateMode = ref('tags')
 const tagOrder = ref([...availableTokens])
-const activeTokens = ref(new Set(['{name}', '{seq:3}']))
+const activeTokens = ref(new Set(['name', 'seq']))
+const sequenceFormat = ref('seq:3')
+const dateFormat = ref('date:YYYYMMDD')
+const sequenceOptions = [
+  { value: 'seq', label: '不补零（1）' },
+  ...[2, 3, 4, 5, 6].map((width) => ({ value: `seq:${width}`, label: `${width} 位（${'1'.padStart(width, '0')}）` })),
+]
+const dateOptions = [
+  { value: 'date', label: '默认（YYYYMMDD）' },
+  ...['YYYYMMDD', 'YYYY-MM-DD', 'YYYY_MM_DD', 'YYYYMMDD_HHmmss', 'YYYY-MM-DD_HH-mm-ss'].map((format) => ({ value: `date:${format}`, label: format })),
+]
+const renderTagToken = (token) => `{${token === 'seq' ? sequenceFormat.value : token === 'date' ? dateFormat.value : token}}`
 const tagConnector = ref('underscore')
 let savedInputTemplate = null
 const connectorOptions = [
@@ -268,7 +297,15 @@ const setConnector = (key) => {
 
 const syncTagTemplate = () => {
   const separator = connectorOptions.find((option) => option.key === tagConnector.value).value
-  rules.template = tagOrder.value.filter((token) => activeTokens.value.has(token)).join(separator)
+  rules.template = tagOrder.value.filter((token) => activeTokens.value.has(token)).map(renderTagToken).join(separator)
+}
+
+const setTagFormat = (token, value) => {
+  const options = token === 'seq' ? sequenceOptions : dateOptions
+  if (!options.some((option) => option.value === value)) return
+  if (token === 'seq') sequenceFormat.value = value
+  else dateFormat.value = value
+  syncTagTemplate()
 }
 
 const setTemplateMode = (mode) => {
@@ -310,6 +347,7 @@ const startTokenPointer = (event, index) => {
 }
 
 const guardTokenClick = (event) => {
+  if (event.target.closest('.token-options')) return
   if (!suppressTokenClick && !draggedToken.value) return
   event.preventDefault()
   event.stopImmediatePropagation()
@@ -723,6 +761,34 @@ const recoverAll = async () => {
 .template-token.drag-target {
   outline: 2px solid rgb(var(--primary-6));
   outline-offset: 2px;
+}
+
+.token-options {
+  display: inline-flex;
+  margin-left: 4px;
+}
+
+.token-format-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px;
+  border: 0;
+  border-radius: 2px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  font-size: 12px;
+}
+
+.token-format-button:hover,
+.token-format-button:focus-visible {
+  background: var(--color-fill-3);
+}
+
+.token-format-selected {
+  color: rgb(var(--primary-6));
+  background: var(--color-primary-light-1);
 }
 
 .template-token:focus-visible {
