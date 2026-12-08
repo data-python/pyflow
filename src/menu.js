@@ -15,6 +15,10 @@ export default [
       {
         name: "CSVQuery",
         title: "SQL形式查询CSV"
+      },
+      {
+        name: "SqlParameterFillPage",
+        title: "SQL参数填充"
       }
     ]
   },
