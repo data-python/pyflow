@@ -31,11 +31,56 @@
   </div>
 
   <div class="rules">
-    <div class="rule-row">
+    <div class="rule-row template-row">
       <span class="label">命名模板</span>
-      <Input v-model="rules.template" style="width: 320px;" placeholder="{name}_{seq:3}" allow-clear />
-      <span class="hint">可用：{name} {seq} {seq:3} {date} {date:YYYYMMDD} {parent}</span>
+      <RadioGroup :model-value="templateMode" size="small" aria-label="模板模式" @change="setTemplateMode">
+        <Radio value="tags">Tag 拖拽</Radio>
+        <Radio value="input">输入框</Radio>
+      </RadioGroup>
     </div>
+    <div class="template-editor">
+      <div v-if="templateMode === 'tags'" class="template-tags" role="group" aria-label="模板片段">
+        <Tag
+          v-for="(token, index) of tagOrder"
+          :key="token"
+          color="arcoblue"
+          checkable
+          :checked="activeTokens.has(token)"
+          :data-token="token"
+          draggable="false"
+          tabindex="0"
+          role="button"
+          :aria-pressed="activeTokens.has(token)"
+          :aria-label="token"
+          title="点击切换是否参与命名；拖拽排序，或 Alt + 左右方向键调整"
+          class="template-token"
+          :class="{ dragging: draggedToken?.index === index, 'drag-target': dropTokenIndex === index }"
+          @pointerdown="startTokenPointer($event, index)"
+          @pointermove="moveTokenPointer"
+          @pointerup="endTokenPointer"
+          @pointercancel="cancelTokenPointer"
+          @lostpointercapture="cancelTokenPointer"
+          @click.capture="guardTokenClick"
+          @check="checked => toggleTemplateToken(token, checked)"
+          @keydown.enter.prevent="toggleTemplateToken(token, !activeTokens.has(token))"
+          @keydown.space.prevent="toggleTemplateToken(token, !activeTokens.has(token))"
+          @dragstart.prevent
+          @keydown.alt.left.prevent="moveTemplateToken(index, index - 1)"
+          @keydown.alt.right.prevent="moveTemplateToken(index, index + 1)"
+        >{{ token }}</Tag>
+      </div>
+      <Input v-else v-model="rules.template" class="template-input" placeholder="{name}_{seq:3}" allow-clear />
+      <Divider direction="vertical" class="template-divider" />
+      <div class="connector-controls">
+        <span class="label">连接符</span>
+        <RadioGroup :model-value="connectorChoice" type="button" size="small" aria-label="模板连接符" @change="setConnector">
+          <Radio v-for="option of connectorOptions" :key="option.key" :value="option.key" :title="option.title">{{ option.label }}</Radio>
+        </RadioGroup>
+        <span v-if="!connectorChoice" class="hint">自定义连接符</span>
+      </div>
+    </div>
+    <div v-if="templateMode === 'tags'" class="hint template-summary">当前模板：{{ rules.template || '请至少高亮一个 Tag' }}</div>
+    <div v-else class="hint template-summary">可用：{name} {seq} {seq:3} {date} {date:YYYYMMDD} {parent}</div>
 
     <div class="rule-row">
       <span class="label">序号</span>
@@ -162,6 +207,140 @@ const rules = reactive({
   replacements: [{ from: '', to: '' }],
 })
 
+const availableTokens = ['{name}', '{seq}', '{seq:3}', '{date}', '{date:YYYYMMDD}', '{parent}']
+const templateMode = ref('tags')
+const tagOrder = ref([...availableTokens])
+const activeTokens = ref(new Set(['{name}', '{seq:3}']))
+const tagConnector = ref('underscore')
+let savedInputTemplate = null
+const connectorOptions = [
+  { key: 'dash', value: '-', label: '-', title: '短横线' },
+  { key: 'underscore', value: '_', label: '_', title: '下划线' },
+  { key: 'none', value: '', label: 'null', title: '无连接符' },
+  { key: 'space', value: ' ', label: 'blank', title: '一个空格' },
+]
+const preferredConnector = ref('underscore')
+const draggedToken = ref(null)
+const dropTokenIndex = ref(null)
+let tokenPointer = null
+let suppressTokenClick = false
+
+const templateParts = computed(() => {
+  const text = rules.template
+  // 与 Python 的占位符边界一致；未知占位符仍交给预览报错。
+  const matches = [...text.matchAll(/\{([^{}]*)\}/g)]
+  return {
+    tokens: matches.map((match) => match[0]),
+    prefix: matches.length ? text.slice(0, matches[0].index) : text,
+    suffix: matches.length ? text.slice(matches.at(-1).index + matches.at(-1)[0].length) : '',
+    gaps: matches.slice(1).map((match, index) => text.slice(matches[index].index + matches[index][0].length, match.index)),
+  }
+})
+
+const connectorChoice = computed(() => {
+  if (templateMode.value === 'tags') return tagConnector.value
+  const gaps = templateParts.value.gaps
+  if (!gaps.length) return preferredConnector.value
+  return connectorOptions.find((option) => gaps.every((gap) => gap === option.value))?.key || ''
+})
+
+watch(connectorChoice, (key) => {
+  if (key) preferredConnector.value = key
+}, { flush: 'sync' })
+
+const writeTemplateTokens = (tokens, gaps) => {
+  const { prefix, suffix } = templateParts.value
+  rules.template = prefix + tokens.map((token, index) => (index ? gaps[index - 1] : '') + token).join('') + suffix
+}
+
+const setConnector = (key) => {
+  const option = connectorOptions.find((item) => item.key === key)
+  if (!option) return
+  preferredConnector.value = key
+  if (templateMode.value === 'tags') {
+    tagConnector.value = key
+    syncTagTemplate()
+    return
+  }
+  const { tokens } = templateParts.value
+  writeTemplateTokens(tokens, Array(Math.max(0, tokens.length - 1)).fill(option.value))
+}
+
+const syncTagTemplate = () => {
+  const separator = connectorOptions.find((option) => option.key === tagConnector.value).value
+  rules.template = tagOrder.value.filter((token) => activeTokens.value.has(token)).join(separator)
+}
+
+const setTemplateMode = (mode) => {
+  if (mode === templateMode.value) return
+  if (mode === 'tags') {
+    savedInputTemplate = rules.template
+    templateMode.value = mode
+    syncTagTemplate()
+  } else {
+    const input = savedInputTemplate ?? rules.template
+    templateMode.value = mode
+    rules.template = input
+  }
+  cancelTokenPointer()
+}
+
+const toggleTemplateToken = (token, checked) => {
+  const active = new Set(activeTokens.value)
+  if (checked) active.add(token)
+  else active.delete(token)
+  activeTokens.value = active
+  syncTagTemplate()
+}
+
+const moveTemplateToken = (from, to) => {
+  const tokens = tagOrder.value
+  if (from === to || from < 0 || to < 0 || from >= tokens.length || to >= tokens.length) return
+  const ordered = [...tokens]
+  ordered.splice(to, 0, ordered.splice(from, 1)[0])
+  tagOrder.value = ordered
+  syncTagTemplate()
+}
+
+const startTokenPointer = (event, index) => {
+  if (event.button !== 0 || !event.isPrimary) return
+  suppressTokenClick = false
+  tokenPointer = { id: event.pointerId, index, x: event.clientX, y: event.clientY, element: event.currentTarget }
+  event.currentTarget.setPointerCapture(event.pointerId)
+}
+
+const guardTokenClick = (event) => {
+  if (!suppressTokenClick && !draggedToken.value) return
+  event.preventDefault()
+  event.stopImmediatePropagation()
+}
+
+const moveTokenPointer = (event) => {
+  if (!tokenPointer || event.pointerId !== tokenPointer.id) return
+  const { x, y, index } = tokenPointer
+  if (!draggedToken.value && Math.hypot(event.clientX - x, event.clientY - y) < 6) return
+  // 使用指针排序，避免 HTML5 drag 进入 pywebview 的原生文件拖放桥接。
+  suppressTokenClick = true
+  draggedToken.value = { index }
+  const target = document.elementFromPoint(event.clientX, event.clientY)?.closest('.template-token')
+  const targetIndex = target ? tagOrder.value.indexOf(target.dataset.token) : -1
+  dropTokenIndex.value = targetIndex >= 0 ? targetIndex : null
+}
+
+const cancelTokenPointer = () => {
+  const pointer = tokenPointer
+  tokenPointer = null
+  draggedToken.value = null
+  dropTokenIndex.value = null
+  if (pointer?.element.hasPointerCapture(pointer.id)) pointer.element.releasePointerCapture(pointer.id)
+}
+
+const endTokenPointer = (event) => {
+  if (!tokenPointer || event.pointerId !== tokenPointer.id) return
+  if (draggedToken.value && dropTokenIndex.value !== null) moveTemplateToken(tokenPointer.index, dropTokenIndex.value)
+  cancelTokenPointer()
+}
+
 const ready = () => typeof window.pywebview?.api?.renamePlan === 'function'
 
 const waitApi = () =>
@@ -243,6 +422,7 @@ onMounted(async () => {
 })
 
 onBeforeUnmount(() => {
+  cancelTokenPointer()
   clearPoll()
   clearTimeout(previewTimer)
   previewVersion++
@@ -506,6 +686,74 @@ const recoverAll = async () => {
   gap: 6px;
   padding: 4px 0;
   flex-wrap: wrap;
+}
+
+.template-input {
+  flex: 1;
+  min-width: 0;
+}
+
+.template-editor {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 6px 0;
+}
+
+.template-tags {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.template-token {
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
+}
+
+.template-token.dragging {
+  opacity: 0.5;
+  cursor: grabbing;
+}
+
+.template-token.drag-target {
+  outline: 2px solid rgb(var(--primary-6));
+  outline-offset: 2px;
+}
+
+.template-token:focus-visible {
+  outline: 2px solid rgb(var(--primary-6));
+  outline-offset: 2px;
+}
+
+.connector-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.template-divider {
+  height: auto;
+  min-height: 32px;
+  align-self: stretch;
+  margin: 0;
+}
+
+.template-summary {
+  overflow-wrap: anywhere;
+  margin-bottom: 6px;
+}
+
+@media (max-width: 900px) {
+  .connector-controls {
+    max-width: 220px;
+  }
 }
 
 .label {
