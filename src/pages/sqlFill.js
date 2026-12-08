@@ -22,7 +22,7 @@ const CONTROL_RE = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/
 const MYBATIS_TAGS = ['if', 'where', 'foreach', 'choose', 'when', 'otherwise', 'trim', 'set',
   'bind', 'include', 'sql', 'selectKey']
 // BeetlSQL 的模板指令与表达式，出现即拒绝
-const BEETL_DIRECTIVES = ['@if', '@for', '@while', '@else', '@end', '@trim', '@{']
+const BEETL_DIRECTIVES = ['@if', '@for', '@while', '@else', '@end', '@trim', '@{', '@}']
 
 function findDynamicTag(lower, index) {
   if (lower[index] !== '<') return ''
@@ -49,6 +49,9 @@ function readPlaceholder(sql, index, mode) {
   const name = (comma === -1 ? inner : inner.slice(0, comma)).trim()
 
   if (!NAME_RE.test(name)) {
+    if (mode === 'beetlsql' && /[\(\["']/.test(inner)) {
+      return { error: `BeetlSQL 占位里是函数或表达式，本工具只填 #{变量}：#{${inner}}` }
+    }
     return { error: `参数名不合法：${inner}` }
   }
   if (spec && !MODES[mode].allowSpec) {
@@ -84,8 +87,16 @@ export function scanSql(sql, mode = 'mybatis') {
       const next = text.indexOf('\n', index)
       // BeetlSQL 用 SQL 注释承载模板控制语句，不能当普通注释静默跳过。
       const line = text.slice(index, next === -1 ? text.length : next)
-      if (mode === 'beetlsql' && /^--\s*@\s*(?:(?:if|for|while|else|end|trim)\b|[{}])/i.test(line)) {
-        pushError('dynamic', '不支持 BeetlSQL 注释中的动态模板指令，只处理静态 SQL', index)
+      const directive = mode === 'beetlsql'
+        ? /^--\s*@\s*(?:(if|for|while|else|end|trim)\b|([{}]))/i.exec(line)
+        : null
+      if (directive) {
+        const token = `-- @${directive[1] || directive[2]}`
+        // 同一个指令的开闭各报一次即可，避免连刷同一条
+        if (!reportedTags.has(token)) {
+          reportedTags.add(token)
+          pushError('dynamic', `不支持 BeetlSQL 模板指令 ${token}，只处理静态 SQL`, index)
+        }
       }
       index = next === -1 ? text.length : next + 1
       continue
@@ -95,6 +106,14 @@ export function scanSql(sql, mode = 'mybatis') {
     if (ch === '#') {
       // 单独的 '#' 是 MySQL 行注释；'#{' 才是占位符
       if (text[index + 1] !== '{') {
+        // BeetlSQL2 用 #name# / #text(...)# 作占位，别当注释静默吞掉
+        const oldStyle = /^#([A-Za-z_$][A-Za-z0-9_$.]*)\s*#/.exec(text.slice(index))
+        if (oldStyle) {
+          pushError('placeholder',
+            `看起来是 BeetlSQL2 的 #${oldStyle[1]}# 占位；本工具只支持 BeetlSQL3 的 #{${oldStyle[1]}}`, index)
+          index += oldStyle[0].length
+          continue
+        }
         const next = text.indexOf('\n', index)
         index = next === -1 ? text.length : next + 1
         continue
@@ -165,11 +184,14 @@ export function scanSql(sql, mode = 'mybatis') {
       continue
     }
 
-    // MyBatis 的 ${} 字符串替换
+    // ${}：MyBatis 是字符串替换，BeetlSQL 是"原样输出值"，两者都不能由本工具安全填入
     if (ch === '$' && text[index + 1] === '{') {
       const close = text.indexOf('}', index + 2)
       const raw = close === -1 ? '${' : text.slice(index, close + 1)
-      pushError('dynamic', `不支持 \${} 字符串替换：${raw}`, index)
+      const message = mode === 'beetlsql'
+        ? `BeetlSQL 的 \${} 是原样输出（不生成 ?），本工具只填 #{}：${raw}`
+        : `不支持 \${} 字符串替换：${raw}`
+      pushError('dynamic', message, index)
       index = close === -1 ? text.length : close + 1
       continue
     }

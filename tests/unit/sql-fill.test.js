@@ -440,3 +440,71 @@ LIMIT 50`
     }
   })
 })
+
+// ------------------------------------------------------------ 上游 BeetlSQL 语法差异
+describe('BeetlSQL 上游语法', () => {
+  it('${} 在 BeetlSQL 是原样输出，说明与 MyBatis 不同', () => {
+    const beetl = scanSql('SELECT * FROM t ORDER BY ${orderColumn}', 'beetlsql')
+    expect(beetl.ok).toBe(false)
+    expect(beetl.hasDynamic).toBe(true)
+    expect(beetl.errors[0].message).toContain('原样输出')
+
+    const mybatis = scanSql('SELECT * FROM t ORDER BY ${orderColumn}', 'mybatis')
+    expect(mybatis.errors[0].message).toContain('字符串替换')
+  })
+
+  it('BeetlSQL2 的 #name# 占位不被当成注释吞掉', () => {
+    for (const mode of ['beetlsql', 'mybatis']) {
+      const scan = scanSql('SELECT * FROM t WHERE id = #id#', mode)
+      expect(scan.ok).toBe(false)
+      expect(scan.errors[0].kind).toBe('placeholder')
+      expect(scan.errors[0].message).toContain('BeetlSQL2')
+      expect(scan.errors[0].message).toContain('#{id}')
+    }
+  })
+
+  it('BeetlSQL3 注释里的模板指令 -- @if / -- @} 必须拦下', () => {
+    const sql = `SELECT * FROM t WHERE 1=1
+-- @if(!isEmpty(name)){
+  AND name = #{name}
+-- @}
+ORDER BY id`
+    const scan = scanSql(sql, 'beetlsql')
+    expect(scan.hasDynamic).toBe(true)
+    expect(scan.errors.some((e) => e.message.includes('-- @if'))).toBe(true)
+    expect(scan.errors.filter((e) => e.message.includes('-- @if'))).toHaveLength(1)
+    // 静止占位仍被识别，方便用户看到"这条 SQL 本来有哪些参数"
+    expect(scan.params.map((p) => p.name)).toEqual(['name'])
+    expect(scan.ok).toBe(false)
+  })
+
+  it('-- @if 放在 MyBatis 模式里只是普通注释，不误报', () => {
+    const sql = '-- @if(x) 这是注释\nSELECT * FROM t WHERE id = #{id}'
+    const scan = scanSql(sql, 'mybatis')
+    expect(scan.ok).toBe(true)
+    expect(scan.params.map((p) => p.name)).toEqual(['id'])
+  })
+
+  it('裸 @} / @else 也按模板指令拒绝', () => {
+    expect(scanSql('SELECT 1 @}', 'beetlsql').hasDynamic).toBe(true)
+    expect(scanSql('@else\nSELECT 1', 'beetlsql').hasDynamic).toBe(true)
+  })
+
+  it('#{} 里写函数或表达式给出专属提示', () => {
+    const scan = scanSql('INSERT INTO log_#{text("log_" + getMonth(date()))} VALUES (1)', 'beetlsql')
+    expect(scan.ok).toBe(false)
+    expect(scan.errors[0].message).toContain('函数或表达式')
+  })
+
+  it('字符串里的 ${} 与 #name# 在 BeetlSQL 模式仍不触发', () => {
+    const scan = scanSql("SELECT '${x}' AS a, '#tag#' AS b, #{real}", 'beetlsql')
+    expect(scan.ok).toBe(true)
+    expect(scan.params.map((p) => p.name)).toEqual(['real'])
+  })
+
+  it('BeetlSQL 的 #{user.name} 与 MyBatis 一样保留点号', () => {
+    const scan = scanSql('SELECT #{user.name}, #{user_name}', 'beetlsql')
+    expect(scan.ok).toBe(true)
+    expect(scan.params.map((p) => p.name)).toEqual(['user.name', 'user_name'])
+  })
+})

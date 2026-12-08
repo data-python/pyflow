@@ -1,6 +1,6 @@
 <template>
   <SqlFillPanel mode="beetlsql" :samples="BEETLSQL_SAMPLES"
-    hint="仅支持 #{name}；不支持 jdbcType 后缀或 BeetlSQL 动态模板指令" />
+    hint="只填 #{name}；${} 是原样输出、-- @ 是模板指令、#name# 是 2.x 旧占位，一律拒绝" />
 </template>
 
 <script setup lang="ts">

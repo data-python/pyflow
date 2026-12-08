@@ -97,3 +97,32 @@ describe.each([['mybatis', MYBATIS_SAMPLES], ['beetlsql', BEETLSQL_SAMPLES]])('%
     expect(scanSql(result.sql, mode).params).toHaveLength(0)
   })
 })
+
+// BeetlSQL 上游语法（BeetlSQL3 手册）在页面上的表现：只对 BeetlSQL 页生效
+describe('BeetlSQL 上游语法拦截', () => {
+  const setSql = async (sql) => {
+    const editor = document.querySelector('textarea[aria-label="原始 SQL"]')
+    await fireEvent.input(editor, { target: { value: sql } })
+    await new Promise((resolve) => setTimeout(resolve, 300))
+  }
+
+  it('-- @if / -- @} 模板指令阻断整页，不生成挖空槽', async () => {
+    renderPage(BeetlPage)
+    await setSql('SELECT * FROM sys_user WHERE 1=1\n-- @if(!isEmpty(name)){\n  AND name = #{name}\n-- @}')
+    expect(document.body.textContent).toContain('-- @if')
+    expect(document.body.textContent).toContain('-- @}')
+    expect(document.querySelectorAll('.param-slot')).toHaveLength(0)
+  })
+
+  it('${} 提示"原样输出"，与 MyBatis 的字符串替换区分开', async () => {
+    renderPage(BeetlPage)
+    await setSql('SELECT * FROM sys_user ORDER BY ${orderColumn}')
+    expect(document.body.textContent).toContain('原样输出')
+  })
+
+  it('BeetlSQL2 的 #name# 旧占位给出迁移提示', async () => {
+    renderPage(BeetlPage)
+    await setSql('SELECT * FROM sys_user WHERE id = #userId#')
+    expect(document.body.textContent).toContain('BeetlSQL2')
+  })
+})
