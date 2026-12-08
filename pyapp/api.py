@@ -27,6 +27,7 @@ from utils.open_path_utils import open_path
 from utils.pdf_outline_utils import gen_pdf_outlines
 from utils.remove_bg_utils import remove_bg
 import excel_merge
+import rename
 from utils import script_runner
 from utils.site_data_utils import active_backend, clear_site_data, storage_dir
 from utils.tinydb_utils import *
@@ -81,6 +82,32 @@ class API:
     def excelMerge(self, action, payload=None):
         '''action: preview / start / status / cancel，规则与校验全在 Python'''
         return excel_merge.dispatch(action, payload or {})
+
+    # ---- 批量重命名（场景私有，见 _todo/20261207-rn.md）----
+
+    def renameExpand(self, payload=None):
+        return rename.expand(payload or {})
+
+    def renamePlan(self, payload=None):
+        return rename.plan(payload or {})
+
+    def renameApply(self, payload=None):
+        return rename.dispatch('apply', payload or {})
+
+    def renameStatus(self, payload=None):
+        return rename.dispatch('status', payload or {})
+
+    def renameCancel(self, payload=None):
+        return rename.dispatch('cancel', payload or {})
+
+    def renameUndo(self, payload=None):
+        return rename.dispatch('undo', payload or {})
+
+    def renameRecover(self, payload=None):
+        return rename.dispatch('recover', payload or {})
+
+    def renameBatches(self, payload=None):
+        return rename.dispatch('batches', payload or {})
 
     # ---- 用户脚本：可观测执行（解释器探针 / 输出 / 超时取消）----
 

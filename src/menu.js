@@ -214,7 +214,7 @@ export default [
         title: "批量操作",
         children: [
           {
-            name: "BatchRename",
+            name: "BatchFileRenamePage",
             title: "批量重命名",
           },
         ]
