@@ -26,9 +26,39 @@
         <section class="sql-card fill-card">
           <header class="card-heading">
             <h3><span class="step">02</span>挖空界面 <small>可输入参数</small></h3>
-            <Button type="text" size="small" :disabled="!scan.ok || !scan.params.length" @click="settingsVisible = true">类型设置</Button>
+            <Button v-if="!dynamicMode" type="text" size="small" :disabled="!scan.ok || !scan.params.length" @click="settingsVisible = true">类型设置</Button>
           </header>
-          <div v-if="scan.ok && rawSql.trim()" class="inline-sql code-surface" aria-label="SQL 占位填参">
+          <div v-if="dynamicMode" class="dynamic-fill" aria-label="动态模板条件">
+            <div class="dynamic-head">
+              <strong>动态模板</strong>
+              <span>能算的条件已自动算；算不了的默认关，开关由你定</span>
+            </div>
+            <div class="dyn-conditions">
+              <div v-for="node in dynamicNodes" :key="node.id" class="dyn-row">
+                <div class="dyn-meta">
+                  <code>{{ node.kind === 'choose' ? 'choose' : node.test }}</code>
+                  <small>第 {{ node.line }} 行 · {{ stateLabel(node.id) }}</small>
+                </div>
+                <Switch v-if="node.kind === 'if'" v-model="decisions[node.id]" size="small" @change="touch(node.id)" />
+                <Select v-else v-model="decisions[node.id]" size="mini" class="dyn-branch" @change="touch(node.id)">
+                  <Option value="">自动选</Option>
+                  <Option v-for="(when, index) in node.whens" :key="index" :value="index">when {{ when.test }}</Option>
+                  <Option value="otherwise">otherwise</Option>
+                </Select>
+              </div>
+            </div>
+            <div class="dyn-params">
+              <div v-for="param in dynamicParams" :key="param" class="dyn-param-row">
+                <code class="dyn-param-name">{{ param }}</code>
+                <Select v-model="values[param].type" size="mini" class="dyn-type" :aria-label="`${param} 类型`" @change="changeType(param)">
+                  <Option v-for="type in types" :key="type.value" :value="type.value">{{ type.label }}</Option>
+                </Select>
+                <Input v-if="values[param].type !== 'null'" v-model="values[param].value" size="mini" class="dyn-value" :placeholder="param" :input-attrs="{ 'aria-label': param }" />
+                <span v-else class="dyn-null">NULL</span>
+              </div>
+            </div>
+          </div>
+          <div v-else-if="scan.ok && rawSql.trim()" class="inline-sql code-surface" aria-label="SQL 占位填参">
             <template v-for="(part, index) in parts" :key="index">
               <span v-if="part.name" class="param-slot" :class="`param-${values[part.name].type}`" :title="`${part.raw} · ${typeLabel(values[part.name].type)} · 同名参数共享值`">
                 <span v-if="values[part.name].type === 'null'" class="null-value" :aria-label="part.name">NULL</span>
@@ -45,18 +75,26 @@
           </div>
           <div v-else class="empty-state code-surface">选择一个示例，或在左侧粘贴含 #{参数} 的静态 SQL。</div>
           <footer class="card-footer">
-            {{ scan.params.length }} 个参数 · {{ scan.occurrences?.length || 0 }} 处占位
-            <span v-if="scan.params.some(param => param.count > 1)"> · 同名输入框自动联动</span>
+            <template v-if="dynamicMode">{{ dynamicParams.length }} 个参数 · {{ dynamicNodes.length }} 个条件 · 支持 if / choose / where / set / trim</template>
+            <template v-else>{{ scan.params.length }} 个参数 · {{ scan.occurrences?.length || 0 }} 处占位
+              <span v-if="scan.params.some(param => param.count > 1)"> · 同名输入框自动联动</span></template>
           </footer>
         </section>
         <section class="sql-card result-card">
           <header class="card-heading">
             <h3><span class="step result-step">03</span>填充后的 SQL</h3>
-            <div class="result-actions"><span class="live-status" :class="{ invalid: !result.ok }">{{ result.ok && rawSql.trim() ? '实时更新' : '等待有效输入' }}</span><Button type="text" size="small" :disabled="!output" @click="copyText(output)">复制结果</Button></div>
+            <div class="result-actions"><span class="live-status" :class="{ invalid: !result.ok }">{{ liveStatus }}</span><Button type="text" size="small" :disabled="!output" @click="copyText(output)">复制结果</Button></div>
           </header>
           <pre v-if="output" class="result-sql code-surface" aria-label="填充结果" data-testid="sql-output"><span v-for="(token, index) in highlight(output)" :key="index" :class="token.kind">{{ token.text }}</span></pre>
-          <div v-else class="code-surface result-placeholder" :role="result.errors.length ? 'alert' : undefined"><template v-if="scan.ok && result.errors.length"><div v-for="(error, index) in result.errors" :key="index">{{ error.message }}</div></template><span v-else>填充结果会显示在这里</span></div>
-          <p class="scope-note">仅替换静态占位符；不执行 SQL，也不计算动态条件或循环。MySQL 会话需启用 NO_BACKSLASH_ESCAPES。</p>
+          <div v-if="dynamicMode && output && dynamicResult.assumptions.length" class="assumption-list" aria-label="假设清单">
+            <strong>假设清单</strong>
+            <div v-for="item in dynamicResult.assumptions" :key="item.id" class="assumption-row">
+              <span class="assumption-test">{{ item.test }}</span>
+              <span class="assumption-state" :class="item.state">{{ assumptionText(item) }}</span>
+            </div>
+          </div>
+          <div v-else class="code-surface result-placeholder" :role="resultErrors.length ? 'alert' : undefined"><template v-if="resultErrors.length"><div v-for="(error, index) in resultErrors" :key="index">{{ error.message }}</div></template><span v-else>填充结果会显示在这里</span></div>
+          <p class="scope-note">{{ dynamicMode ? '动态模板只做 if / choose 求值，以及 where / set / trim 的结构收敛；foreach 与 BeetlSQL 的 -- @for 留到下一批。' : '仅替换静态占位符；不执行 SQL，也不计算动态条件或循环。MySQL 会话需启用 NO_BACKSLASH_ESCAPES。' }}</p>
         </section>
       </div>
     </div>
@@ -79,6 +117,7 @@ import { computed, reactive, ref, shallowReactive, watch } from 'vue'
 import { Message } from '@arco-design/web-vue'
 import SqlSourceEditor from './SqlSourceEditor.vue'
 import { fillSql, scanSql } from '../pages/sqlFill.js'
+import { evaluateCondition, parseTemplate, renderTemplate } from '../pages/sqlDynamic.js'
 
 type Entry = { type: string; value: string }
 type Sample = { id: string; label: string; description: string; sql: string; values: Record<string, Entry> }
@@ -99,24 +138,126 @@ const activeDescription = ref('')
 const values = shallowReactive<Record<string, Entry>>(Object.create(null))
 const settingsVisible = ref(false)
 const scan = computed(() => scanSql(rawSql.value, props.mode))
-watch(scan, (current) => {
-  const alive = new Set(current.params.map(param => param.name))
+const dynamicParsed = computed(() => parseTemplate(rawSql.value, props.mode))
+type DynNode = { id: string; kind: string; test: string; line: number; whens: { test: string }[] }
+const collect = (nodes: any[], visit: (node: any) => void) => {
+  for (const node of nodes || []) {
+    visit(node)
+    collect(node.children, visit)
+    collect(node.elseChildren || [], visit)
+    for (const when of node.whens || []) collect(when.children, visit)
+    if (node.otherwise) collect(node.otherwise.children, visit)
+  }
+}
+const dynamicNodes = computed<DynNode[]>(() => {
+  const list: DynNode[] = []
+  const source = dynamicParsed.value.source
+  collect(dynamicParsed.value.program?.children, (node) => {
+    if (node.kind !== 'if' && node.kind !== 'choose') return
+    list.push({
+      id: node.id, kind: node.kind, test: node.test,
+      line: source.slice(0, node.offset).split('\n').length,
+      whens: node.whens || [],
+    })
+  })
+  return list
+})
+const dynamicParams = computed<string[]>(() => {
+  const names: string[] = []
+  collect(dynamicParsed.value.program?.children, (node) => {
+    if (node.kind === 'param' && !names.includes(node.name)) names.push(node.name)
+  })
+  return names
+})
+const dynamicShape = computed(() => {
+  let count = 0
+  collect(dynamicParsed.value.program?.children, (node) => {
+    if (node.kind !== 'text' && node.kind !== 'param') count += 1
+  })
+  return count
+})
+const dynamicMode = computed(() => dynamicParsed.value.ok && dynamicShape.value > 0)
+const decisions = shallowReactive<Record<string, any>>(Object.create(null))
+const touched = ref<string[]>([])
+const literalValues = () => {
+  const literals: Record<string, Entry> = Object.create(null)
+  for (const [name, entry] of Object.entries(values)) {
+    literals[name] = { ...entry, type: ['date', 'datetime'].includes(entry.type) ? 'string' : entry.type }
+  }
+  return literals
+}
+const dynamicResult = computed(() => renderTemplate(dynamicParsed.value, { values: literalValues(), decisions: activeDecisions.value }))
+const activeDecisions = computed(() => {
+  const picked: Record<string, any> = Object.create(null)
+  for (const id of touched.value) {
+    const value = decisions[id]
+    if (value === '' || value === undefined) continue
+    picked[id] = value
+  }
+  return picked
+})
+watch([scan, dynamicParams], ([current, dynamicNames]) => {
+  const alive = new Set([...current.params.map(param => param.name), ...dynamicNames])
   for (const name of Object.keys(values)) {
     if (!alive.has(name)) delete values[name]
   }
-  for (const param of current.params) {
-    if (!values[param.name]) values[param.name] = reactive({ type: 'string', value: '' })
+  for (const name of alive) {
+    if (!values[name]) values[name] = reactive({ type: 'string', value: '' })
   }
 }, { flush: 'sync' })
+// 条件默认值随源码重建：if 按当前参数先算一遍，算不了就关；choose 走自动
+watch(dynamicNodes, (nodes) => {
+  const alive = new Set(nodes.map(node => node.id))
+  for (const id of Object.keys(decisions)) if (!alive.has(id)) delete decisions[id]
+  touched.value = touched.value.filter(id => alive.has(id))
+  for (const node of nodes) {
+    if (Object.hasOwn(decisions, node.id)) continue
+    if (node.kind === 'if') {
+      decisions[node.id] = evaluateCondition(node.test, literalValues()).state === 'true'
+    } else {
+      decisions[node.id] = ''
+    }
+  }
+}, { immediate: true, flush: 'sync' })
+// 参数变化后同步未手动干预的开关，避免显示与实际渲染不一致
+watch(dynamicResult, (current) => {
+  const kinds = new Map(dynamicNodes.value.map(node => [node.id, node.kind]))
+  for (const item of current.assumptions) {
+    if (item.manual || touched.value.includes(item.id)) continue
+    if (kinds.get(item.id) !== 'if') continue
+    decisions[item.id] = item.action === 'keep'
+  }
+}, { flush: 'sync', deep: true })
+const touch = (id: string) => { if (!touched.value.includes(id)) touched.value = [...touched.value, id] }
+const assumptionOf = (id: string) => dynamicResult.value.assumptions.find(item => item.id === id)
+const stateLabel = (id: string) => {
+  const item = assumptionOf(id)
+  if (!item) return dynamicNodes.value.find(node => node.id === id)?.kind === 'choose' ? '已命中 when 分支' : '未参与'
+  if (item.state === 'unknown') return '无法判定'
+  if (item.state === 'none') return '未命中'
+  return item.state === 'true' ? '条件成立' : '条件不成立'
+}
+const assumptionText = (item: { state: string; action: string; manual: boolean }) => {
+  if (item.state === 'unknown') {
+    if (item.action === 'otherwise') return '判不了，走 otherwise'
+    if (/^\d+$/.test(item.action)) return `判不了，手动选第 ${Number(item.action) + 1} 个 when`
+    return item.action === 'keep' ? '判不了，手动保留' : '判不了，默认删除'
+  }
+  if (item.state === 'none') return '没有分支命中，未输出'
+  const base = item.action === 'keep' ? '成立，保留' : '不成立，删除'
+  return item.manual ? `${base}（手动）` : base
+}
 const loadSample = () => {
   const sample = props.samples.find(item => item.id === sampleId.value)
   if (!sample) return
   for (const name of Object.keys(values)) delete values[name]
+  for (const id of Object.keys(decisions)) delete decisions[id]
+  touched.value = []
   rawSql.value = sample.sql
   // 相同示例重复加载时 computed scan 不一定重新触发。
-  for (const param of scan.value.params) {
-    values[param.name] = reactive(Object.hasOwn(sample.values, param.name)
-      ? { ...sample.values[param.name] } : { type: 'string', value: '' })
+  for (const name of [...scan.value.params.map(param => param.name), ...dynamicParams.value]) {
+    values[name] = reactive(Object.hasOwn(sample.values, name)
+      ? { ...sample.values[name] } : { type: 'string', value: '' })
   }
   activeDescription.value = sample.description
 }
@@ -125,6 +266,8 @@ const clearAll = () => {
   rawSql.value = ''
   activeDescription.value = ''
   settingsVisible.value = false
+  for (const id of Object.keys(decisions)) delete decisions[id]
+  touched.value = []
 }
 const changeType = (name: string) => {
   const entry = values[name]
@@ -135,14 +278,17 @@ const changeType = (name: string) => {
     if (!pattern.test(entry.value)) entry.value = ''
   }
 }
-const result = computed(() => {
-  const literals = Object.create(null)
-  for (const [name, entry] of Object.entries(values)) {
-    literals[name] = { ...entry, type: ['date', 'datetime'].includes(entry.type) ? 'string' : entry.type }
-  }
-  return fillSql(scan.value, literals)
+const result = computed(() => fillSql(scan.value, literalValues()))
+const resultErrors = computed(() => dynamicMode.value ? dynamicResult.value.errors : result.value.errors)
+const liveStatus = computed(() => {
+  const ready = dynamicMode.value ? dynamicResult.value.ok : result.value.ok
+  return ready && rawSql.value.trim() ? '实时更新' : '等待有效输入'
 })
-const output = computed(() => result.value.ok && rawSql.value.trim() ? result.value.sql : '')
+const output = computed(() => {
+  if (!rawSql.value.trim()) return ''
+  if (dynamicMode.value) return dynamicResult.value.ok ? dynamicResult.value.sql : ''
+  return result.value.ok ? result.value.sql : ''
+})
 const parts = computed<Part[]>(() => {
   if (!scan.value.ok) return []
   const list: Part[] = []
@@ -211,7 +357,7 @@ const copyText = async (text: string) => {
 .step { display: inline-grid; place-items: center; width: 23px; height: 23px; border-radius: 6px; background: rgb(var(--primary-1)); color: rgb(var(--primary-6)); font: 11px monospace; }
 .result-step { background: rgb(var(--success-1)); color: rgb(var(--success-6)); }
 .source-editor { flex: 1; min-height: 0; }
-.right-column { display: grid; grid-template-rows: minmax(0, 1.8fr) minmax(0, 1fr); min-width: 0; min-height: 0; gap: 16px; }
+.right-column { display: grid; grid-template-rows: minmax(0, 1.6fr) minmax(0, 1.25fr); min-width: 0; min-height: 0; gap: 16px; }
 .code-surface { flex: 1; min-height: 0; overflow: auto; margin: 0; padding: 14px; border-radius: 6px; background: #1a1b26; color: #c0caf5; font: 13px/26px Consolas, Monaco, monospace; tab-size: 2; }
 .inline-sql, .result-sql { white-space: pre-wrap; overflow-wrap: anywhere; }
 .sql-keyword { color: #ff79c6; }
@@ -245,6 +391,28 @@ const copyText = async (text: string) => {
 .param-name { min-width: 0; overflow-wrap: anywhere; }
 .param-name small { display: block; margin-top: 4px; color: var(--color-text-3); font-size: 11px; }
 .type-select { width: 190px; min-width: 0; }
+.dynamic-fill { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 10px; overflow: auto; }
+.dynamic-head { display: flex; align-items: baseline; gap: 8px; flex-shrink: 0; }
+.dynamic-head strong { color: var(--color-text-1); font-size: 13px; }
+.dynamic-head span { color: var(--color-text-3); font-size: 12px; }
+.dyn-conditions { flex-shrink: 0; display: flex; flex-direction: column; gap: 6px; }
+.dyn-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 8px; border: 1px solid var(--color-border-2); border-radius: 6px; background: var(--color-fill-1); }
+.dyn-meta { min-width: 0; }
+.dyn-meta code { display: block; color: var(--color-text-1); font-size: 12px; overflow-wrap: anywhere; }
+.dyn-meta small { color: var(--color-text-3); font-size: 11px; }
+.dyn-branch { width: 190px; flex-shrink: 0; }
+.dyn-params { flex-shrink: 0; display: flex; flex-direction: column; gap: 6px; padding-top: 4px; border-top: 1px dashed var(--color-border-2); }
+.dyn-param-row { display: grid; grid-template-columns: minmax(0, 1fr) 128px minmax(0, 1.1fr); align-items: center; gap: 8px; }
+.dyn-param-name { min-width: 0; overflow-wrap: anywhere; color: var(--color-text-1); font-size: 12px; }
+.dyn-type, .dyn-value { width: 100%; min-width: 0; }
+.dyn-null { color: var(--color-text-3); font-size: 12px; }
+.assumption-list { flex-shrink: 0; margin-top: 10px; padding: 8px 10px; border-left: 2px solid rgb(var(--warning-6)); background: var(--color-fill-1); font-size: 12px; }
+.assumption-list strong { display: block; margin-bottom: 4px; color: var(--color-text-2); }
+.assumption-row { display: flex; justify-content: space-between; gap: 10px; padding: 2px 0; color: var(--color-text-3); }
+.assumption-test { min-width: 0; overflow-wrap: anywhere; font-family: Consolas, Monaco, monospace; }
+.assumption-state { flex-shrink: 0; }
+.assumption-state.true { color: rgb(var(--success-6)); }
+.assumption-state.unknown { color: rgb(var(--warning-6)); }
 @media (max-width: 1000px) {
   .sql-workspace { grid-template-columns: 1fr; min-height: auto; flex: none; }
   .source-card { height: 430px; }

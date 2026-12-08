@@ -1,6 +1,6 @@
 <template>
   <SqlFillPanel mode="beetlsql" :samples="BEETLSQL_SAMPLES"
-    hint="只填 #{name}；${} 是原样输出、-- @ 是模板指令、#name# 是 2.x 旧占位，一律拒绝" />
+    hint="只填 #{name}；-- @if / -- @else 可展开，-- @for 与 ${} 暂不支持，#name# 是 2.x 旧占位" />
 </template>
 
 <script setup lang="ts">

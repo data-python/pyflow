@@ -112,36 +112,37 @@ WHERE (created_by = #{operator} OR updated_by = #{operator})
   },
 ]
 
-// 上游示例里最有价值的一块：动态 SQL。这里保留它，但用来演示"会被拒绝"，
-// 免得用户拿真实业务里的 <if>/-- @if 来试，还以为工具能猜条件真假。
-const MYBATIS_DYNAMIC_SAMPLE = `SELECT
-  u.id, u.user_name, o.order_no, o.order_amount
+// 动态模板示例：只放 B1 能算的结构（if / choose / where / set），不放 ${} 和循环，
+// 免得示例一打开就是一片拒绝原因。
+const MYBATIS_DYNAMIC_SAMPLE = `SELECT u.id, u.user_name, o.order_no
 FROM sys_user u
 LEFT JOIN sys_user_order o ON u.id = o.user_id
-WHERE 1 = 1
 <where>
   <if test="userName != null and userName != ''">
     AND u.user_name LIKE CONCAT('%', #{userName}, '%')
   </if>
-  <if test="orderStatus != null">
-    AND o.order_status = #{orderStatus}
-  </if>
+  <choose>
+    <when test="orderStatus == 1">AND o.order_status = #{orderStatus}</when>
+    <when test="orderStatus == 2">AND o.order_status = #{orderStatus}</when>
+    <otherwise>AND o.order_status IS NOT NULL</otherwise>
+  </choose>
 </where>
-ORDER BY \${orderColumn} DESC`
+
+UPDATE sys_user
+<set>
+  <if test="displayName != null">display_name = #{displayName},</if>
+  <if test="enabled != null">enabled = #{enabled},</if>
+</set>
+WHERE id = #{userId}`
 
 const BEETLSQL_DYNAMIC_SAMPLE = `SELECT id, user_name FROM sys_user
 WHERE 1 = 1
 -- @if(!isEmpty(userName)){
   AND user_name = #{userName}
+-- @else{
+  AND user_name = 'guest'
 -- @}
-ORDER BY \${orderColumn} DESC;
-
--- 批量插入：循环展开在这里，本工具不做
-INSERT INTO demo_dept (name, create_time)
-VALUES
--- @for(item in list){
-  (#{item.name}, #{item.createTime}),
--- @}`
+ORDER BY id DESC`
 
 export const MYBATIS_SAMPLES = [
   ...commonSamples,
@@ -149,9 +150,12 @@ export const MYBATIS_SAMPLES = [
     description: '演示 jdbcType 后缀只记录不推断类型，以及 CONCAT 模糊查询。',
     values: { tenantId: value('number', '1001'), status: value('number', '1'), keyword: value('string', '张') },
   },
-  { id: 'dynamic', label: '动态模板 · 会被拒绝', sql: MYBATIS_DYNAMIC_SAMPLE,
-    description: '上游示例里的 <if>/<where>/${}。选中后右侧直接列出拒绝原因，方便判断该拆哪一段。',
-    values: {} },
+  { id: 'dynamic', label: '动态模板 · 可展开', sql: MYBATIS_DYNAMIC_SAMPLE,
+    description: '演示 if / choose / where / set：条件按已填参数求值，判不了的开关交给你，收敛结果附假设清单。',
+    values: {
+      userName: value('string', '张'), orderStatus: value('number', '1'),
+      displayName: value('string', '张三'), enabled: value('boolean', 'true'), userId: value('number', '9'),
+    } },
 ]
 
 export const BEETLSQL_SAMPLES = [
@@ -161,7 +165,7 @@ export const BEETLSQL_SAMPLES = [
     values: { tenantId: value('number', '1001'), status: value('number', '1'),
       startTime: value('datetime', '2026-12-08 00:00:00'), keyword: value('string', '%张%'), limit: value('number', '50') },
   },
-  { id: 'dynamic', label: '动态模板 · 会被拒绝', sql: BEETLSQL_DYNAMIC_SAMPLE,
-    description: '上游示例里的 -- @if / -- @for 与 ${}。BeetlSQL 用注释承载指令，这里会被逐条指出。',
-    values: {} },
+  { id: 'dynamic', label: '动态模板 · 可展开', sql: BEETLSQL_DYNAMIC_SAMPLE,
+    description: '演示 -- @if / -- @else：条件成立走 if 段，不成立走 else 段，同样列出假设。',
+    values: { userName: value('string', '张') } },
 ]

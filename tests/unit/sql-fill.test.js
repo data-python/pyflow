@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { fillSql, literalOf, scanSql } from '../../src/pages/sqlFill.js'
+import { parseTemplate } from '../../src/pages/sqlDynamic.js'
 import { BEETLSQL_SAMPLE, BEETLSQL_SAMPLES, MYBATIS_SAMPLE, MYBATIS_SAMPLES } from '../../src/pages/sqlSamples.js'
 
 const names = (sql, mode = 'mybatis') => scanSql(sql, mode).params.map((item) => item.name)
@@ -511,25 +512,25 @@ ORDER BY id`
 
 // ------------------------------------------------------------ 上游示例的边界样例
 describe('示例库里的动态模板样例', () => {
-  it('MyBatis 动态样例：<if>/<where> 与 ${} 都被点名', () => {
-    const entries = MYBATIS_SAMPLES.find((item) => item.id === 'dynamic')
-    const scan = scanSql(entries.sql, 'mybatis')
-    expect(scan.ok).toBe(false)
-    const text = scan.errors.map((e) => e.message).join('|')
-    expect(text).toContain('<if>')
-    expect(text).toContain('<where>')
-    expect(text).toContain('${}')
+  it('MyBatis 动态样例能解析，且示例里不再混入 ${} 和循环', () => {
+    const sample = MYBATIS_SAMPLES.find((item) => item.id === 'dynamic')
+    const parsed = parseTemplate(sample.sql, 'mybatis')
+    expect(parsed.ok).toBe(true)
+    const text = JSON.stringify(parsed.program)
+    expect(text).toContain('"kind":"if"')
+    expect(text).toContain('"kind":"choose"')
+    expect(sample.sql).not.toContain('${')
+    expect(sample.sql).not.toContain('<foreach')
   })
 
-  it('BeetlSQL 动态样例：-- @if / -- @for / ${} 都被点名', () => {
-    const entries = BEETLSQL_SAMPLES.find((item) => item.id === 'dynamic')
-    const scan = scanSql(entries.sql, 'beetlsql')
-    expect(scan.ok).toBe(false)
-    const text = scan.errors.map((e) => e.message).join('|')
-    expect(text).toContain('-- @if')
-    expect(text).toContain('-- @for')
-    expect(text).toContain('${}')
-    // 循环体里的 #{item.name} 仍应被识别，方便用户知道循环里有哪些参数
-    expect(scan.params.map((p) => p.name)).toContain('item.name')
+  it('BeetlSQL 动态样例能解析，else 分支和参数都在', () => {
+    const sample = BEETLSQL_SAMPLES.find((item) => item.id === 'dynamic')
+    const parsed = parseTemplate(sample.sql, 'beetlsql')
+    expect(parsed.ok).toBe(true)
+    const ifNode = parsed.program.children.find((node) => node.kind === 'if')
+    expect(ifNode.elseChildren.length).toBeGreaterThan(0)
+    expect(sample.sql).not.toContain('${')
+    expect(sample.sql).not.toContain('-- @for')
+    expect(scanSql(sample.sql, 'beetlsql').params.map((p) => p.name)).toContain('userName')
   })
 })

@@ -66,12 +66,47 @@ describe.each([['MyBatis', MybatisPage], ['BeetlSQL', BeetlPage]])('%s 挖空填
   })
 })
 
-it('MyBatis 动态标签阻止内联填参与复制', async () => {
+it('MyBatis 动态模板：条件按参数求值，开关可人工改，结果带假设清单', async () => {
   renderPage(MybatisPage)
-  await fireEvent.input(screen.getByLabelText('原始 SQL'), { target: { value: '<if test="x">SELECT #{a}</if>' } })
-  expect(document.body.textContent).toContain('不支持动态模板')
-  expect(document.querySelector('.inline-sql')).toBeNull()
-  expect(screen.getByRole('button', { name: '复制结果' }).disabled).toBe(true)
+  await fireEvent.input(screen.getByLabelText('原始 SQL'), { target: { value: 'SELECT 1<where><if test="a == 1"> AND a = #{a}</if></where>' } })
+  expect(document.querySelector('.dynamic-fill')).not.toBeNull()
+  await fireEvent.input(document.querySelector('.dyn-value input[aria-label="a"]'), { target: { value: '1' } })
+  // 默认类型是文本，'1' == 1 不成立，条件为假
+  expect(document.querySelector('.dyn-param-row .dyn-type')).not.toBeNull()
+  expect(document.body.textContent).toContain('条件不成立')
+  expect(output()).toBe('SELECT 1')
+  // 人工打开开关后强制保留该段
+  await fireEvent.click(document.querySelector('.dyn-row .arco-switch'))
+  expect(output()).toContain("WHERE a = '1'")
+  expect(document.querySelector('[aria-label=假设清单]')?.textContent).toContain('手动')
+})
+
+it('MyBatis 动态模板：判不了的条件默认关，打开才输出', async () => {
+  renderPage(MybatisPage)
+  await fireEvent.input(screen.getByLabelText('原始 SQL'), { target: { value: '<if test="x.flag() == 1">SELECT 1</if>' } })
+  expect(output()).toBeUndefined()
+  expect(document.body.textContent).toContain('无法判定')
+  await fireEvent.click(document.querySelector('.dyn-row .arco-switch'))
+  expect(output()).toBe('SELECT 1')
+  expect(screen.getByRole('button', { name: '复制结果' }).disabled).toBe(false)
+})
+
+it('MyBatis 动态示例默认生成两段 SQL，条件全部可算', async () => {
+  renderPage(MybatisPage)
+  const sample = MYBATIS_SAMPLES.find(item => item.id === 'dynamic')
+  await fireEvent.input(screen.getByLabelText('原始 SQL'), { target: { value: sample.sql } })
+  for (const [name, entry] of Object.entries(sample.values)) {
+    const field = document.querySelector(`.dyn-value input[aria-label="${name}"]`)
+    if (field && entry.type !== 'boolean') await fireEvent.input(field, { target: { value: entry.value } })
+  }
+  expect(output()).toContain("LIKE CONCAT('%', '张', '%')")
+  expect(output()).toContain("SET display_name = '张三'")
+  // 直接粘贴时参数默认文本类型，'1' == 1 不成立，choose 落到 otherwise
+  expect(output()).toContain('AND o.order_status IS NOT NULL')
+  // choose 未手动干预时下拉保持“自动选”，不被布尔值污染
+  expect(document.querySelectorAll('.dyn-conditions .arco-select')).toHaveLength(1)
+  expect(document.querySelector('.dyn-conditions .arco-select-view-value')?.textContent).toBe('自动选')
+  expect(document.querySelectorAll('.assumption-row')).toHaveLength(3)
 })
 
 it('BeetlSQL 注释模板及类型后缀阻止生成', async () => {
@@ -85,7 +120,7 @@ it('BeetlSQL 注释模板及类型后缀阻止生成', async () => {
 })
 
 describe.each([['mybatis', MYBATIS_SAMPLES], ['beetlsql', BEETLSQL_SAMPLES]])('%s 示例覆盖', (mode, samples) => {
-  it.each(samples)('$label 的所有占位均配置演示值且可完整生成', sample => {
+  it.each(samples.filter(sample => sample.id !== 'dynamic'))('$label 的所有占位均配置演示值且可完整生成', sample => {
     const scan = scanSql(sample.sql, mode)
     expect(scan.ok).toBe(true)
     expect(new Set(scan.params.map(p => p.name))).toEqual(new Set(Object.keys(sample.values)))
@@ -106,12 +141,16 @@ describe('BeetlSQL 上游语法拦截', () => {
     await new Promise((resolve) => setTimeout(resolve, 300))
   }
 
-  it('-- @if / -- @} 模板指令阻断整页，不生成挖空槽', async () => {
+  it('-- @if / -- @} 可展开：条件成立保留、填空值改走 else', async () => {
     renderPage(BeetlPage)
-    await setSql('SELECT * FROM sys_user WHERE 1=1\n-- @if(!isEmpty(name)){\n  AND name = #{name}\n-- @}')
-    expect(document.body.textContent).toContain('-- @if')
-    expect(document.body.textContent).toContain('-- @}')
-    expect(document.querySelectorAll('.param-slot')).toHaveLength(0)
+    await setSql('SELECT * FROM sys_user WHERE 1=1\n-- @if(!isEmpty(name)){\n  AND name = #{name}\n-- @else{\n  AND name IS NULL\n-- @}')
+    const nameInput = document.querySelector('.dyn-value input[aria-label="name"]')
+    expect(output()).toContain('AND name IS NULL')
+    await fireEvent.input(nameInput, { target: { value: 'x' } })
+    expect(output()).toContain("AND name = 'x'")
+    expect(output()).not.toContain('IS NULL')
+    await fireEvent.input(nameInput, { target: { value: '' } })
+    expect(output()).toContain('AND name IS NULL')
   })
 
   it('${} 提示"原样输出"，与 MyBatis 的字符串替换区分开', async () => {

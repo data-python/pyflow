@@ -1,0 +1,621 @@
+// 动态模板 B1：只做 if / choose / where / set / trim。
+// 条件表达式三值求值（true / false / unknown），unknown 一律交给调用方显式决定，
+// 绝不按“看起来像”去猜。foreach / include / Beetl 的 for、trim 指令留到 B2。
+
+import { literalOf } from './sqlFill.js'
+
+const MY_TAGS = ['if', 'choose', 'when', 'otherwise', 'where', 'set', 'trim']
+const MY_UNSUPPORTED = ['foreach', 'include', 'bind', 'selectKey', 'sql']
+const PLACEHOLDER_RE = /#\{([^{}]*)\}/g
+const NAME_RE = /^[A-Za-z_$][A-Za-z0-9_$]*(?:\.[A-Za-z_$][A-Za-z0-9_$]*)*$/
+const KEYWORDS = new Set(['and', 'or', 'not', 'true', 'false', 'null'])
+const FUNCTIONS = new Set(['isempty', 'isblank', 'notempty', 'size'])
+
+let seq = 0
+const nextId = () => `n${++seq}`
+
+function parseAttrs(raw) {
+  const attrs = {}
+  const re = /([\w-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g
+  let match
+  while ((match = re.exec(raw)) !== null) attrs[match[1]] = match[2] ?? match[3]
+  return attrs
+}
+
+// 裸文本里拆出 #{参数}，${} 直接拒绝（原样输出没有安全的填法）
+function splitText(text, errors, offsetBase) {
+  const nodes = []
+  let cursor = 0
+  PLACEHOLDER_RE.lastIndex = 0
+  let match
+  while ((match = PLACEHOLDER_RE.exec(text)) !== null) {
+    if (match.index > cursor) nodes.push({ kind: 'text', text: text.slice(cursor, match.index) })
+    const inner = match[1].trim()
+    const name = inner.split(',')[0].trim()
+    if (!NAME_RE.test(name)) {
+      errors.push({ kind: 'placeholder', message: `参数名不合法：${match[0]}`, offset: offsetBase + match.index })
+    } else {
+      nodes.push({ kind: 'param', name, spec: inner.includes(',') ? inner.slice(inner.indexOf(',') + 1).trim() : '', raw: match[0] })
+    }
+    cursor = match.index + match[0].length
+  }
+  if (cursor < text.length) nodes.push({ kind: 'text', text: text.slice(cursor) })
+  return nodes
+}
+
+function tokenizeMybatis(sql) {
+  const tokens = []
+  let index = 0
+  let text = ''
+  const flush = (at) => {
+    if (text) tokens.push({ type: 'text', value: text, offset: at - text.length })
+    text = ''
+  }
+
+  while (index < sql.length) {
+    const ch = sql[index]
+    // 字符串/反引号里的 < > 不是标签；注释整段跳过
+    if (ch === "'" || ch === '"' || ch === '`') {
+      const close = sql.indexOf(ch, index + 1)
+      const end = close === -1 ? sql.length : close + 1
+      text += sql.slice(index, end)
+      index = end
+      continue
+    }
+    if (ch === '-' && sql[index + 1] === '-') {
+      const next = sql.indexOf('\n', index)
+      const end = next === -1 ? sql.length : next + 1
+      text += sql.slice(index, end)
+      index = end
+      continue
+    }
+    if (ch === '/' && sql[index + 1] === '*') {
+      const close = sql.indexOf('*/', index + 2)
+      const end = close === -1 ? sql.length : close + 2
+      text += sql.slice(index, end)
+      index = end
+      continue
+    }
+    if (ch === '<') {
+      const rest = sql.slice(index + 1, index + 12)
+      const tagMatch = /^(\/?)([A-Za-z][\w-]*)/.exec(rest)
+      if (tagMatch) {
+        let end = sql.indexOf('>', index)
+        if (end === -1) end = sql.length - 1
+        flush(index)
+        tokens.push({
+          type: 'tag', name: tagMatch[2].toLowerCase(), closing: tagMatch[1] === '/',
+          raw: sql.slice(index, end + 1), offset: index,
+        })
+        index = end + 1
+        continue
+      }
+    }
+    text += ch
+    index += 1
+  }
+  flush(sql.length)
+  return tokens
+}
+
+function parseMybatis(sql) {
+  const errors = []
+  const program = { kind: 'program', children: [] }
+  const stack = [program]
+  const top = () => stack[stack.length - 1]
+
+  for (const token of tokenizeMybatis(sql)) {
+    if (token.type === 'text') {
+      if (token.value.includes('${')) {
+        const at = token.offset + token.value.indexOf('${')
+        errors.push({ kind: 'dynamic', message: `不支持 \${} 原样输出：${sql.slice(at, sql.indexOf('}', at) + 1)}`, offset: at })
+      }
+      top().children.push(...splitText(token.value, errors, token.offset))
+      continue
+    }
+
+    const { name, closing, raw, offset } = token
+    if (closing) {
+      if (!MY_TAGS.includes(name)) {
+        errors.push({ kind: 'tag', message: `不支持的标签 </${name}>`, offset })
+        continue
+      }
+      // 找到最近的同名节点并闭合，中间的未闭合块报错
+      let depth = stack.length - 1
+      while (depth > 0 && stack[depth].kind !== name) depth -= 1
+      if (depth === 0) {
+        const open = stack.length > 1 ? `，当前未闭合：<${stack[stack.length - 1].kind}>` : ''
+        errors.push({ kind: 'tag', message: `闭合标签 </${name}> 没有对应的开始标签${open}`, offset })
+        continue
+      }
+      while (stack.length - 1 > depth) {
+        const unclosed = stack.pop()
+        errors.push({ kind: 'tag', message: `标签 <${unclosed.kind}> 没有闭合`, offset: unclosed.offset })
+      }
+      stack.pop()
+      continue
+    }
+
+    if (MY_UNSUPPORTED.includes(name)) {
+      errors.push({ kind: 'unsupported', message: `<${name}> 属于 B2 范围，当前只支持 if / choose / where / set / trim`, offset })
+      continue
+    }
+    if (!MY_TAGS.includes(name)) {
+      errors.push({ kind: 'tag', message: `不支持的标签 <${name}>`, offset })
+      continue
+    }
+
+    const attrs = parseAttrs(raw)
+    const node = { kind: name, id: nextId(), test: attrs.test || '', attrs, children: [], offset }
+    if (name === 'choose') {
+      node.whens = []
+      node.otherwise = null
+    }
+
+    if (name === 'when' || name === 'otherwise') {
+      const container = top()
+      if (container.kind !== 'choose') {
+        errors.push({ kind: 'tag', message: `<${name}> 只能出现在 <choose> 里`, offset })
+        continue
+      }
+      if (name === 'when') container.whens.push(node)
+      else container.otherwise = node
+      stack.push(node)
+      continue
+    }
+
+    if (name === 'if' && !node.test) {
+      errors.push({ kind: 'tag', message: '<if> 缺少 test 属性', offset })
+    }
+    if ((name === 'when') && !node.test) {
+      errors.push({ kind: 'tag', message: '<when> 缺少 test 属性', offset })
+    }
+
+    top().children.push(node)
+    stack.push(node)
+  }
+
+  while (stack.length > 1) {
+    const unclosed = stack.pop()
+    errors.push({ kind: 'tag', message: `标签 <${unclosed.kind}> 没有闭合`, offset: unclosed.offset })
+  }
+  return { program, errors }
+}
+
+function parseBeetl(sql) {
+  const errors = []
+  const program = { kind: 'program', children: [] }
+  const stack = [program]
+  const top = () => stack[stack.length - 1]
+  const lines = sql.split('\n')
+  let offset = 0
+
+  for (const line of lines) {
+    const offsetAt = offset
+    offset += line.length + 1
+    // -- @} 这种纯闭合行先处理，避免被当成普通注释
+    if (/^\s*--\s*@\s*\}\s*$/.test(line)) {
+      if (stack.length === 1) {
+        errors.push({ kind: 'tag', message: '多余的 -- @}', offset: offsetAt })
+      } else {
+        const closed = stack.pop()
+        if (closed.kind === 'else') stack.pop()
+      }
+      continue
+    }
+
+    const directive = /^\s*--\s*@\s*(if|else|for|trim)?\s*(.*?)\s*$/.exec(line)
+
+    if (!directive || !directive[1]) {
+      const trimLine = line
+      if (trimLine.includes('${')) {
+        const at = offsetAt + trimLine.indexOf('${')
+        errors.push({ kind: 'dynamic', message: 'BeetlSQL 的 ${} 是原样输出，本工具只填 #{}', offset: at })
+      }
+      top().children.push(...splitText(trimLine + '\n', errors, offsetAt))
+      continue
+    }
+
+    const [, keyword, rest] = directive
+    if (keyword === 'if') {
+      const test = /^\((.*)\)\s*\{?\s*$/.exec(rest)
+      const node = { kind: 'if', id: nextId(), test: test ? test[1].trim() : '', children: [], elseChildren: null, offset: offsetAt }
+      if (!test) errors.push({ kind: 'tag', message: '-- @if 缺少括号条件', offset: offsetAt })
+      top().children.push(node)
+      stack.push(node)
+      continue
+    }
+    if (keyword === 'else') {
+      const node = top()
+      if (node.kind !== 'if') {
+        errors.push({ kind: 'tag', message: '-- @else 只能跟在 -- @if 后', offset: offsetAt })
+        continue
+      }
+      node.elseChildren = []
+      node.elseNode = { kind: 'else', id: nextId(), children: node.elseChildren, offset: offsetAt }
+      stack.push(node.elseNode)
+      continue
+    }
+    // for / trim 指令：B2 范围，明确拒绝
+    errors.push({ kind: 'unsupported', message: `-- @${keyword} 属于 B2 范围，当前只支持 -- @if / -- @else`, offset: offsetAt })
+    // 仍然把块跳过，避免后续行被误当成内容
+    let depth = 1
+    while (depth > 0 && offset < sql.length) {
+      const nextBreak = sql.indexOf('\n', offset)
+      const segment = sql.slice(offset, nextBreak === -1 ? sql.length : nextBreak)
+      if (/^\s*--\s*@\s*(for|trim|if)\b/.test(segment)) depth += 1
+      if (/^\s*--\s*@\s*\}\s*$/.test(segment)) depth -= 1
+      offset = nextBreak === -1 ? sql.length : nextBreak + 1
+    }
+  }
+
+  while (stack.length > 1) {
+    const unclosed = stack.pop()
+    errors.push({ kind: 'tag', message: `-- @${unclosed.kind} 没有闭合`, offset: unclosed.offset })
+  }
+  return { program, errors }
+}
+
+export function parseTemplate(sql, mode = 'mybatis') {
+  seq = 0
+  const text = (sql || '').replace(/\r\n/g, '\n')
+  const result = mode === 'beetlsql' ? parseBeetl(text) : parseMybatis(text)
+  return { ok: result.errors.length === 0, program: result.program, errors: result.errors, mode, source: text }
+}
+
+// ------------------------------------------------------------ 条件求值
+
+function tokenizeExpr(expr) {
+  const tokens = []
+  const re = /\s*(?:(\d+(?:\.\d+)?)|('(?:''|[^'])*')|("(?:""|[^"])*")|(==|!=|>=|<=|&&|\|\||[<>!(),.])|([A-Za-z_$][\w$]*))/g
+  let match
+  let last = 0
+  while ((match = re.exec(expr)) !== null) {
+    if (match.index !== last && expr.slice(last, match.index).trim()) return null
+    last = match.index + match[0].length
+    if (match[1]) tokens.push({ type: 'num', value: match[1] })
+    else if (match[2] || match[3]) tokens.push({ type: 'str', value: match[2] ? match[2].slice(1, -1).replaceAll("''", "'") : match[3].slice(1, -1).replaceAll('""', '"') })
+    else if (match[4]) tokens.push({ type: 'op', value: match[4] })
+    else if (match[5]) tokens.push({ type: 'word', value: match[5] })
+  }
+  if (expr.slice(last).trim()) return null
+  return tokens
+}
+
+// 仅白名单语法可求值；其余返回 null 表示"看不懂"，调用方按 unknown 处理
+function parseExpr(expr) {
+  const tokens = tokenizeExpr(expr)
+  if (!tokens || !tokens.length) return null
+  let pos = 0
+  const peek = () => tokens[pos]
+  const eat = (value) => {
+    if (peek() && peek().value.toLowerCase() === value) {
+      pos += 1
+      return true
+    }
+    return false
+  }
+  const parseOr = () => {
+    let left = parseAnd()
+    if (!left) return null
+    while (peek() && (peek().value === '||' || peek().value.toLowerCase() === 'or')) {
+      pos += 1
+      const right = parseAnd()
+      if (!right) return null
+      left = { type: 'or', left, right }
+    }
+    return left
+  }
+  const parseAnd = () => {
+    let left = parseUnary()
+    if (!left) return null
+    while (peek() && (peek().value === '&&' || peek().value.toLowerCase() === 'and')) {
+      pos += 1
+      const right = parseUnary()
+      if (!right) return null
+      left = { type: 'and', left, right }
+    }
+    return left
+  }
+  const parseUnary = () => {
+    if (peek() && (peek().value === '!' || peek().value.toLowerCase() === 'not')) {
+      pos += 1
+      const inner = parseUnary()
+      return inner ? { type: 'not', inner } : null
+    }
+    if (peek() && peek().value === '(') {
+      pos += 1
+      const inner = parseOr()
+      if (!inner || !eat(')')) return null
+      return inner
+    }
+    return parseComparison()
+  }
+  const parseComparison = () => {
+    const left = parseOperand()
+    if (!left) return null
+    if (peek() && peek().type === 'op' && ['==', '!=', '>', '<', '>=', '<='].includes(peek().value)) {
+      const op = peek().value
+      pos += 1
+      const right = parseOperand()
+      if (!right) return null
+      return { type: 'cmp', op, left, right }
+    }
+    return left
+  }
+  const parseOperand = () => {
+    const token = peek()
+    if (!token) return null
+    if (token.type === 'str') { pos += 1; return { type: 'lit', value: token.value } }
+    if (token.type === 'num') { pos += 1; return { type: 'lit', value: Number(token.value) } }
+    if (token.type === 'word') {
+      const word = token.value
+      if (['null'].includes(word.toLowerCase())) { pos += 1; return { type: 'lit', value: null } }
+      if (['true', 'false'].includes(word.toLowerCase())) { pos += 1; return { type: 'lit', value: word.toLowerCase() === 'true' } }
+      pos += 1
+      if (peek() && peek().value === '(') {
+        if (!FUNCTIONS.has(word.toLowerCase())) return null
+        pos += 1
+        const args = []
+        if (peek() && peek().value !== ')') {
+          const arg = parseOr()
+          if (!arg) return null
+          args.push(arg)
+        }
+        if (!eat(')')) return null
+        return { type: 'call', name: word.toLowerCase(), args }
+      }
+      // a.b() 形式（List.size() 之类）
+      let path = word
+      while (peek() && peek().value === '.') {
+        pos += 1
+        const prop = peek()
+        if (!prop || prop.type !== 'word') return null
+        pos += 1
+        path += `.${prop.value}`
+      }
+      if (peek() && peek().value === '(') {
+        if (!path.toLowerCase().endsWith('.size') && !path.toLowerCase().endsWith('.length')) return null
+        pos += 1
+        if (!eat(')')) return null
+        return { type: 'call', name: 'size', args: [{ type: 'path', path: path.replace(/\.(size|length)$/i, '') }] }
+      }
+      return { type: 'path', path }
+    }
+    return null
+  }
+
+  const ast = parseOr()
+  if (!ast || pos !== tokens.length) return null
+  return ast
+}
+
+const UNKNOWN = { state: 'unknown' }
+const known = (value) => ({ state: 'known', value })
+
+function resolvePath(path, ctx) {
+  const base = path.split('.')[0]
+  const entry = ctx.values?.[base]
+  // 参数没填就没有可信取值，一律 unknown，不拿 null 冒充
+  if (!entry) return UNKNOWN
+  if (entry.type === 'null') return path.includes('.') ? UNKNOWN : known(null)
+  if (path.includes('.')) return UNKNOWN
+  if (entry.type === 'number') {
+    const num = Number(entry.value)
+    return Number.isFinite(num) ? known(num) : UNKNOWN
+  }
+  if (entry.type === 'boolean') {
+    return known(entry.value === 'true' || entry.value === 'TRUE' || entry.value === true)
+  }
+  return known(String(entry.value ?? ''))
+}
+
+function evalNode(node, ctx) {
+  switch (node.type) {
+    case 'lit':
+      return known(node.value)
+    case 'path':
+      return resolvePath(node.path, ctx)
+    case 'call': {
+      const name = node.name
+      if (name === 'size') {
+        const inner = evalNode(node.args[0], ctx)
+        if (inner.state !== 'known') return UNKNOWN
+        const value = inner.value
+        if (typeof value === 'string') return known(value.length)
+        if (Array.isArray(value)) return known(value.length)
+        return value === null ? known(0) : UNKNOWN
+      }
+      const inner = evalNode(node.args[0], ctx)
+      if (inner.state !== 'known') return UNKNOWN
+      const value = inner.value
+      const empty = value === null || value === undefined || value === ''
+      if (name === 'isempty' || name === 'isblank') return known(empty)
+      if (name === 'notempty') return known(!empty)
+      return UNKNOWN
+    }
+    case 'not': {
+      const inner = evalNode(node.inner, ctx)
+      if (inner.state !== 'known') return UNKNOWN
+      return known(!inner.value)
+    }
+    case 'and': {
+      const left = evalNode(node.left, ctx)
+      if (left.state === 'known' && !left.value) return known(false)
+      const right = evalNode(node.right, ctx)
+      if (right.state === 'known' && !right.value) return known(false)
+      if (left.state === 'known' && right.state === 'known') return known(true)
+      return UNKNOWN
+    }
+    case 'or': {
+      const left = evalNode(node.left, ctx)
+      if (left.state === 'known' && left.value) return known(true)
+      const right = evalNode(node.right, ctx)
+      if (right.state === 'known' && right.value) return known(true)
+      if (left.state === 'known' && right.state === 'known') return known(false)
+      return UNKNOWN
+    }
+    case 'cmp': {
+      const left = evalNode(node.left, ctx)
+      const right = evalNode(node.right, ctx)
+      if (left.state !== 'known' || right.state !== 'known') return UNKNOWN
+      const a = left.value
+      const b = right.value
+      switch (node.op) {
+        case '==': return known(a === b)
+        case '!=': return known(a !== b)
+        case '>': return known(a > b)
+        case '<': return known(a < b)
+        case '>=': return known(a >= b)
+        case '<=': return known(a <= b)
+        default: return UNKNOWN
+      }
+    }
+    default:
+      return UNKNOWN
+  }
+}
+
+export function evaluateCondition(test, values) {
+  const ast = parseExpr((test || '').trim())
+  if (!ast) return { state: 'unknown', reason: '表达式不在白名单内' }
+  const result = evalNode(ast, { values })
+  return result.state === 'known'
+    ? { state: result.value ? 'true' : 'false', reason: '按已填参数求值' }
+    : { state: 'unknown', reason: '含未填参数或无法判定' }
+}
+
+export { parseExpr as parseCondition }
+
+// ------------------------------------------------------------ 渲染
+
+function stripLeading(text, pattern) {
+  let result = text.replace(/^\s+/, '')
+  let guard = 0
+  while (pattern.test(result) && guard < 20) {
+    result = result.replace(pattern, '')
+    result = result.replace(/^\s+/, '')
+    guard += 1
+  }
+  return result
+}
+
+export function renderTemplate(parsed, options = {}) {
+  const ctx = {
+    values: options.values || {},
+    decisions: options.decisions || {},
+    mode: parsed.mode,
+  }
+  const errors = []
+  const assumptions = []
+
+  const renderChildren = (children) => (children || []).map(renderNode).join('')
+
+  function renderNode(node) {
+    if (node.kind === 'text') return node.text
+    if (node.kind === 'param') {
+      const entry = ctx.values[node.name]
+      if (!entry) {
+        errors.push({ kind: 'value', message: `参数 ${node.name} 还没选类型和填值` })
+        return node.raw
+      }
+      const literal = literalOf(entry.type, entry.value)
+      if (!literal.ok) {
+        errors.push({ kind: 'value', message: `参数 ${node.name}：${literal.message}` })
+        return node.raw
+      }
+      return literal.text
+    }
+
+    if (node.kind === 'if') {
+      const verdict = evaluateCondition(node.test, ctx.values)
+      let keep
+      if (Object.hasOwn(ctx.decisions, node.id)) {
+        keep = Boolean(ctx.decisions[node.id])
+        assumptions.push({ id: node.id, test: node.test, state: verdict.state, action: keep ? 'keep' : 'drop', manual: true })
+      } else if (verdict.state === 'unknown') {
+        keep = false
+        assumptions.push({ id: node.id, test: node.test, state: 'unknown', action: 'drop', manual: false })
+      } else {
+        keep = verdict.state === 'true'
+        assumptions.push({ id: node.id, test: node.test, state: verdict.state, action: keep ? 'keep' : 'drop', manual: false })
+      }
+      return keep ? renderChildren(node.children) : renderChildren(node.elseChildren || [])
+    }
+
+    if (node.kind === 'choose') {
+      const whens = node.whens || []
+      let selected = null
+      let unknownSeen = false
+      for (const when of whens) {
+        const verdict = evaluateCondition(when.test, ctx.values)
+        if (verdict.state === 'true') { selected = when; break }
+        if (verdict.state === 'unknown') unknownSeen = true
+      }
+      if (!selected) {
+        if (Object.hasOwn(ctx.decisions, node.id)) {
+          const index = ctx.decisions[node.id]
+          selected = index === 'otherwise' ? node.otherwise : whens[index]
+          assumptions.push({ id: node.id, test: 'choose', state: 'unknown', action: String(index), manual: true })
+        } else {
+          if (unknownSeen) {
+            assumptions.push({ id: node.id, test: 'choose', state: 'unknown', action: 'otherwise', manual: false })
+          }
+          selected = node.otherwise
+        }
+      }
+      if (!selected) {
+        assumptions.push({ id: node.id, test: 'choose', state: 'none', action: 'drop', manual: false })
+        return ''
+      }
+      return renderChildren(selected.children)
+    }
+
+    if (node.kind === 'where') {
+      const inner = stripLeading(renderChildren(node.children), /^(and|or)\b\s*/i).trim()
+      if (!inner) return ''
+      return `WHERE ${inner}`
+    }
+
+    if (node.kind === 'set') {
+      const inner = renderChildren(node.children).trim().replace(/,\s*$/, '')
+      if (!inner) return ''
+      return `SET ${inner}`
+    }
+
+    if (node.kind === 'trim') {
+      let inner = renderChildren(node.children)
+      const prefixOverrides = (node.attrs?.prefixOverrides || node.attrs?.prefixoverrides || '').split('|').filter(Boolean)
+      for (const token of prefixOverrides) {
+        const re = new RegExp(`^\\s*${token.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`, 'i')
+        inner = inner.replace(re, '')
+      }
+      const suffixOverrides = (node.attrs?.suffixOverrides || node.attrs?.suffixoverrides || '').split('|').filter(Boolean)
+      for (const token of suffixOverrides) {
+        const re = new RegExp(`${token.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*$`, 'i')
+        inner = inner.replace(re, '')
+      }
+      inner = inner.trim()
+      if (!inner) return ''
+      const prefix = node.attrs?.prefix || ''
+      const suffix = node.attrs?.suffix || ''
+      const gap = prefix && !/^\s/.test(inner) ? ' ' : ''
+      return `${prefix}${gap}${inner}${suffix}`
+    }
+
+    if (node.kind === 'when' || node.kind === 'otherwise') {
+      return renderChildren(node.children)
+    }
+
+    return ''
+  }
+
+  const sql = renderChildren(parsed.program?.children || [])
+  return {
+    ok: errors.length === 0,
+    sql: errors.length ? '' : sql.trim(),
+    errors,
+    assumptions,
+    conditions: assumptions.map((item) => ({ ...item })),
+  }
+}

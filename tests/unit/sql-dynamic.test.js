@@ -1,0 +1,294 @@
+import { describe, expect, it } from 'vitest'
+import { evaluateCondition, parseCondition, parseTemplate, renderTemplate } from '../../src/pages/sqlDynamic.js'
+
+const v = (type, value) => ({ type, value })
+
+const run = (sql, values = {}, options = {}, mode = 'mybatis') => {
+  const parsed = parseTemplate(sql, mode)
+  return { parsed, ...renderTemplate(parsed, { values, ...options }) }
+}
+
+describe('解析：MyBatis', () => {
+  it('if / where / set / trim / choose 能正常嵌套', () => {
+    const sql = `SELECT 1
+<where>
+  <if test="a != null">AND a = #{a}</if>
+  <choose>
+    <when test="b == 1">AND b = 1</when>
+    <otherwise>AND b = 2</otherwise>
+  </choose>
+</where>`
+    const parsed = parseTemplate(sql, 'mybatis')
+    expect(parsed.ok).toBe(true)
+    const kinds = parsed.program.children.filter((node) => node.kind !== 'text').map((node) => node.kind)
+    expect(kinds).toEqual(['where'])
+  })
+
+  it('未闭合、多余闭合、错位闭合都报错并带位置', () => {
+    expect(parseTemplate('<if test="a">x', 'mybatis').errors[0].message).toContain('没有闭合')
+    expect(parseTemplate('x</if>', 'mybatis').errors[0].message).toContain('没有对应的开始标签')
+    const mismatch = parseTemplate('<if test="a"></where>', 'mybatis').errors.map((item) => item.message).join('|')
+    expect(mismatch).toContain('没有对应的开始标签')
+    expect(mismatch).toContain('没有闭合')
+  })
+
+  it('缺 test 的 if 直接拒绝', () => {
+    expect(parseTemplate('<if>x</if>', 'mybatis').errors[0].message).toContain('缺少 test')
+  })
+
+  it('foreach / include / bind 明确划到 B2', () => {
+    for (const tag of ['<foreach collection="l" item="i">#{i}</foreach>', '<include refid="x"/>', '<bind name="x" value="1"/>']) {
+      const parsed = parseTemplate(tag, 'mybatis')
+      expect(parsed.ok).toBe(false)
+      expect(parsed.errors[0].message).toContain('B2')
+    }
+  })
+
+  it('${} 与未知标签都拒绝', () => {
+    expect(parseTemplate('SELECT ${t}', 'mybatis').errors[0].message).toContain('${}')
+    expect(parseTemplate('<foo>x</foo>', 'mybatis').errors[0].message).toContain('不支持')
+  })
+})
+
+describe('解析：BeetlSQL', () => {
+  it('-- @if / -- @else / -- @} 结构与分支都正确', () => {
+    const sql = 'SELECT 1\n-- @if(!isEmpty(name)){\n AND name = #{name}\n-- @else{\n AND name IS NULL\n-- @}'
+    const parsed = parseTemplate(sql, 'beetlsql')
+    expect(parsed.ok).toBe(true)
+    const ifNode = parsed.program.children.find((node) => node.kind === 'if')
+    expect(ifNode.test).toBe('!isEmpty(name)')
+    expect(ifNode.children.length).toBeGreaterThan(0)
+    expect(ifNode.elseChildren.length).toBeGreaterThan(0)
+  })
+
+  it('-- @if 带空格、-- @ } 都能识别', () => {
+    const parsed = parseTemplate('-- @ if(a){\nX\n-- @ }', 'beetlsql')
+    expect(parsed.ok).toBe(true)
+  })
+
+  it('-- @for / -- @trim 划到 B2', () => {
+    for (const head of ['-- @for(item in list){', '-- @trim(){']) {
+      const parsed = parseTemplate(`${head}\n  X\n-- @}`, 'beetlsql')
+      expect(parsed.ok).toBe(false)
+      expect(parsed.errors[0].message).toContain('B2')
+    }
+  })
+
+  it('字符串里的 -- @ 不当指令', () => {
+    const parsed = parseTemplate("SELECT '-- @if(x){' AS a\n-- @if(y){\n-- @}", 'beetlsql')
+    expect(parsed.ok).toBe(true)
+  })
+})
+
+describe('条件求值：白名单与三值', () => {
+  it('null / 空串判断', () => {
+    expect(evaluateCondition('a != null', { a: v('string', '') }).state).toBe('true')
+    expect(evaluateCondition('a == null', { a: v('null', '') }).state).toBe('true')
+    expect(evaluateCondition("a != ''", { a: v('string', 'x') }).state).toBe('true')
+    expect(evaluateCondition("a == ''", { a: v('string', '') }).state).toBe('true')
+  })
+
+  it('数字比较与字符串比较', () => {
+    expect(evaluateCondition('status == 1', { status: v('number', '1') }).state).toBe('true')
+    expect(evaluateCondition('amount > 100', { amount: v('number', '101') }).state).toBe('true')
+    expect(evaluateCondition("type == 'A'", { type: v('string', 'A') }).state).toBe('true')
+    expect(evaluateCondition("type == 'A'", { type: v('string', 'B') }).state).toBe('false')
+  })
+
+  it('and / or / not 的三值短路', () => {
+    const mixed = { a: v('number', '0') }
+    // a == 1 为 false，b 未知：false and unknown -> false
+    expect(evaluateCondition('a == 1 and b != null', mixed).state).toBe('false')
+    // a == 0 为 true，or 直接为 true
+    expect(evaluateCondition('a == 0 or b != null', mixed).state).toBe('true')
+    expect(evaluateCondition('not (a == 1)', mixed).state).toBe('true')
+  })
+
+  it('白名单外的表达式一律 unknown', () => {
+    for (const expr of ["name.startsWith('x')", 'a + 1 > 2', 'a == b == c', 'getStatus() == 1']) {
+      expect(evaluateCondition(expr, {}).state).toBe('unknown')
+    }
+  })
+
+  it('isEmpty / isBlank / notEmpty', () => {
+    expect(evaluateCondition('isEmpty(a)', { a: v('string', '') }).state).toBe('true')
+    expect(evaluateCondition('isBlank(a)', { a: v('null', '') }).state).toBe('true')
+    expect(evaluateCondition('notEmpty(a)', { a: v('string', 'x') }).state).toBe('true')
+  })
+
+  it('集合 size 没有可建模的集合时是 unknown', () => {
+    expect(evaluateCondition('list.size() > 0', {}).state).toBe('unknown')
+  })
+
+  it('parseCondition 对合法表达式给出 AST，对非法返回 null', () => {
+    expect(parseCondition('a != null')).not.toBeNull()
+    expect(parseCondition('a >= b and c')).not.toBeNull()
+    expect(parseCondition('a = ')).toBeNull()
+  })
+})
+
+describe('渲染：if / choose', () => {
+  it('条件为 true 保留、false 删除、unknown 默认删除并记假设', () => {
+    const sql = `<if test="a == 1">KEEP-A</if><if test="b != null">KEEP-B</if><if test="c == 1">KEEP-C</if>`
+    const out = run(sql, { a: v('number', '1'), b: v('string', ''), c: v('number', '0') })
+    // b != null 为 true；c 已知 false
+    expect(out.sql).toBe('KEEP-AKEEP-B')
+    expect(out.assumptions.map((item) => [item.test, item.action])).toEqual([
+      ['a == 1', 'keep'], ['b != null', 'keep'], ['c == 1', 'drop'],
+    ])
+  })
+
+  it('unknown 条件可以用 decisions 手动保留', () => {
+    const parsed = parseTemplate('<if test="x.missing() == 1">KEEP</if>', 'mybatis')
+    const conditionId = parsed.program.children.find((node) => node.kind === 'if').id
+    const out = renderTemplate(parsed, { values: {}, decisions: { [conditionId]: true } })
+    expect(out.sql).toBe('KEEP')
+    expect(out.assumptions[0]).toMatchObject({ state: 'unknown', manual: true, action: 'keep' })
+  })
+
+  it('choose 取第一个成立的分支，否则走 otherwise', () => {
+    const sql = `<choose>
+<when test="a == 1">A</when>
+<when test="b == 1">B</when>
+<otherwise>C</otherwise>
+</choose>`
+    expect(run(sql, { a: v('number', '0'), b: v('number', '1') }).sql).toBe('B')
+    expect(run(sql, { a: v('number', '0'), b: v('number', '0') }).sql).toBe('C')
+  })
+
+  it('choose 全部 unknown 时走 otherwise 并标注', () => {
+    const sql = '<choose><when test="a.b() == 1">A</when><otherwise>C</otherwise></choose>'
+    const out = run(sql, {})
+    expect(out.sql).toBe('C')
+    expect(out.assumptions[0]).toMatchObject({ state: 'unknown' })
+  })
+})
+
+describe('渲染：where / set / trim 收敛', () => {
+  it('where 去掉前导 AND/OR，全空则整段省略', () => {
+    const sql = `SELECT 1 FROM t<where><if test="a == 1"> AND a = #{a}</if></where>`
+    expect(run(sql, { a: v('number', '1') }).sql).toBe('SELECT 1 FROM tWHERE a = 1')
+    expect(run(sql, { a: v('number', '2') }).sql).toBe('SELECT 1 FROM t')
+  })
+
+  it('where 里 OR 同样被去掉，且只去掉开头的', () => {
+    const sql = `SELECT 1 FROM t<where> OR a = #{a} OR b = #{b}</where>`
+    expect(run(sql, { a: v('number', '1'), b: v('number', '2') }).sql).toBe('SELECT 1 FROM tWHERE a = 1 OR b = 2')
+  })
+
+  it('set 去掉尾部逗号，空则省略', () => {
+    const sql = 'UPDATE t<set><if test="a == 1">a = #{a},</if></set>'
+    expect(run(sql, { a: v('number', '1') }).sql).toBe('UPDATE tSET a = 1')
+    expect(run(sql, { a: v('number', '2') }).sql).toBe('UPDATE t')
+  })
+
+  it('trim 的 prefix / suffix / overrides', () => {
+    const sql = `<trim prefix="WHERE" prefixOverrides="AND |OR "> AND a = #{a} AND b = #{b}</trim>`
+    const out = run(sql, { a: v('number', '1'), b: v('number', '2') })
+    expect(out.sql).toBe('WHERE a = 1 AND b = 2')
+
+    const trailing = '<trim suffix=")" suffixOverrides=",">a, b,</trim>'
+    expect(run(trailing, {}).sql).toBe('a, b)')
+  })
+})
+
+describe('渲染：参数与错误', () => {
+  it('参数按类型回填，字符串转义、数字保原文', () => {
+    const sql = 'SELECT #{s}, #{n}'
+    const out = run(sql, { s: v('string', "O'Reilly"), n: v('number', '123') })
+    expect(out.sql).toBe("SELECT 'O''Reilly', 123")
+  })
+
+  it('缺参数时整体不出 SQL', () => {
+    const out = run('SELECT #{a}, #{b}', { a: v('number', '1') })
+    expect(out.ok).toBe(false)
+    expect(out.sql).toBe('')
+    expect(out.errors[0].message).toContain('b')
+  })
+
+  it('嵌套 if 与参数共存', () => {
+    const sql = `<if test="a == 1"><if test="b == 1">#{a}-#{b}</if></if>`
+    expect(run(sql, { a: v('number', '1'), b: v('number', '1') }).sql).toBe('1-1')
+    expect(run(sql, { a: v('number', '1'), b: v('number', '2') }).sql).toBe('')
+  })
+})
+
+describe('渲染：BeetlSQL', () => {
+  it('if / else 按条件切换', () => {
+    const sql = 'SELECT 1\n-- @if(!isEmpty(name)){\nAND name = #{name}\n-- @else{\nAND name IS NULL\n-- @}'
+    const a = run(sql, { name: v('string', 'x') }, {}, 'beetlsql')
+    const b = run(sql, { name: v('string', '') }, {}, 'beetlsql')
+    expect(a.sql).toContain("AND name = 'x'")
+    expect(a.sql).not.toContain('IS NULL')
+    expect(b.sql).toContain('AND name IS NULL')
+  })
+
+  it('Beetl 未知条件同样走开关，不猜', () => {
+    const sql = 'SELECT 1\n-- @if(user.dept() > 0){\nAND 1=1\n-- @}'
+    const parsed = parseTemplate(sql, 'beetlsql')
+    expect(parsed.ok).toBe(true)
+    const out = renderTemplate(parsed, { values: {} })
+    expect(out.sql).toBe('SELECT 1')
+    expect(out.assumptions[0].state).toBe('unknown')
+  })
+})
+
+describe('边界：不误伤、可回溯', () => {
+  it('引号里的 <if> 只是文本，不参与解析', () => {
+    const parsed = parseTemplate("SELECT '<if test=\"x\">' AS s\n<if test=\"a == 1\">AND a = #{a}</if>", 'mybatis')
+    expect(parsed.ok).toBe(true)
+  })
+
+  it('比较符后面直接跟字母会被当成标签并报错（宁可报错不猜）', () => {
+    const parsed = parseTemplate('SELECT a<b FROM t', 'mybatis')
+    expect(parsed.ok).toBe(false)
+  })
+
+  it('比较符后带空格能正常保留', () => {
+    expect(run('SELECT a < #{b}', { b: v('number', '3') }).sql).toBe('SELECT a < 3')
+  })
+
+  it('带点的参数名按原名回填，不改写', () => {
+    const out = run('SELECT #{user.id}', { 'user.id': v('number', '7') })
+    expect(out.sql).toBe('SELECT 7')
+  })
+
+  it('choose 可以按 decisions 指定分支索引或 otherwise', () => {
+    const sql = '<choose><when test="a.b() == 1">A</when><otherwise>C</otherwise></choose>'
+    const parsed = parseTemplate(sql, 'mybatis')
+    const id = parsed.program.children.find((node) => node.kind === 'choose').id
+    expect(renderTemplate(parsed, { values: {}, decisions: { [id]: 'otherwise' } }).sql).toBe('C')
+    expect(renderTemplate(parsed, { values: {}, decisions: { [id]: 0 } }).sql).toBe('A')
+  })
+
+  it('where 连续多个 AND 只吞开头的，保留正文里的', () => {
+    const sql = 'SELECT 1<where> AND a = #{a} AND b = #{b}</where>'
+    expect(run(sql, { a: v('number', '1'), b: v('number', '2') }).sql).toBe('SELECT 1WHERE a = 1 AND b = 2')
+  })
+
+  it('trim 内容为空时整体省略，不输出孤儿 prefix', () => {
+    const sql = '<trim prefix="WHERE" prefixOverrides="AND "><if test="a == 1">AND a = #{a}</if></trim>'
+    expect(run(sql, { a: v('number', '2') }).sql).toBe('')
+  })
+
+  it('布尔类型参与条件求值', () => {
+    expect(evaluateCondition('enabled == true', { enabled: v('boolean', 'true') }).state).toBe('true')
+    expect(evaluateCondition('enabled != true', { enabled: v('boolean', 'false') }).state).toBe('true')
+  })
+
+  it('Beetl 文本里的 ${} 报错而不是原样输出', () => {
+    const parsed = parseTemplate('SELECT ${col}\n-- @if(a == 1){\nAND 1=1\n-- @}', 'beetlsql')
+    expect(parsed.ok).toBe(false)
+    expect(parsed.errors[0].message).toContain('原样输出')
+  })
+
+  it('假设清单覆盖每个条件节点，manual 标记可区分', () => {
+    const sql = '<if test="a == 1">A</if><if test="b.c() == 1">B</if>'
+    const parsed = parseTemplate(sql, 'mybatis')
+    const ids = parsed.program.children.filter((node) => node.kind === 'if').map((node) => node.id)
+    const out = renderTemplate(parsed, { values: { a: v('number', '1') }, decisions: { [ids[1]]: true } })
+    expect(out.assumptions).toHaveLength(2)
+    expect(out.assumptions[0].manual).toBe(false)
+    expect(out.assumptions[1].manual).toBe(true)
+  })
+})
