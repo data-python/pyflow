@@ -5,7 +5,7 @@
   "type": "module",
   "description": "pyflow(常用Python脚本集的界面执行器)",
   "author": "luo0412",
-  "license": "UNLICENSED",
+  "license": "MIT",
   "packageManager": "pnpm@12.4.1",
   "scripts": {
     "init": "pnpm install && run-script-os",

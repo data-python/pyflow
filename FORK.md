@@ -1,6 +1,6 @@
 # Fork 前提示
 
-pyflow 不是纯 MIT 代码：自身代码的授权以根目录 [LICENSE](LICENSE) 为准，二进制产物还叠加 Qt / PySide6 的 LGPL-3.0。本文件只汇总第三方组件的合规注意点，不构成额外授权。
+pyflow 自身代码按 MIT 许可发布（见根目录 [LICENSE](LICENSE)）；二进制产物还叠加 Qt / PySide6 的 LGPL-3.0。本文件只汇总第三方组件的合规注意点，不构成额外授权。
 
 只 fork 源码、不再分发二进制时，通常只需保留版权与许可声明；一旦分发产物，下面的 LGPL 义务就要一并满足。
 
@@ -17,4 +17,4 @@ pyflow 不是纯 MIT 代码：自身代码的授权以根目录 [LICENSE](LICENS
 
 - 完整清单、版本、二进制位置和替换步骤见 [pyapp/licenses/THIRD-PARTY.md](pyapp/licenses/THIRD-PARTY.md)。
 - 分发产物时不要删除 `pyapp/licenses/THIRD-PARTY.md`、`LGPL-3.0-only.txt`、`GPL-3.0-only.txt`。
-- 如果你修改并分发 pyflow 代码本身，先确认 [LICENSE](LICENSE) 是否允许；第三方许可不会替代 pyflow 代码授权。
+- 修改并分发 pyflow 代码本身时，保留根目录 [LICENSE](LICENSE) 与版权声明；第三方许可不会替代 pyflow 代码授权。
