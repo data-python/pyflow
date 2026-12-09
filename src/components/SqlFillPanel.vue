@@ -116,6 +116,7 @@
             <div class="result-actions"><span class="live-status" :class="{ invalid: !result.ok }">{{ liveStatus }}</span><Button type="text" size="small" :disabled="!output" @click="copyText(output)">复制结果</Button></div>
           </header>
           <div v-if="output && identifierUsed" class="identifier-warning" role="alert">本 SQL 含原样插入的标识符（identifier），未加引号、未转义；执行前请自查。</div>
+          <div v-if="output && backslashUsed" class="identifier-warning" role="alert">字符串值含反斜杠：MySQL 默认模式会把 \ 当转义符（NO_BACKSLASH_ESCAPES=OFF 时值会变），本工具不自动转义。</div>
           <pre v-if="output" class="result-sql code-surface" aria-label="填充结果" data-testid="sql-output"><span v-for="(token, index) in highlight(output)" :key="index" :class="token.kind">{{ token.text }}</span></pre>
           <div v-if="dynamicMode && output && dynamicResult.assumptions.length" class="assumption-list" aria-label="假设清单">
             <strong>假设清单</strong>
@@ -393,6 +394,7 @@ const resultParams = computed(() => dynamicMode.value
   ? (dynamicResult.value.segments || []).filter(part => part.kind === 'param' && part.entry).map(part => part.entry)
   : (scan.value.params || []).map(param => values[param.name]).filter(Boolean))
 const identifierUsed = computed(() => resultParams.value.some(entry => entry.type === 'identifier' && String(entry.value ?? '').trim()))
+const backslashUsed = computed(() => resultParams.value.some(entry => entry.type === 'string' && String(entry.value ?? '').includes('\\')))
 const resultErrors = computed(() => dynamicMode.value ? dynamicResult.value.errors : result.value.errors)
 const liveStatus = computed(() => {
   const ready = dynamicMode.value ? dynamicResult.value.ok : result.value.ok

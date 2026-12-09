@@ -20,6 +20,13 @@ const output = () => document.querySelector('[data-testid=sql-output]')?.textCon
 const input = name => document.querySelector(`.inline-sql input[aria-label="${name}"]`)
 
 describe.each([['MyBatis', MybatisPage], ['BeetlSQL', BeetlPage]])('%s 挖空填参页', (_, Page) => {
+  it('字符串含反斜杠时提示 MySQL 转义风险', async () => {
+    renderPage(Page)
+    const field = input('displayName')
+    await fireEvent.input(field, { target: { value: 'C:\\temp' } })
+    expect(document.querySelector('.identifier-warning')?.textContent).toContain('反斜杠')
+  })
+
   it('默认展示增删改查与显式预填值，不用再点击生成', () => {
     renderPage(Page)
     expect(output()).toContain('SELECT id, user_name, enabled FROM sys_user')
