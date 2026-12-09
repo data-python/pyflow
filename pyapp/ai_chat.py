@@ -4,17 +4,19 @@
 FilePath: pyapp/ai_chat.py
 Description: DeepSeek 后端代理
 
-API key 只留在 Python 进程的环境变量里，前端通过 pywebview 的 aiChat()
-调用，不接触 key。请求使用非流式 chat/completions，超时和输入长度都设硬上限。
+API key 只留在 Python 进程/设置页写入的本地加密配置里，前端通过 pywebview
+的 aiChat() 调用，不接触 key。请求使用非流式 chat/completions，超时和输入长度
+都设硬上限。
 '''
 
-import os
 import time
 
 import requests
 
-DEFAULT_BASE = 'https://api.deepseek.com'
-DEFAULT_MODEL = 'deepseek-chat'
+import ai_settings
+
+DEFAULT_BASE = ai_settings.DEFAULT_BASE
+DEFAULT_MODEL = ai_settings.DEFAULT_MODEL
 MAX_MESSAGES = 20
 MAX_CONTENT_CHARS = 4000
 MAX_TOTAL_CHARS = 16000
@@ -35,35 +37,21 @@ class ChatError(Exception):
         self.message = message
 
 
-def _env(name, *aliases):
-    for key in (name, *aliases):
-        value = os.environ.get(key)
-        if value:
-            return value.strip()
-    return ''
-
-
 def config():
-    '''当前生效的代理配置；只返回非敏感字段，永远不返回 key。'''
-    key = _env('PYFLOW_DEEPSEEK_KEY', 'DEEPSEEK_API_KEY')
-    base = _env('PYFLOW_DEEPSEEK_BASE', 'DEEPSEEK_BASE_URL') or DEFAULT_BASE
-    model = _env('PYFLOW_DEEPSEEK_MODEL', 'DEEPSEEK_MODEL') or DEFAULT_MODEL
-    return {
-        'key': key,
-        'base': base.rstrip('/'),
-        'model': model,
-        'configured': bool(key),
-    }
+    '''当前生效的代理配置（内部用，含明文 key）；前端只能拿 status()。'''
+    return ai_settings.effective_config()
 
 
 def status():
-    cfg = config()
-    return {
-        'ok': True,
-        'configured': cfg['configured'],
-        'baseUrl': cfg['base'],
-        'model': cfg['model'],
-    }
+    return ai_settings.status()
+
+
+def save_settings(payload):
+    return ai_settings.save(payload)
+
+
+def clear_settings():
+    return ai_settings.clear()
 
 
 def _validate_messages(payload):
@@ -116,8 +104,8 @@ def chat(payload):
         return {
             'ok': False,
             'error': {
-                'code': 'NO_KEY',
-                'message': '后端未配置 DeepSeek key，请设置环境变量 DEEPSEEK_API_KEY',
+                'code': 'CONFIG_ERROR' if cfg.get('error') else 'NO_KEY',
+                'message': cfg.get('error') or '尚未配置 DeepSeek API key，请在“应用设置”中填写',
             },
         }
 

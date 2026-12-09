@@ -2,9 +2,15 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import AssistantChat from '../../src/components/AssistantChat.vue'
 
-const mountChat = () => mount(AssistantChat, { attachTo: document.body })
+const wrappers = []
+const mountChat = () => {
+  const wrapper = mount(AssistantChat, { attachTo: document.body })
+  wrappers.push(wrapper)
+  return wrapper
+}
 
 afterEach(() => {
+  wrappers.splice(0).forEach((wrapper) => wrapper.unmount())
   delete window.pywebview
 })
 
@@ -45,9 +51,32 @@ describe('AssistantChat', () => {
     const wrapper = mountChat()
     await flushPromises()
 
-    expect(wrapper.text()).toContain('后端未配置 DeepSeek key')
+    expect(wrapper.text()).toContain('尚未配置 DeepSeek API key')
     expect(wrapper.get('textarea').attributes('disabled')).toBeDefined()
     expect(wrapper.get('.assistant-chat__send').attributes('disabled')).toBeDefined()
+
+    await wrapper.get('.assistant-chat__settings').trigger('click')
+    expect(wrapper.emitted('settings')).toHaveLength(1)
+  })
+
+  it('设置保存后通过事件重新读取状态', async () => {
+    const aiStatus = vi.fn()
+      .mockResolvedValueOnce({ ok: true, configured: false })
+      .mockResolvedValueOnce({ ok: true, configured: true, keySource: 'local' })
+    window.pywebview = {
+      api: { aiStatus, aiChat: vi.fn() },
+    }
+
+    const wrapper = mountChat()
+    await flushPromises()
+    expect(wrapper.get('textarea').attributes('disabled')).toBeDefined()
+
+    window.dispatchEvent(new CustomEvent('pyflow:ai-config-changed'))
+    await flushPromises()
+
+    expect(aiStatus.mock.calls.length).toBeGreaterThanOrEqual(2)
+    expect(wrapper.get('textarea').attributes('disabled')).toBeUndefined()
+    expect(wrapper.text()).not.toContain('尚未配置 DeepSeek API key')
   })
 
   it('代理返回错误时展示错误并保留输入内容', async () => {

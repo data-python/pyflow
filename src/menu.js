@@ -1,5 +1,9 @@
 export default [
   {
+    name: 'Settings',
+    title: '[0-4]应用设置',
+  },
+  {
     name: 'SysInfo',
     title: '[0-5]系统信息',
     // show: false,

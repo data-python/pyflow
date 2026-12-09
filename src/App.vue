@@ -41,8 +41,8 @@
       <router-view></router-view>
     </LayoutContent>
 
-    <FloatingDrawer title="PyFlow 助手" button-label="打开助手">
-      <AssistantChat />
+    <FloatingDrawer ref="assistantDrawer" title="PyFlow 助手" button-label="打开助手">
+      <AssistantChat @settings="openSettings" />
     </FloatingDrawer>
   </Layout>
 
@@ -63,6 +63,7 @@ const router = useRouter();
 const isDark = ref(false)
 const collapsed = ref(false)
 const menuList = ref(menu)
+const assistantDrawer = ref(null)
 
 const onClickMenuItem = (key) => {
   // Notification.info({ content: `You select ${key}`, showIcon: true });
@@ -71,6 +72,11 @@ const onClickMenuItem = (key) => {
 
 const openLink = () => {
   window.open("https://github.com/data-python/pyflow-releases/releases")
+}
+
+const openSettings = () => {
+  assistantDrawer.value?.close()
+  router.push('/Settings')
 }
 
 const toggleDark = () => {

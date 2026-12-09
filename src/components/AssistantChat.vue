@@ -3,9 +3,10 @@
     <p v-if="!checking && !available" class="assistant-chat__note">
       浏览器预览模式：AI 对话需要启动 PyFlow 桌面端，由 Python 后端代理请求。
     </p>
-    <p v-else-if="!checking && !configured" class="assistant-chat__note">
-      后端未配置 DeepSeek key，暂时无法发送。请设置 DEEPSEEK_API_KEY 后重启应用。
-    </p>
+    <div v-else-if="!checking && !configured" class="assistant-chat__note assistant-chat__setup">
+      <span>{{ configError || '尚未配置 DeepSeek API key，保存后即可使用。' }}</span>
+      <button type="button" class="assistant-chat__settings" @click="openSettings">去设置</button>
+    </div>
 
     <div ref="messagesRef" class="assistant-chat__messages" role="log" aria-live="polite">
       <div
@@ -51,9 +52,11 @@
 </template>
 
 <script setup>
-import { computed, nextTick, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 
 const WELCOME = '你好，我是 PyFlow 助手。可以问我问题，也可以让我帮你整理操作步骤或调用工具。'
+
+const emit = defineEmits(['settings'])
 
 const messages = ref([{ role: 'assistant', content: WELCOME }])
 const draft = ref('')
@@ -62,6 +65,7 @@ const error = ref('')
 const available = ref(false)
 const configured = ref(true)
 const checking = ref(true)
+const configError = ref('')
 const messagesRef = ref(null)
 
 const canChat = computed(() => available.value && configured.value)
@@ -90,18 +94,39 @@ const scrollToBottom = async () => {
   if (el) el.scrollTop = el.scrollHeight
 }
 
+const refreshStatus = async () => {
+  const status = await getApi()?.aiStatus?.()
+  if (!status?.ok) return
+  configured.value = Boolean(status.configured)
+  configError.value = status.error || ''
+}
+
+const onConfigChanged = () => {
+  refreshStatus().catch((e) => {
+    configError.value = e?.message || String(e)
+  })
+}
+
 onMounted(async () => {
   available.value = await waitApi()
   checking.value = false
   if (!available.value) return
   try {
-    const status = await getApi()?.aiStatus?.()
-    if (status?.ok) configured.value = Boolean(status.configured)
+    await refreshStatus()
+    window.addEventListener('pyflow:ai-config-changed', onConfigChanged)
   } catch (e) {
     available.value = false
     error.value = e?.message || String(e)
   }
 })
+
+onBeforeUnmount(() => {
+  window.removeEventListener('pyflow:ai-config-changed', onConfigChanged)
+})
+
+const openSettings = () => {
+  emit('settings')
+}
 
 const send = async () => {
   const text = draft.value.trim()
@@ -154,6 +179,28 @@ const send = async () => {
   line-height: 1.6;
   background: var(--color-fill-2);
   border-radius: 6px;
+}
+
+.assistant-chat__setup {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.assistant-chat__settings {
+  flex: none;
+  padding: 3px 9px;
+  color: rgb(var(--primary-6, 22, 93, 255));
+  font-size: 12px;
+  background: transparent;
+  border: 1px solid rgb(var(--primary-5, 22, 93, 255));
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.assistant-chat__settings:hover {
+  background: rgb(var(--primary-1, 232, 243, 255));
 }
 
 .assistant-chat__messages {

@@ -7,6 +7,8 @@ pypdf==7.2.0
 removebg==0.4
 beautifulsoup4==4.15.0
 requests==2.34.2
+# 设置页 API key 落 SQLite 前的 AES-256-GCM 加密
+cryptography==51.0.1
 paramiko==5.1.0
 Pillow==13.0.0
 gne==0.4.3

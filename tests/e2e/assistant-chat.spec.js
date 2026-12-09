@@ -29,5 +29,5 @@ test('抽屉里的对话通过 Python 代理收发消息', async ({ page }) => {
   await dialog.getByRole('button', { name: '发送' }).click()
 
   await expect(dialog.getByText('代理回复：你好')).toBeVisible()
-  await expect(dialog.getByText('后端未配置 DeepSeek key')).toBeHidden()
+  await expect(dialog.getByText('尚未配置 DeepSeek API key')).toBeHidden()
 })

@@ -33,6 +33,7 @@ QtWebEngine 由 Qt 自身部分与 Chromium 组成。Qt 部分按 **LGPL-3.0** �
 | pypdf | BSD-3-Clause |
 | beautifulsoup4 | MIT |
 | requests | Apache-2.0 |
+| cryptography | Apache-2.0 OR BSD-3-Clause |
 | tinydb | MIT |
 | tinyaes | MIT |
 | removebg | MIT |

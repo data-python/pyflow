@@ -66,6 +66,15 @@ pnpm run init
 开发模式靠 `--dev` 参数（不是 `-X dev`，那个会顺带打开 faulthandler，把 WinForms 里被吞掉的 COM 异常刷到 stderr）。
 需要 devtools 时：`set PYFLOW_DEBUG=1` 再 `pnpm run start`。
 
+# AI 助手 @ai
+
+抽屉里的 DeepSeek 对话由本机 Python 后端代理，API key 在 `[0-4]应用设置` 页填写：
+
+- key 经 AES-256-GCM 加密后写入 `~/.pyflow/settings.sqlite3`，没点“清除”前重启仍生效；
+- 主密钥单独存放，Windows 用 DPAPI 绑定当前用户，macOS/Linux 为 `0600` 文件；
+- 前端只拿到是否已配置、地址和模型，不回显 key，也不写 localStorage；
+- 环境变量 `DEEPSEEK_API_KEY` / `PYFLOW_DEEPSEEK_KEY` 仍可作为兜底。
+
 # SQL 能力 MCP @mcp
 
 SQL 填充引擎可以在不启动桌面的情况下通过 MCP 调用，供 AI 对话框或 agent 复用：

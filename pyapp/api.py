@@ -141,10 +141,19 @@ class API:
     def sqlfillTabActive(self, mode, tabId):
         return sqlfill_store.set_active(mode, tabId)
 
-    # ---- DeepSeek 对话（key 只在 Python 进程里）----
+    # ---- DeepSeek 对话（key 只在本机加密配置 / Python 进程里）----
 
     def aiStatus(self):
         return ai_chat.status()
+
+    def aiConfigStatus(self):
+        return ai_chat.status()
+
+    def aiConfigSave(self, payload=None):
+        return ai_chat.save_settings(payload or {})
+
+    def aiConfigClear(self):
+        return ai_chat.clear_settings()
 
     def aiChat(self, payload=None):
         return ai_chat.chat(payload or {})
