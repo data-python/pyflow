@@ -42,15 +42,7 @@
     </LayoutContent>
 
     <FloatingDrawer title="PyFlow 助手" button-label="打开助手">
-      <div class="assistant-demo">
-        <div class="assistant-demo__avatar">AI</div>
-        <div>
-          <h3 class="assistant-demo__title">PyFlow 助手</h3>
-          <p class="assistant-demo__text">
-            侧边抽屉已就绪。这里可以放置对话内容、MCP 工具调用结果或任务执行状态。
-          </p>
-        </div>
-      </div>
+      <AssistantChat />
     </FloatingDrawer>
   </Layout>
 
@@ -63,6 +55,7 @@ import { IconMoon, IconSun } from '@arco-design/web-vue/es/icon';
 
 import SideItem from "./components/SideItem.vue";
 import FloatingDrawer from "./components/FloatingDrawer.vue";
+import AssistantChat from "./components/AssistantChat.vue";
 // Notification.info({ content: `You select ${key}`, showIcon: true });
 import menu from "./menu";
 const router = useRouter();
@@ -192,40 +185,6 @@ body {
   font-weight: 400;
   font-size: 14px;
   background: var(--color-bg-3);
-}
-
-.assistant-demo {
-  display: flex;
-  gap: 12px;
-  align-items: flex-start;
-}
-
-.assistant-demo__avatar {
-  display: flex;
-  flex: none;
-  align-items: center;
-  justify-content: center;
-  width: 36px;
-  height: 36px;
-  color: #fff;
-  font-size: 12px;
-  font-weight: 600;
-  background: rgb(var(--primary-6, 22, 93, 255));
-  border-radius: 10px;
-}
-
-.assistant-demo__title {
-  margin: 0 0 6px;
-  color: var(--color-text-1);
-  font-size: 16px;
-  font-weight: 600;
-}
-
-.assistant-demo__text {
-  margin: 0;
-  color: var(--color-text-2);
-  font-size: 13px;
-  line-height: 1.7;
 }
 
 .layout-demo :deep(.arco-layout-footer) {}

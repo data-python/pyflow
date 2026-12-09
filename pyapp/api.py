@@ -26,6 +26,7 @@ from utils.image_upload_utils import (default_dir, list_images, open_dir,
 from utils.open_path_utils import open_path
 from utils.pdf_outline_utils import gen_pdf_outlines
 from utils.remove_bg_utils import remove_bg
+import ai_chat
 import excel_merge
 import rename
 import sqlfill_store
@@ -139,6 +140,14 @@ class API:
 
     def sqlfillTabActive(self, mode, tabId):
         return sqlfill_store.set_active(mode, tabId)
+
+    # ---- DeepSeek 对话（key 只在 Python 进程里）----
+
+    def aiStatus(self):
+        return ai_chat.status()
+
+    def aiChat(self, payload=None):
+        return ai_chat.chat(payload or {})
 
     # ---- 用户脚本：可观测执行（解释器探针 / 输出 / 超时取消）----
 
