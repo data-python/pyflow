@@ -442,6 +442,40 @@ describe('循环展开：BeetlSQL -- @for', () => {
   })
 })
 
+describe('MyBatis XML 兼容：CDATA / 注释 / 实体', () => {
+  it('CDATA 里的比较符原样输出，不当作标签', () => {
+    const parsed = parseTemplate('SELECT * FROM t WHERE <![CDATA[ a < b AND c > d ]]>', 'mybatis')
+    expect(parsed.ok).toBe(true)
+    expect(renderSegments(parsed, {}).sql).toBe('SELECT * FROM t WHERE  a < b AND c > d')
+  })
+
+  it('CDATA 里的 #{} 仍然是一个参数槽', () => {
+    const parsed = parseTemplate('SELECT <![CDATA[ a < #{x} ]]> FROM t', 'mybatis')
+    const out = renderSegments(parsed, { values: { x: v('number', '3') } })
+    expect(out.sql).toBe('SELECT  a < 3  FROM t')
+    expect(out.segments.filter(item => item.kind === 'param')).toHaveLength(1)
+  })
+
+  it('XML 注释被去掉，不进结果', () => {
+    const parsed = parseTemplate('SELECT 1 <!-- 说明 --> FROM t', 'mybatis')
+    expect(parsed.ok).toBe(true)
+    expect(renderSegments(parsed, {}).sql).toBe('SELECT 1  FROM t')
+  })
+
+  it('文本里的 &lt; &gt; &amp; 还原成字符', () => {
+    const parsed = parseTemplate('SELECT * FROM t WHERE a &lt; 5 AND b &gt; 1 AND c = &amp;x', 'mybatis')
+    expect(parsed.ok).toBe(true)
+    expect(renderSegments(parsed, {}).sql).toBe('SELECT * FROM t WHERE a < 5 AND b > 1 AND c = &x')
+  })
+
+  it('test 属性里的 &gt; 不影响条件求值', () => {
+    const parsed = parseTemplate('<if test="a &gt; 1">BIG</if>', 'mybatis')
+    expect(parsed.ok).toBe(true)
+    expect(renderSegments(parsed, { values: { a: v('number', '2') } }).sql).toBe('BIG')
+    expect(renderSegments(parsed, { values: { a: v('number', '1') } }).sql).toBe('')
+  })
+})
+
 describe('片段复用：<sql> 与 <include>', () => {
   it('定义不输出，include 按 refid 展开', () => {
     const parsed = parseTemplate('<sql id="cols">id, name</sql>SELECT <include refid="cols"/> FROM t', 'mybatis')

@@ -14,16 +14,28 @@ const FUNCTIONS = new Set(['isempty', 'isblank', 'notempty', 'size'])
 let seq = 0
 const nextId = () => `n${++seq}`
 
+const ENTITY_RE = /&(lt|gt|amp|quot|apos|#\d+|#x[0-9a-fA-F]+);/g
+const NAMED_ENTITIES = { lt: '<', gt: '>', amp: '&', quot: '"', apos: "'" }
+// MyBatis 的 XML 片段里 < 与 & 必须转义；粘贴进来时按实体还原，输出才是用户想执行的 SQL
+function decodeEntities(text) {
+  return text.replace(ENTITY_RE, (all, key) => {
+    if (NAMED_ENTITIES[key]) return NAMED_ENTITIES[key]
+    const code = key[1] === 'x' || key[1] === 'X' ? parseInt(key.slice(2), 16) : parseInt(key.slice(1), 10)
+    return Number.isFinite(code) ? String.fromCodePoint(code) : all
+  })
+}
+
 function parseAttrs(raw) {
   const attrs = {}
   const re = /([\w-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g
   let match
-  while ((match = re.exec(raw)) !== null) attrs[match[1]] = match[2] ?? match[3]
+  while ((match = re.exec(raw)) !== null) attrs[match[1]] = decodeEntities(match[2] ?? match[3])
   return attrs
 }
 
 // 裸文本里拆出 #{参数}，${} 直接拒绝（原样输出没有安全的填法）
-function splitText(text, errors, offsetBase) {
+function splitText(rawText, errors, offsetBase) {
+  const text = decodeEntities(rawText)
   const nodes = []
   let cursor = 0
   PLACEHOLDER_RE.lastIndex = 0
@@ -74,6 +86,19 @@ function tokenizeMybatis(sql) {
       const end = close === -1 ? sql.length : close + 2
       text += sql.slice(index, end)
       index = end
+      continue
+    }
+    if (ch === '<' && sql.startsWith('<![CDATA[', index)) {
+      const close = sql.indexOf(']]>', index + 9)
+      const end = close === -1 ? sql.length : close
+      // CDATA 里的 < > & 都是普通文本，不做标签解析；#{} 仍按占位处理
+      text += sql.slice(index + 9, end)
+      index = close === -1 ? sql.length : close + 3
+      continue
+    }
+    if (ch === '<' && sql.startsWith('<!--', index)) {
+      const close = sql.indexOf('-->', index + 4)
+      index = close === -1 ? sql.length : close + 3
       continue
     }
     if (ch === '<') {

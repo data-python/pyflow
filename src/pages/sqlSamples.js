@@ -173,6 +173,12 @@ UPDATE sys_user SET enabled = TRUE
 WHERE id IN
 <foreach collection="ids" item="id" open="(" close=")" separator=",">#{id}</foreach>`
 
+const BEETL_IDENTIFIER_SAMPLE = `SELECT id, user_name, create_time
+FROM sys_user
+WHERE tenant_id = #{tenantId}
+ORDER BY #{sortColumn} DESC, id ASC
+LIMIT #{limit}`
+
 const BEETLSQL_FOR_SAMPLE = `-- 每行一条 INSERT，行数由右侧“循环行编辑器”决定
 -- @for(it in rows){
 INSERT INTO demo_dept (name, create_time) VALUES (#{it.name}, #{it.createTime});
@@ -204,10 +210,18 @@ export const MYBATIS_SAMPLES = [
 
 export const BEETLSQL_SAMPLES = [
   ...commonSamples,
+  { id: 'identifier', label: '标识符 · 排序字段', sql: BEETL_IDENTIFIER_SAMPLE,
+    description: 'BeetlSQL 原生用 ${} 原样输出，本工具不放开 ${}：类型选“标识符 identifier”，生成的 SQL 一样不加引号。',
+    values: { tenantId: value('number', '1001'), sortColumn: value('identifier', 'create_time'), limit: value('number', '20') },
+  },
   { id: 'query', label: '查询 · 分页占位', sql: BEETLSQL_SAMPLE,
     description: '演示纯 #{name} 占位：租户、状态、起始时间、LIKE 和 LIMIT。',
     values: { tenantId: value('number', '1001'), status: value('number', '1'),
       startTime: value('datetime', '2026-12-08 00:00:00'), keyword: value('string', '%张%'), limit: value('number', '50') },
+  },
+  { id: 'identifier', label: '标识符 · 排序字段', sql: BEETL_IDENTIFIER_SAMPLE,
+    description: 'BeetlSQL 惯用 ${} 原样输出，本工具不放开 ${}，改用“标识符 identifier”类型：ORDER BY 后按原文插入。',
+    values: { tenantId: value('number', '1001'), sortColumn: value('identifier', 'create_time'), limit: value('number', '20') },
   },
   { id: 'foreach', label: '动态模板 · 循环展开', sql: BEETLSQL_FOR_SAMPLE,
     description: 'BeetlSQL 的 -- @for 同样按行展开：加一行就多一条 INSERT，字段值由你给。',
