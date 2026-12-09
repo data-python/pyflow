@@ -1,3 +1,5 @@
+import fs from 'node:fs'
+import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import menu from '../../src/menu.js'
 
@@ -5,6 +7,16 @@ const flatten = (items) =>
   items.flatMap((item) => [item, ...(item.children ? flatten(item.children) : [])])
 
 const allItems = flatten(menu)
+const pagesDir = path.join(process.cwd(), 'src/pages')
+const pagePrefixes = new Map(
+  fs
+    .readdirSync(pagesDir)
+    .filter((name) => /^\d+-.+\.vue$/.test(name))
+    .map((name) => [
+      name.replace(/^\d+-/, '').replace(/\.vue$/, ''),
+      name.match(/^(\d+)-/)[1],
+    ]),
+)
 
 describe('菜单表', () => {
   it('每项都带 name 与 title', () => {
@@ -34,5 +46,16 @@ describe('菜单表', () => {
         expect(item.children.length).toBeGreaterThan(0)
       }
     }
+  })
+
+  it('落到页面的菜单标题带对应编号', () => {
+    const invalid = allItems
+      .filter((item) => !item.children && pagePrefixes.has(item.name))
+      .filter((item) => {
+        const match = item.title.match(/^\[(\d+)-(\d+)\]/)
+        return !match || `${match[1]}${match[2]}` !== pagePrefixes.get(item.name)
+      })
+      .map((item) => `${item.name}: ${item.title}`)
+    expect(invalid).toEqual([])
   })
 })
