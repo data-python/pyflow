@@ -1,6 +1,6 @@
 <template>
   <SqlFillPanel mode="mybatis" :samples="MYBATIS_SAMPLES"
-    hint="支持 #{name} / #{name,jdbcType=...}；动态标签支持 if / choose / where / set / trim / foreach / sql / include，${...} 不支持" />
+    hint="支持 #{name} / #{name,jdbcType=...}；动态标签支持 if / choose / where / set / trim / foreach / sql / include，片段外 ${...} 不支持" />
 </template>
 
 <script setup lang="ts">

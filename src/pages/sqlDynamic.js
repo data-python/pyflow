@@ -121,7 +121,12 @@ function parseMybatis(sql) {
     if (token.type === 'text') {
       if (token.value.includes('${')) {
         const at = token.offset + token.value.indexOf('${')
-        errors.push({ kind: 'dynamic', message: `不支持 \${} 原样输出：${sql.slice(at, sql.indexOf('}', at) + 1)}`, offset: at })
+        const whole = sql.slice(at, sql.indexOf('}', at) + 1)
+        // 片段里的 ${name} 交给 <include><property> 替换；其余 ${} 仍拒绝
+        const simple = /^\$\{[A-Za-z_$][\w$]*\}$/.test(whole)
+        if (!(simple && top().kind === 'sql')) {
+          errors.push({ kind: 'dynamic', message: `不支持 \${} 原样输出：${whole}`, offset: at })
+        }
       }
       top().children.push(...splitText(token.value, errors, token.offset))
       continue
@@ -172,11 +177,26 @@ function parseMybatis(sql) {
         stack.push(node)
       } else {
         if (!attrs.refid) errors.push({ kind: 'tag', message: '<include> 缺少 refid', offset })
-        const node = { kind: 'include', id: nextId(), refid: attrs.refid || '', attrs, children: [], offset }
+        const node = { kind: 'include', id: nextId(), refid: attrs.refid || '', attrs, props: {}, children: [], offset }
         top().children.push(node)
         // include 通常自闭合；写成成对标签时也接受
         if (!token.raw.trim().endsWith('/>')) stack.push(node)
       }
+      continue
+    }
+
+    if (name === 'property') {
+      const container = top()
+      if (container.kind !== 'include') {
+        errors.push({ kind: 'tag', message: '<property> 只能写在 <include> 里', offset })
+        continue
+      }
+      const attrs = parseAttrs(raw)
+      if (!attrs.name || attrs.value === undefined) {
+        errors.push({ kind: 'tag', message: '<property> 需要 name 和 value', offset })
+        continue
+      }
+      container.props[attrs.name] = attrs.value
       continue
     }
 
@@ -610,9 +630,20 @@ function renderAst(parsed, options = {}) {
   }
 
   let includeDepth = 0
+  let propScope = null
 
   function renderNode(node) {
-    if (node.kind === 'text') return node.text
+    if (node.kind === 'text') {
+      let text = node.text
+      if (propScope && text.includes('${')) {
+        text = text.replace(/\$\{([A-Za-z_$][\w$]*)\}/g, (all, key) => {
+          if (Object.hasOwn(propScope, key)) return propScope[key]
+          errors.push({ kind: 'include', message: `片段里的 \${${key}} 没有对应的 <property>` })
+          return all
+        })
+      }
+      return text
+    }
     if (node.kind === 'sql') return ''
     if (node.kind === 'include') {
       const fragment = parsed.defs?.[node.refid]
@@ -625,8 +656,11 @@ function renderAst(parsed, options = {}) {
         return ''
       }
       includeDepth += 1
+      const prevProps = propScope
+      propScope = node.props || {}
       // 片段定义通常以换行开头，去掉开头换行避免展开后多出空行
       const body = renderChildren(fragment.children).replace(/^\n+/, '')
+      propScope = prevProps
       includeDepth -= 1
       return body
     }

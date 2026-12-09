@@ -471,6 +471,26 @@ describe('片段复用：<sql> 与 <include>', () => {
     expect(out.errors[0].message).toContain('找不到')
   })
 
+  it('include 里的 <property> 替换片段中的 ${name}，不产生参数槽', () => {
+    const parsed = parseTemplate('<sql id="cols">${p}.id, ${p}.name</sql>SELECT <include refid="cols"><property name="p" value="u"/></include> FROM t', 'mybatis')
+    expect(parsed.ok).toBe(true)
+    const out = renderSegments(parsed, {})
+    expect(out.sql).toBe('SELECT u.id, u.name FROM t')
+    expect(out.segments.filter(item => item.kind === 'param')).toHaveLength(0)
+  })
+
+  it('片段里的 ${name} 没有对应 property 时报错并保留原文', () => {
+    const parsed = parseTemplate('<sql id="cols">${p}.id</sql>SELECT <include refid="cols"/> FROM t', 'mybatis')
+    const out = renderSegments(parsed, {})
+    expect(out.ok).toBe(false)
+    expect(out.errors[0].message).toContain('property')
+  })
+
+  it('<property> 只在 include 内合法，片段外的 ${} 仍拒绝', () => {
+    expect(parseTemplate('<sql id="a">x</sql><property name="p" value="1"/>', 'mybatis').errors.some(e => e.message.includes('include'))).toBe(true)
+    expect(parseTemplate('SELECT ${x} FROM t', 'mybatis').ok).toBe(false)
+  })
+
   it('缺 id / 缺 refid 在解析期就报', () => {
     expect(parseTemplate('<sql>X</sql>', 'mybatis').errors[0].message).toContain('id')
     expect(parseTemplate('<include/>', 'mybatis').errors[0].message).toContain('refid')
