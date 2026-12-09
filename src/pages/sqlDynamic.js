@@ -164,6 +164,38 @@ function closestTag(name) {
   return best
 }
 
+// include 的 property 值可以再引用同一 include 里的其他 property（MyBatis PropertyParser 的变量替换）
+function resolveIncludeProps(props) {
+  const values = Object.create(null)
+  const errors = []
+  const visiting = new Set()
+  const resolve = (key, depth) => {
+    if (key in values) return values[key]
+    if (depth > 16) {
+      errors.push(`片段属性 ${key} 嵌套超过 16 层`)
+      return ''
+    }
+    if (visiting.has(key)) {
+      errors.push(`片段属性 ${key} 存在循环引用`)
+      return ''
+    }
+    visiting.add(key)
+    const raw = String(props[key] ?? '')
+    const value = raw.replace(/\$\{([A-Za-z_$][\w$]*)\}/g, (all, ref) => {
+      if (!Object.hasOwn(props, ref)) {
+        errors.push(`片段属性 ${key} 引用的 \${${ref}} 没有对应 <property>`)
+        return all
+      }
+      return resolve(ref, depth + 1)
+    })
+    visiting.delete(key)
+    values[key] = value
+    return value
+  }
+  for (const key of Object.keys(props || {})) resolve(key, 0)
+  return { values, errors }
+}
+
 function parseMybatis(sql) {
   const errors = []
   const program = { kind: 'program', children: [] }
@@ -797,7 +829,9 @@ function renderAst(parsed, options = {}) {
       }
       includeDepth += 1
       const prevProps = propScope
-      propScope = node.props || {}
+      const resolved = resolveIncludeProps(node.props || {})
+      for (const message of resolved.errors) errors.push({ kind: 'include', message })
+      propScope = resolved.values
       // 片段定义通常以换行开头，去掉开头换行避免展开后多出空行
       const body = renderChildren(fragment.children).replace(/^\n+/, '')
       propScope = prevProps

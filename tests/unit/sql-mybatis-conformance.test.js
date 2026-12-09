@@ -97,3 +97,25 @@ describe('MyBatis 对照：XMLScriptBuilder 报错与空白', () => {
     expect(message).toContain('<otherwise>')
   })
 })
+
+
+describe('MyBatis 对照：include property 嵌套', () => {
+  it('property 值里的 ${x} 继续解析同一 include 的其他 property', () => {
+    const sql = '<sql id="cols">${a}.id, ${a}.name</sql>SELECT <include refid="cols"><property name="a" value="${b}"/><property name="b" value="u"/></include> FROM t'
+    expect(run(sql).sql).toBe('SELECT u.id, u.name FROM t')
+  })
+
+  it('引用了没定义的 property 时明确报错', () => {
+    const sql = '<sql id="cols">${a}.id</sql>SELECT <include refid="cols"><property name="a" value="${missing}"/></include> FROM t'
+    const out = run(sql)
+    expect(out.ok).toBe(false)
+    expect(out.errors[0].message).toContain('missing')
+  })
+
+  it('property 之间循环引用报错而不是死循环', () => {
+    const sql = '<sql id="cols">${a}</sql>SELECT <include refid="cols"><property name="a" value="${b}"/><property name="b" value="${a}"/></include>'
+    const out = run(sql)
+    expect(out.ok).toBe(false)
+    expect(out.errors.some(item => item.message.includes('循环'))).toBe(true)
+  })
+})
