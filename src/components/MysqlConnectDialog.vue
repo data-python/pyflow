@@ -71,7 +71,7 @@
           </table>
         </div>
         <div v-else-if="result.ok" class="no-rows">
-          执行成功，无结果集<template v-if="result.applied">，影响 {{ result.affectedRows }} 行</template>。
+          执行成功，无结果集<template v-if="result.applied && !isDdl(result.keyword)">，影响 {{ result.affectedRows }} 行</template>。
         </div>
         <div v-if="result.ok && result.truncated" class="truncate-note">结果超过 {{ result.maxRows }} 行，只显示前 {{ result.maxRows }} 行。</div>
       </div>
@@ -120,11 +120,15 @@ const cellTitle = (cell) => {
   const text = cell === null || cell === undefined ? 'NULL' : String(cell)
   return text.length > 80 ? text.slice(0, 80) : text
 }
+const ddlKeywords = ['create', 'alter', 'drop', 'truncate', 'rename', 'grant', 'revoke']
+const isDdl = (keyword) => ddlKeywords.includes(String(keyword || '').toLowerCase())
+
 const summary = computed(() => {
   const value = result.value
   if (!value || !value.ok) return ''
   const parts = [`${value.kind === 'write' ? '已提交' : '查询完成'}`, `${value.elapsedMs}ms`]
   if (value.columns?.length) parts.push(`${value.rowCount} 行`)
+  else if (isDdl(value.keyword)) parts.push('结构变更已生效')
   else parts.push(`影响 ${value.affectedRows} 行`)
   return parts.join(' · ')
 })

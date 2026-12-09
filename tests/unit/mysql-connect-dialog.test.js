@@ -100,4 +100,17 @@ describe('MySQL 连接弹框', () => {
     await flushPromises()
     expect(mysqlProfileSave).toHaveBeenCalledWith(expect.objectContaining({ id: '', password: '', keepPassword: false }))
   })
+
+  it('DDL 显示结构变更已生效，不报受影响行数', async () => {
+    const mysqlExec = vi.fn(async () => ({ ok: true, kind: 'write', keyword: 'create', applied: true, affectedRows: 2, columns: [], rows: [], elapsedMs: 9, truncated: false, maxRows: 500 }))
+    window.pywebview = { api: { mysqlProfiles: vi.fn(async () => ({ ok: true, profiles: [] })), mysqlExec, mysqlTest: vi.fn(), mysqlProfileSave: vi.fn(), mysqlProfileDelete: vi.fn() } }
+
+    await open({ sql: 'CREATE TABLE t (id int)' })
+    button('确认并执行').click()
+    await flushPromises()
+    const meta = document.querySelector('.result-meta').textContent
+    expect(meta).toContain('结构变更已生效')
+    expect(meta).not.toContain('影响 2 行')
+    expect(document.querySelector('.no-rows').textContent).not.toContain('影响 2 行')
+  })
 })
