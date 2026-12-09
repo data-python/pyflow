@@ -80,7 +80,7 @@ describe('App 外壳', () => {
 
     await user.click(screen.getByRole('button', { name: '手动更新' }))
 
-    expect(open).toHaveBeenCalledWith('https://github.com/data-python/pyflow/releases')
+    expect(open).toHaveBeenCalledWith('https://github.com/data-python/pyflow-releases/releases')
     open.mockRestore()
   })
 })
