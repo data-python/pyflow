@@ -157,6 +157,12 @@ FROM sys_user u
 WHERE u.user_name = #{userName}
 <include refid="pageTail"/>`
 
+const IDENTIFIER_SAMPLE = `SELECT id, user_name, create_time
+FROM sys_user
+WHERE tenant_id = #{tenantId}
+ORDER BY #{sortColumn} DESC, id ASC
+LIMIT #{limit}`
+
 const MYBATIS_FOREACH_SAMPLE = `INSERT INTO demo_dept (name, create_time)
 VALUES
 <foreach collection="rows" item="it" separator=",">
@@ -177,6 +183,10 @@ export const MYBATIS_SAMPLES = [
   { id: 'query', label: '查询 · jdbcType 后缀', sql: MYBATIS_SAMPLE,
     description: '演示 jdbcType 后缀只记录不推断类型，以及 CONCAT 模糊查询。',
     values: { tenantId: value('number', '1001'), status: value('number', '1'), keyword: value('string', '张') },
+  },
+  { id: 'identifier', label: '标识符 · 排序字段', sql: IDENTIFIER_SAMPLE,
+    description: 'ORDER BY 后是标识符，不能加引号：类型选“标识符 identifier”按原文插入；带空格、引号、分号的输入直接报错。',
+    values: { tenantId: value('number', '1001'), sortColumn: value('identifier', 'create_time'), limit: value('number', '20') },
   },
   { id: 'fragment', label: '动态模板 · 片段复用', sql: MYBATIS_FRAGMENT_SAMPLE,
     description: 'sql 定义不输出，include 按 refid 原地展开；片段里的 \${prefix} 由 <property> 换掉，#{参数} 仍是一个独立槽。',

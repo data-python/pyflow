@@ -134,11 +134,34 @@ describe('字面量生成', () => {
     expect(literalOf('number', big).text).toBe(big)
   })
 
+  it('标识符按原文插入，非法字符被拒', () => {
+    expect(literalOf('identifier', 'u.user_name').text).toBe('u.user_name')
+    expect(literalOf('identifier', 'u.*').text).toBe('u.*')
+    expect(literalOf('identifier', 't1.c').ok).toBe(true)
+    expect(literalOf('identifier', 'u.id; DROP TABLE x').ok).toBe(false)
+    expect(literalOf('identifier', 'u.user name').ok).toBe(false)
+    expect(literalOf('identifier', '`u`.`id`').ok).toBe(false)
+    expect(literalOf('identifier', '').ok).toBe(false)
+  })
+
   it('非法数字与控制字符被拒', () => {
     expect(literalOf('number', '1.2.3').ok).toBe(false)
     expect(literalOf('number', '1e10').ok).toBe(false)
     expect(literalOf('number', '').ok).toBe(false)
     expect(literalOf('string', 'a\u0000b').ok).toBe(false)
+  })
+})
+
+describe('标识符参与填充', () => {
+  it('ORDER BY 的标识符原样输出、不加引号，非法值阻塞', () => {
+    const scan = scanSql('SELECT id FROM sys_user ORDER BY #{sortColumn} DESC', 'mybatis')
+    const ok = fillSql(scan, { sortColumn: { type: 'identifier', value: 'create_time' } })
+    expect(ok.ok).toBe(true)
+    expect(ok.sql).toBe('SELECT id FROM sys_user ORDER BY create_time DESC')
+    const bad = fillSql(scan, { sortColumn: { type: 'identifier', value: 'id; DROP TABLE x' } })
+    expect(bad.ok).toBe(false)
+    expect(bad.errors[0].message).toContain('标识符')
+    expect(bad.sql).toBe('')
   })
 })
 

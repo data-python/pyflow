@@ -99,11 +99,11 @@
               </div>
             </div>
           </div>
-          <div v-else-if="!scan.ok" class="scan-errors code-surface" role="alert">
+          <div v-if="!dynamicMode && !scan.ok" class="scan-errors code-surface" role="alert">
             <strong>请先调整原始 SQL</strong>
             <div v-for="(error, index) in scan.errors" :key="index" class="error-row">{{ error.message }}（位置 {{ error.offset }}）</div>
           </div>
-          <div v-else class="empty-state code-surface">选择一个示例，或在左侧粘贴含 #{参数} 的静态 SQL。</div>
+          <div v-else-if="!dynamicMode && !rawSql.trim()" class="empty-state code-surface">选择一个示例，或在左侧粘贴含 #{参数} 的静态 SQL。</div>
           <footer class="card-footer">
             <template v-if="dynamicMode">{{ dynamicParams.length }} 个参数 · {{ dynamicNodes.length }} 个条件 · 支持 if / choose / where / set / trim / foreach / sql / include</template>
             <template v-else>{{ scan.params.length }} 个参数 · {{ scan.occurrences?.length || 0 }} 处占位
@@ -115,6 +115,7 @@
             <h3><span class="step result-step">03</span>填充后的 SQL</h3>
             <div class="result-actions"><span class="live-status" :class="{ invalid: !result.ok }">{{ liveStatus }}</span><Button type="text" size="small" :disabled="!output" @click="copyText(output)">复制结果</Button></div>
           </header>
+          <div v-if="output && identifierUsed" class="identifier-warning" role="alert">本 SQL 含原样插入的标识符（identifier），未加引号、未转义；执行前请自查。</div>
           <pre v-if="output" class="result-sql code-surface" aria-label="填充结果" data-testid="sql-output"><span v-for="(token, index) in highlight(output)" :key="index" :class="token.kind">{{ token.text }}</span></pre>
           <div v-if="dynamicMode && output && dynamicResult.assumptions.length" class="assumption-list" aria-label="假设清单">
             <strong>假设清单</strong>
@@ -129,7 +130,7 @@
       </div>
     </div>
     <Modal v-model:visible="settingsVisible" title="参数类型设置" :footer="false" :width="560">
-      <p class="settings-note">手动选择类型；日期与时间作为字符串生成。数字按原文保留，空文本生成 ''。</p>
+      <p class="settings-note">手动选择类型；日期与时间作为字符串生成。数字按原文保留，空文本生成 ''。标识符按原文插入、不加引号，只允许字母、数字、_、$ 与点号分段（如 u.user_name、u.*）。</p>
       <div class="type-settings">
         <div v-for="param in settingParams" :key="param.name" class="type-setting-row">
           <div class="param-name"><code>{{ param.name }}</code><small>{{ param.count }} 处{{ param.spec ? ` · ${param.spec}` : '' }}</small></div>
@@ -158,6 +159,7 @@ const types = [
   { value: 'string', label: '文本 string' }, { value: 'number', label: '数字 number' },
   { value: 'date', label: '日期 date' }, { value: 'datetime', label: '日期时间 datetime' },
   { value: 'boolean', label: '布尔 boolean' }, { value: 'null', label: '空值 NULL' },
+  { value: 'identifier', label: '标识符 identifier' },
 ]
 const typeLabel = (type: string) => types.find(item => item.value === type)?.label
 const dateFormat = (type: string) => type === 'datetime' ? 'YYYY-MM-DD HH:mm:ss' : 'YYYY-MM-DD'
@@ -387,6 +389,10 @@ const changeType = (name: string) => {
   }
 }
 const result = computed(() => fillSql(scan.value, literalValues()))
+const resultParams = computed(() => dynamicMode.value
+  ? (dynamicResult.value.segments || []).filter(part => part.kind === 'param' && part.entry).map(part => part.entry)
+  : (scan.value.params || []).map(param => values[param.name]).filter(Boolean))
+const identifierUsed = computed(() => resultParams.value.some(entry => entry.type === 'identifier' && String(entry.value ?? '').trim()))
 const resultErrors = computed(() => dynamicMode.value ? dynamicResult.value.errors : result.value.errors)
 const liveStatus = computed(() => {
   const ready = dynamicMode.value ? dynamicResult.value.ok : result.value.ok
@@ -494,6 +500,7 @@ const copyText = async (text: string) => {
 .sql-number { color: #bd93f9; }
 .param-slot { display: inline-block; width: 152px; margin: 1px 2px; vertical-align: middle; line-height: 24px; }
 .param-number { width: 105px; }
+.param-identifier { width: 150px; border-color: #d97706; background: #fffbeb; }
 .param-date { width: 168px; }
 .param-datetime { width: 208px; }
 .param-boolean { width: 92px; }
@@ -551,6 +558,7 @@ const copyText = async (text: string) => {
 .dyn-param-name { min-width: 0; overflow-wrap: anywhere; color: var(--color-text-1); font-size: 12px; }
 .dyn-type, .dyn-value { width: 100%; min-width: 0; }
 .dyn-null { color: var(--color-text-3); font-size: 12px; }
+.identifier-warning { margin: 10px 0 0; padding: 8px 10px; border: 1px solid #f0c36d; background: #fffbeb; color: #8a5a00; border-radius: 6px; font-size: 12px; }
 .assumption-list { flex-shrink: 0; margin-top: 10px; padding: 8px 10px; border-left: 2px solid rgb(var(--warning-6)); background: var(--color-fill-1); font-size: 12px; }
 .assumption-list strong { display: block; margin-bottom: 4px; color: var(--color-text-2); }
 .assumption-row { display: flex; justify-content: space-between; gap: 10px; padding: 2px 0; color: var(--color-text-3); }

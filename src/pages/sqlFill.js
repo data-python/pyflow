@@ -18,6 +18,7 @@ export const MODES = {
 const NAME_RE = /^[A-Za-z_$][A-Za-z0-9_$]*(?:\.[A-Za-z_$][A-Za-z0-9_$]*)*$/
 const NUMBER_RE = /^-?(?:0|[1-9]\d*)(?:\.\d+)?$/
 const CONTROL_RE = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/
+const IDENTIFIER_RE = /^[A-Za-z_][A-Za-z0-9_$]*(?:\.(?:[A-Za-z_][A-Za-z0-9_$]*|\*))*$/
 
 const MYBATIS_TAGS = ['if', 'where', 'foreach', 'choose', 'when', 'otherwise', 'trim', 'set',
   'bind', 'include', 'sql', 'selectKey']
@@ -247,6 +248,13 @@ export function literalOf(type, value) {
     const text = String(value ?? '').trim()
     if (!text) return { ok: false, message: '还没填值' }
     if (!NUMBER_RE.test(text)) return { ok: false, message: `不是合法十进制数字：${text}` }
+    return { ok: true, text }
+  }
+  if (type === 'identifier') {
+    // 原样插入的标识符：只允许字母开头的名字、下划线、$ 和点号分段，允许 u.*
+    const text = String(value ?? '').trim()
+    if (!text) return { ok: false, message: '还没填值' }
+    if (!IDENTIFIER_RE.test(text)) return { ok: false, message: `不是合法标识符：${text}（只允许字母、数字、_、$ 与点号分段，不能含空格、引号、分号）` }
     return { ok: true, text }
   }
   if (type !== 'string') {
