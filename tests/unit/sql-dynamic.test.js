@@ -510,6 +510,12 @@ AND a = #{a}
     expect(run(sql, { a: v('number', '1') }, {}, 'beetlsql').sql).toBe('SELECT * FROM t\nWHERE a = 1')
   })
 
+  it('编辑器自动补全的空 {} 不影响指令解析', () => {
+    expect(parseTemplate('-- @if(x){}\nSELECT #{a}\n-- @}', 'beetlsql').ok).toBe(true)
+    expect(parseTemplate('-- @where(){}\nAND a = 1\n-- @}', 'beetlsql').ok).toBe(true)
+    expect(parseTemplate('-- @trim(){}\nX\n-- @}', 'beetlsql').ok).toBe(true)
+  })
+
   it('trim 参数只认字符串值，写错直接报错', () => {
     const parsed = parseTemplate('-- @trim({prefix:WHERE}){\nX\n-- @}', 'beetlsql')
     expect(parsed.ok).toBe(false)

@@ -432,7 +432,9 @@ function parseBeetl(sql) {
       continue
     }
 
-    const [, keyword, rest] = directive
+    // 编辑器会自动补全成 "-- @if(x){}"，末尾的空 {} 视作块起始
+    const [, keyword, rawRest] = directive
+    const rest = rawRest.replace(/\{\s*\}\s*$/, '{')
     if (keyword === 'if') {
       const test = /^\((.*)\)\s*\{?\s*$/.exec(rest)
       const node = { kind: 'if', id: nextId(), test: test ? test[1].trim() : '', children: [], elseChildren: null, offset: offsetAt }

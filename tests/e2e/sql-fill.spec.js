@@ -54,14 +54,24 @@ for (const mode of ['Mybatis', 'Beetl']) {
     expect(errors).toEqual([])
   })
 
-  test(`${mode}：粘贴 SQL 后实时替换及动态模板阻止`, async ({ page }) => {
+  test(`${mode}：粘贴 SQL 后实时替换，动态模板可展开且未知条件不硬填`, async ({ page, context }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write'])
     await page.goto(`/#/${mode}SqlFillPage`)
     await editSql(page, 'SELECT #{user.id}, #{user_id}, #{user.id};')
     await param(page, 'user.id').first().fill("O'Reilly")
     await param(page, 'user_id').fill('B')
     await expect(output(page)).toHaveText("SELECT 'O''Reilly', 'B', 'O''Reilly';")
-    await editSql(page, mode === 'Mybatis' ? '<if test="x">SELECT #{a}</if>' : '-- @ if(x){' + String.fromCharCode(10) + 'SELECT #{a}')
-    await expect(page.locator('.scan-errors')).toContainText('动态模板')
+    const dynamicSql = mode === 'Mybatis'
+      ? '<if test="x">SELECT #{a}</if>'
+      : '-- @if(x){' + String.fromCharCode(10) + 'SELECT #{a}' + String.fromCharCode(10) + '-- @}'
+    // 用真实粘贴而不是逐字键入，避免 Monaco 自动补全多插一个 }
+    await page.evaluate(text => navigator.clipboard.writeText(text), dynamicSql)
+    await page.getByRole('textbox', { name: '原始 SQL', exact: true }).focus()
+    await page.keyboard.press('ControlOrMeta+A')
+    await page.keyboard.press('ControlOrMeta+V')
+    // 动态模板现在由展开器接管：x 没填 => 条件 unknown，默认关，不产出 SQL
+    await expect(page.locator('.dyn-all-params')).toBeVisible()
+    await expect(output(page)).toHaveCount(0)
     await expect(page.getByRole('button', { name: '复制结果' })).toBeDisabled()
   })
 }
