@@ -144,6 +144,17 @@ WHERE 1 = 1
 -- @}
 ORDER BY id DESC`
 
+const MYBATIS_FRAGMENT_SAMPLE = `<sql id="userBase">
+  u.id, u.user_name, u.enabled
+</sql>
+<sql id="pageTail">ORDER BY u.id DESC LIMIT #{limit}</sql>
+
+SELECT
+<include refid="userBase"/>
+FROM sys_user u
+WHERE u.user_name = #{userName}
+<include refid="pageTail"/>`
+
 const MYBATIS_FOREACH_SAMPLE = `INSERT INTO demo_dept (name, create_time)
 VALUES
 <foreach collection="rows" item="it" separator=",">
@@ -165,6 +176,9 @@ export const MYBATIS_SAMPLES = [
     description: '演示 jdbcType 后缀只记录不推断类型，以及 CONCAT 模糊查询。',
     values: { tenantId: value('number', '1001'), status: value('number', '1'), keyword: value('string', '张') },
   },
+  { id: 'fragment', label: '动态模板 · 片段复用', sql: MYBATIS_FRAGMENT_SAMPLE,
+    description: 'sql 定义不输出，include 按 refid 原地展开；片段里的 #{参数} 仍是一个独立槽。',
+    values: {} },
   { id: 'foreach', label: '动态模板 · 循环展开', sql: MYBATIS_FOREACH_SAMPLE,
     description: 'foreach 的行由你给：右边增删行、填字段，展开后每个占位都能单独改；不替你造集合数据。',
     values: {} },

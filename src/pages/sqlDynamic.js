@@ -5,7 +5,7 @@
 import { literalOf } from './sqlFill.js'
 
 const MY_TAGS = ['if', 'choose', 'when', 'otherwise', 'where', 'set', 'trim', 'foreach']
-const MY_UNSUPPORTED = ['include', 'bind', 'selectKey', 'sql']
+const MY_UNSUPPORTED = ['bind', 'selectKey']
 const PLACEHOLDER_RE = /#\{([^{}]*)\}/g
 const NAME_RE = /^[A-Za-z_$][A-Za-z0-9_$]*(?:\.[A-Za-z_$][A-Za-z0-9_$]*)*$/
 const KEYWORDS = new Set(['and', 'or', 'not', 'true', 'false', 'null'])
@@ -129,7 +129,7 @@ function parseMybatis(sql) {
 
     const { name, closing, raw, offset } = token
     if (closing) {
-      if (!MY_TAGS.includes(name)) {
+      if (!MY_TAGS.includes(name) && !['sql', 'include'].includes(name)) {
         errors.push({ kind: 'tag', message: `不支持的标签 </${name}>`, offset })
         continue
       }
@@ -160,6 +160,23 @@ function parseMybatis(sql) {
       if (!attrs.item) errors.push({ kind: 'tag', message: '<foreach> 缺少 item 属性', offset })
       top().children.push(node)
       stack.push(node)
+      continue
+    }
+
+    if (name === 'sql' || name === 'include') {
+      const attrs = parseAttrs(raw)
+      if (name === 'sql') {
+        if (!attrs.id) errors.push({ kind: 'tag', message: '<sql> 缺少 id', offset })
+        const node = { kind: 'sql', id: nextId(), fragmentId: attrs.id || '', attrs, children: [], offset }
+        top().children.push(node)
+        stack.push(node)
+      } else {
+        if (!attrs.refid) errors.push({ kind: 'tag', message: '<include> 缺少 refid', offset })
+        const node = { kind: 'include', id: nextId(), refid: attrs.refid || '', attrs, children: [], offset }
+        top().children.push(node)
+        // include 通常自闭合；写成成对标签时也接受
+        if (!token.raw.trim().endsWith('/>')) stack.push(node)
+      }
       continue
     }
 
@@ -297,7 +314,18 @@ export function parseTemplate(sql, mode = 'mybatis') {
   seq = 0
   const text = (sql || '').replace(/\r\n/g, '\n')
   const result = mode === 'beetlsql' ? parseBeetl(text) : parseMybatis(text)
-  return { ok: result.errors.length === 0, program: result.program, errors: result.errors, mode, source: text }
+  const defs = Object.create(null)
+  const walk = (nodes) => {
+    for (const node of nodes || []) {
+      if (node.kind === 'sql' && node.fragmentId) defs[node.fragmentId] = node
+      walk(node.children)
+      walk(node.elseChildren || [])
+      for (const when of node.whens || []) walk(when.children)
+      if (node.otherwise) walk(node.otherwise.children)
+    }
+  }
+  walk(result.program?.children)
+  return { ok: result.errors.length === 0, program: result.program, defs, errors: result.errors, mode, source: text }
 }
 
 // ------------------------------------------------------------ 条件求值
@@ -581,8 +609,27 @@ function renderAst(parsed, options = {}) {
     return ctx.values[name]
   }
 
+  let includeDepth = 0
+
   function renderNode(node) {
     if (node.kind === 'text') return node.text
+    if (node.kind === 'sql') return ''
+    if (node.kind === 'include') {
+      const fragment = parsed.defs?.[node.refid]
+      if (!node.refid || !fragment) {
+        errors.push({ kind: 'include', message: `找不到 <sql id="${node.refid}">` })
+        return ''
+      }
+      if (includeDepth > 8) {
+        errors.push({ kind: 'include', message: `include 嵌套过深：${node.refid}` })
+        return ''
+      }
+      includeDepth += 1
+      // 片段定义通常以换行开头，去掉开头换行避免展开后多出空行
+      const body = renderChildren(fragment.children).replace(/^\n+/, '')
+      includeDepth -= 1
+      return body
+    }
     if (node.kind === 'param') {
       const index = ctx.params.length
       const parts = node.name.split('.')

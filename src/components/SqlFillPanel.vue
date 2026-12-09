@@ -123,8 +123,8 @@
               <span class="assumption-state" :class="item.state">{{ assumptionText(item) }}</span>
             </div>
           </div>
-          <div v-else class="code-surface result-placeholder" :role="resultErrors.length ? 'alert' : undefined"><template v-if="resultErrors.length"><div v-for="(error, index) in resultErrors" :key="index">{{ error.message }}</div></template><span v-else>填充结果会显示在这里</span></div>
-          <p class="scope-note">{{ dynamicMode ? '动态模板：if / choose 求值、where / set / trim 收敛、foreach 与 -- @for 按你给的行展开；<include> 与 ${} 尚未支持。' : '仅替换静态占位符；不执行 SQL，也不计算动态条件或循环。MySQL 会话需启用 NO_BACKSLASH_ESCAPES。' }}</p>
+          <div v-if="!output" class="code-surface result-placeholder" :role="resultErrors.length ? 'alert' : undefined"><template v-if="resultErrors.length"><div v-for="(error, index) in resultErrors" :key="index">{{ error.message }}</div></template><span v-else>填充结果会显示在这里</span></div>
+          <p class="scope-note">{{ dynamicMode ? '动态模板：if / choose 求值、where / set / trim 收敛、foreach 与 -- @for 按你给的行展开、sql / include 片段复用；${} 尚未支持。' : '仅替换静态占位符；不执行 SQL，也不计算动态条件或循环。MySQL 会话需启用 NO_BACKSLASH_ESCAPES。' }}</p>
         </section>
       </div>
     </div>

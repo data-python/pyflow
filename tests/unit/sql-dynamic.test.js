@@ -36,11 +36,9 @@ describe('解析：MyBatis', () => {
     expect(parseTemplate('<if>x</if>', 'mybatis').errors[0].message).toContain('缺少 test')
   })
 
-  it('include / bind 仍明确拒绝', () => {
-    for (const tag of ['<include refid="x"/>', '<bind name="x" value="1"/>']) {
-      const parsed = parseTemplate(tag, 'mybatis')
-      expect(parsed.ok).toBe(false)
-    }
+  it('bind 仍明确拒绝', () => {
+    const parsed = parseTemplate('<bind name="x" value="1"/>', 'mybatis')
+    expect(parsed.ok).toBe(false)
   })
 
   it('${} 与未知标签都拒绝', () => {
@@ -441,5 +439,53 @@ describe('循环展开：BeetlSQL -- @for', () => {
   it('-- @for 语法错误只认 item in list', () => {
     const parsed = parseTemplate('-- @for(x){\nX\n-- @}', 'beetlsql')
     expect(parsed.ok).toBe(false)
+  })
+})
+
+describe('片段复用：<sql> 与 <include>', () => {
+  it('定义不输出，include 按 refid 展开', () => {
+    const parsed = parseTemplate('<sql id="cols">id, name</sql>SELECT <include refid="cols"/> FROM t', 'mybatis')
+    expect(parsed.ok).toBe(true)
+    expect(Object.keys(parsed.defs)).toEqual(['cols'])
+    expect(renderSegments(parsed, {}).sql).toBe('SELECT id, name FROM t')
+  })
+
+  it('片段里的参数照常填值，且只出现一份槽', () => {
+    const parsed = parseTemplate('<sql id="hit">name = #{name}</sql>SELECT 1 WHERE <include refid="hit"/>', 'mybatis')
+    const out = renderSegments(parsed, { values: { name: v('string', 'x') } })
+    expect(out.sql).toBe("SELECT 1 WHERE name = 'x'")
+    expect(out.segments.filter(item => item.kind === 'param')).toHaveLength(1)
+  })
+
+  it('include 在 if 里，条件不成立时不展开', () => {
+    const parsed = parseTemplate('<sql id="hit">AND a = #{a}</sql><if test="a == 1"><include refid="hit"/></if>', 'mybatis')
+    expect(renderSegments(parsed, { values: { a: v('number', '2') } }).sql).toBe('')
+    expect(renderSegments(parsed, { values: { a: v('number', '1') } }).sql).toBe('AND a = 1')
+  })
+
+  it('refid 找不到时明确报错，不静默输出残缺 SQL', () => {
+    const parsed = parseTemplate('SELECT <include refid="missing"/>', 'mybatis')
+    expect(parsed.ok).toBe(true)
+    const out = renderSegments(parsed, {})
+    expect(out.ok).toBe(false)
+    expect(out.errors[0].message).toContain('找不到')
+  })
+
+  it('缺 id / 缺 refid 在解析期就报', () => {
+    expect(parseTemplate('<sql>X</sql>', 'mybatis').errors[0].message).toContain('id')
+    expect(parseTemplate('<include/>', 'mybatis').errors[0].message).toContain('refid')
+  })
+
+  it('循环引用有深度上限，不会栈溢出', () => {
+    const parsed = parseTemplate('<sql id="a">A<include refid="b"/></sql><sql id="b">B<include refid="a"/></sql><include refid="a"/>', 'mybatis')
+    const out = renderSegments(parsed, {})
+    expect(out.ok).toBe(false)
+    expect(out.errors[0].message).toContain('嵌套过深')
+  })
+
+  it('成对写法的 include 也能闭合', () => {
+    const parsed = parseTemplate('<sql id="x">X</sql>SELECT <include refid="x"></include>', 'mybatis')
+    expect(parsed.ok).toBe(true)
+    expect(renderSegments(parsed, {}).sql).toBe('SELECT X')
   })
 })

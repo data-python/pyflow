@@ -9,7 +9,7 @@
 | 文件 | 状态 | 当前范围与启动条件 |
 | --- | --- | --- |
 | [cg](20261207-cg.md) | 优先候选 | JSON → TypeScript / JSON Schema 两个输出；不以十语言生成平台起步 |
-| [sqlfill](20261207-sqlfill.md) | 已落地 | 静态 `#{参数}` 替换 + 动态模板 if/choose/where/set/trim 求值 + foreach / `-- @for` 按用户给的行展开（行编辑器 + 内联挖空） |
+| [sqlfill](20261207-sqlfill.md) | 已落地 | 静态 `#{参数}` 替换 + 动态模板 if/choose/where/set/trim 求值 + foreach / `-- @for` 按用户给的行展开（行编辑器 + 内联挖空）+ sql/include 片段复用 |
 | [rn](20261207-rn.md) | 已落地 | 文件批量改名；预览、两阶段执行、两阶段撤销与中断恢复一批闭环 |
 | [md](20261207-md.md) | 优先候选 | 标准 Markdown 行内远程图片本地化；备份、原子改写、失败保留原文 |
 | [iv](20261207-iv.md) | 待样本 | 先收脱敏 XML/PDF 样本，再做已确认 XML 版式 → 去重 → CSV |
