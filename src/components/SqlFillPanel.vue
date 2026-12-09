@@ -116,7 +116,7 @@
             <div class="result-actions"><span class="live-status" :class="{ invalid: !result.ok }">{{ liveStatus }}</span><Button type="text" size="small" :disabled="!output" @click="copyText(output)">复制结果</Button></div>
           </header>
           <div v-if="output && identifierUsed" class="identifier-warning" role="alert">本 SQL 含原样插入的标识符（identifier），未加引号、未转义；执行前请自查。</div>
-          <div v-if="output && backslashUsed" class="identifier-warning" role="alert">字符串值含反斜杠：MySQL 默认模式会把 \ 当转义符（NO_BACKSLASH_ESCAPES=OFF 时值会变），本工具不自动转义。</div>
+          <div v-if="output && backslashWarn" class="identifier-warning" role="alert">字符串值含反斜杠：MySQL 默认模式会把 \ 当转义符（NO_BACKSLASH_ESCAPES=OFF 时值会变），本工具不自动转义。</div>
           <pre v-if="output" class="result-sql code-surface" aria-label="填充结果" data-testid="sql-output"><span v-for="(token, index) in highlight(output)" :key="index" :class="token.kind">{{ token.text }}</span></pre>
           <div v-if="dynamicMode && output && dynamicResult.assumptions.length" class="assumption-list" aria-label="假设清单">
             <strong>假设清单</strong>
@@ -126,11 +126,18 @@
             </div>
           </div>
           <div v-if="!output" class="code-surface result-placeholder" :role="resultErrors.length ? 'alert' : undefined"><template v-if="resultErrors.length"><div v-for="(error, index) in resultErrors" :key="index">{{ error.message }}</div></template><span v-else>填充结果会显示在这里</span></div>
-          <p class="scope-note">{{ dynamicMode ? '动态模板：if / choose 求值、where / set / trim 收敛、foreach 与 -- @for 按你给的行展开、sql / include 片段复用（片段内 ${name} 由 <property> 换掉）；其余 ${} 尚未支持（Beetl 为 -- @where / -- @trim）。' : '仅替换静态占位符；不执行 SQL，也不计算动态条件或循环。MySQL 会话需启用 NO_BACKSLASH_ESCAPES。' }}</p>
+          <p class="scope-note">{{ dynamicMode ? '动态模板：if / choose 求值、where / set / trim 收敛、foreach 与 -- @for 按你给的行展开、sql / include 片段复用（片段内 ${name} 由 <property> 换掉）；其余 ${} 尚未支持（Beetl 为 -- @where / -- @trim）。' : '仅替换静态占位符；不执行 SQL，也不计算动态条件或循环。默认按 MySQL 默认模式双写反斜杠；NO_BACKSLASH_ESCAPES 或 PostgreSQL / Oracle 请在“类型设置”里关闭。' }}</p>
         </section>
       </div>
     </div>
     <Modal v-model:visible="settingsVisible" title="参数类型设置" :footer="false" :width="560">
+      <div class="mysql-mode-row">
+        <Switch v-model="mysqlEscape" size="small" aria-label="MySQL 默认模式" />
+        <div class="mysql-mode-text">
+          <strong>MySQL 默认模式</strong>
+          <small>开启时字符串里的 \ 输出为 \\（MySQL 默认 sql_mode 下值才不变形）。NO_BACKSLASH_ESCAPES 或 PostgreSQL / Oracle 请关闭。</small>
+        </div>
+      </div>
       <p class="settings-note">手动选择类型；日期与时间作为字符串生成。数字按原文保留，空文本生成 ''。标识符按原文插入、不加引号，只允许字母、数字、_、$ 与点号分段（如 u.user_name、u.*）。</p>
       <div class="type-settings">
         <div v-for="param in settingParams" :key="param.name" class="type-setting-row">
@@ -287,6 +294,8 @@ const rowValues = computed(() => {
 })
 const decisions = shallowReactive<Record<string, any>>(Object.create(null))
 const touched = ref<string[]>([])
+// 目标 MySQL 默认配置（NO_BACKSLASH_ESCAPES 关闭）时，反斜杠必须双写才能保持原值
+const mysqlEscape = ref(true)
 const literalValues = () => {
   const literals: Record<string, Entry> = Object.create(null)
   for (const [name, entry] of Object.entries(values)) {
@@ -294,7 +303,7 @@ const literalValues = () => {
   }
   return literals
 }
-const dynamicResult = computed(() => renderSegments(dynamicParsed.value, { values: literalValues(), decisions: activeDecisions.value, rows: rowValues.value }))
+const dynamicResult = computed(() => renderSegments(dynamicParsed.value, { values: literalValues(), decisions: activeDecisions.value, rows: rowValues.value, escapeBackslash: mysqlEscape.value }))
 const activeDecisions = computed(() => {
   const picked: Record<string, any> = Object.create(null)
   for (const id of touched.value) {
@@ -389,12 +398,13 @@ const changeType = (name: string) => {
     if (!pattern.test(entry.value)) entry.value = ''
   }
 }
-const result = computed(() => fillSql(scan.value, literalValues()))
+const result = computed(() => fillSql(scan.value, literalValues(), { escapeBackslash: mysqlEscape.value }))
 const resultParams = computed(() => dynamicMode.value
   ? (dynamicResult.value.segments || []).filter(part => part.kind === 'param' && part.entry).map(part => part.entry)
   : (scan.value.params || []).map(param => values[param.name]).filter(Boolean))
 const identifierUsed = computed(() => resultParams.value.some(entry => entry.type === 'identifier' && String(entry.value ?? '').trim()))
 const backslashUsed = computed(() => resultParams.value.some(entry => entry.type === 'string' && String(entry.value ?? '').includes('\\')))
+const backslashWarn = computed(() => backslashUsed.value && !mysqlEscape.value)
 const resultErrors = computed(() => dynamicMode.value ? dynamicResult.value.errors : result.value.errors)
 const liveStatus = computed(() => {
   const ready = dynamicMode.value ? dynamicResult.value.ok : result.value.ok
@@ -560,6 +570,9 @@ const copyText = async (text: string) => {
 .dyn-param-name { min-width: 0; overflow-wrap: anywhere; color: var(--color-text-1); font-size: 12px; }
 .dyn-type, .dyn-value { width: 100%; min-width: 0; }
 .dyn-null { color: var(--color-text-3); font-size: 12px; }
+.mysql-mode-row { display: flex; gap: 10px; align-items: flex-start; padding: 8px 10px; margin-bottom: 10px; background: #f7f8fa; border-radius: 6px; }
+.mysql-mode-text { display: flex; flex-direction: column; gap: 4px; }
+.mysql-mode-text small { color: #6b7280; line-height: 1.5; }
 .identifier-warning { margin: 10px 0 0; padding: 8px 10px; border: 1px solid #f0c36d; background: #fffbeb; color: #8a5a00; border-radius: 6px; font-size: 12px; }
 .assumption-list { flex-shrink: 0; margin-top: 10px; padding: 8px 10px; border-left: 2px solid rgb(var(--warning-6)); background: var(--color-fill-1); font-size: 12px; }
 .assumption-list strong { display: block; margin-bottom: 4px; color: var(--color-text-2); }

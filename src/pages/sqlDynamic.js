@@ -756,6 +756,7 @@ function renderAst(parsed, options = {}) {
     values: options.values || {},
     decisions: options.decisions || {},
     rows: options.rows || {},
+    escapeBackslash: Boolean(options.escapeBackslash),
     mode: parsed.mode,
     params: [],
     scope: null,
@@ -989,7 +990,7 @@ function renderAst(parsed, options = {}) {
       parts.push(segment.raw)
       continue
     }
-    const literal = literalOf(entry.type, entry.value)
+    const literal = literalOf(entry.type, entry.value, { escapeBackslash: ctx.escapeBackslash })
     if (!literal.ok) {
       errors.push({ kind: 'value', message: `参数 ${segment.name}：${literal.message}` })
       parts.push(segment.raw)

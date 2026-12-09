@@ -119,3 +119,13 @@ describe('MyBatis 对照：include property 嵌套', () => {
     expect(out.errors.some(item => item.message.includes('循环'))).toBe(true)
   })
 })
+
+
+describe('MySQL 反斜杠模式：动态参数同样生效', () => {
+  it('escapeBackslash 开启时动态槽的字面量也双写反斜杠', () => {
+    const parsed = parseTemplate('SELECT #{p}', 'mybatis')
+    const values = { p: v('string', 'C:\\temp') }
+    expect(renderSegments(parsed, { values }).sql).toBe("SELECT 'C:\\temp'")
+    expect(renderSegments(parsed, { values, escapeBackslash: true }).sql).toBe("SELECT 'C:\\\\temp'")
+  })
+})

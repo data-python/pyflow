@@ -237,7 +237,7 @@ export function scanSql(sql, mode = 'mybatis') {
   return { ok: errors.length === 0, errors, params, occurrences, source: text, hasDynamic: dynamic }
 }
 
-export function literalOf(type, value) {
+export function literalOf(type, value, options = {}) {
   if (type === 'null') return { ok: true, text: 'NULL' }
   if (type === 'boolean') {
     if (value === true || value === 'true' || value === 'TRUE') return { ok: true, text: 'TRUE' }
@@ -263,14 +263,16 @@ export function literalOf(type, value) {
   // string：空串是合法值，不当作"未填"
   const text = String(value ?? '')
   if (CONTROL_RE.test(text)) return { ok: false, message: '字符串里含控制字符' }
-  return { ok: true, text: `'${text.replaceAll("'", "''")}'` }
+  // MySQL 默认模式反斜杠是转义符：先双写反斜杠，再双写单引号（两者互不影响）
+  const escaped = options.escapeBackslash ? text.replaceAll('\\', '\\\\') : text
+  return { ok: true, text: `'${escaped.replaceAll("'", "''")}'` }
 }
 
 /**
  * 按扫描结果回填字面量。values[name] = {type, value}
  * 有任何问题就返回 errors，不产出半成品 SQL。
  */
-export function fillSql(scan, values) {
+export function fillSql(scan, values, options = {}) {
   if (!scan || !scan.ok) {
     return { ok: false, errors: scan?.errors || [{ kind: 'scan', message: 'SQL 尚未扫描通过' }], sql: '' }
   }
@@ -283,7 +285,7 @@ export function fillSql(scan, values) {
       errors.push({ kind: 'value', message: `参数 ${param.name} 还没选类型和填值` })
       continue
     }
-    const literal = literalOf(value.type, value.value)
+    const literal = literalOf(value.type, value.value, options)
     if (!literal.ok) {
       errors.push({ kind: 'value', message: `参数 ${param.name}：${literal.message}` })
       continue

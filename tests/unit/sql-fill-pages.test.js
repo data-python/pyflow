@@ -20,10 +20,14 @@ const output = () => document.querySelector('[data-testid=sql-output]')?.textCon
 const input = name => document.querySelector(`.inline-sql input[aria-label="${name}"]`)
 
 describe.each([['MyBatis', MybatisPage], ['BeetlSQL', BeetlPage]])('%s 挖空填参页', (_, Page) => {
-  it('字符串含反斜杠时提示 MySQL 转义风险', async () => {
+  it('MySQL 默认模式默认开启：反斜杠双写；关闭后提示风险', async () => {
     renderPage(Page)
-    const field = input('displayName')
-    await fireEvent.input(field, { target: { value: 'C:\\temp' } })
+    await fireEvent.input(input('displayName'), { target: { value: 'C:\\temp' } })
+    expect(output()).toContain("'C:\\\\temp'")
+    expect(document.querySelector('.identifier-warning')?.textContent || '').not.toContain('反斜杠')
+    await fireEvent.click(screen.getByRole('button', { name: '类型设置' }))
+    await fireEvent.click(document.querySelector('.mysql-mode-row .arco-switch'))
+    expect(output()).toContain("'C:\\temp'")
     expect(document.querySelector('.identifier-warning')?.textContent).toContain('反斜杠')
   })
 

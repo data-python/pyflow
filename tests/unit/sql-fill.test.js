@@ -134,6 +134,12 @@ describe('字面量生成', () => {
     expect(literalOf('number', big).text).toBe(big)
   })
 
+  it('MySQL 默认模式把反斜杠双写，关闭时保持单个', () => {
+    expect(literalOf('string', 'C:\\temp', { escapeBackslash: true }).text).toBe("'C:\\\\temp'")
+    expect(literalOf('string', 'C:\\temp', { escapeBackslash: false }).text).toBe("'C:\\temp'")
+    expect(literalOf('string', "C:\\O'Reilly", { escapeBackslash: true }).text).toBe("'C:\\\\O''Reilly'")
+  })
+
   it('标识符按原文插入，非法字符被拒', () => {
     expect(literalOf('identifier', 'u.user_name').text).toBe('u.user_name')
     expect(literalOf('identifier', 'u.*').text).toBe('u.*')
