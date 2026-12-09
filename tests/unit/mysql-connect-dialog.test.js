@@ -113,4 +113,25 @@ describe('MySQL 连接弹框', () => {
     expect(meta).not.toContain('影响 2 行')
     expect(document.querySelector('.no-rows').textContent).not.toContain('影响 2 行')
   })
+
+  it('SSL 默认 auto 时说明文案准确且不显示 CA 输入', async () => {
+    window.pywebview = { api: { mysqlProfiles: vi.fn(async () => ({ ok: true, profiles: [] })), mysqlExec: vi.fn(), mysqlTest: vi.fn(), mysqlProfileSave: vi.fn(), mysqlProfileDelete: vi.fn() } }
+
+    await open()
+    expect(document.querySelector('.ssl-note').textContent).toContain('驱动先尝试 TLS')
+    expect(document.querySelector('input[aria-label="CA 证书路径"]')).toBeFalsy()
+  })
+
+  it('use 返回的 currentDatabase 回填数据库输入框', async () => {
+    const mysqlExec = vi.fn(async () => ({ ok: true, kind: 'write', keyword: 'use', applied: true, affectedRows: 0, columns: [], rows: [], elapsedMs: 5, truncated: false, maxRows: 500, currentDatabase: 'demo_db' }))
+    window.pywebview = { api: { mysqlProfiles: vi.fn(async () => ({ ok: true, profiles: [] })), mysqlExec, mysqlTest: vi.fn(), mysqlProfileSave: vi.fn(), mysqlProfileDelete: vi.fn() } }
+
+    await open({ sql: 'USE demo_db' })
+    button('确认并执行').click()
+    await flushPromises()
+    const grid = document.querySelector('.form-grid')
+    const inputs = Array.from(grid.querySelectorAll('input'))
+    expect(inputs[4]?.value).toBe('demo_db')
+    expect(document.querySelector('.conn-note.ok').textContent).toContain('demo_db')
+  })
 })

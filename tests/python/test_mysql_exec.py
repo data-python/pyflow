@@ -194,3 +194,73 @@ def test_cell_normalizes_types():
     assert mysql_exec._cell(b'\x00\x01') == '<binary 2B>'
     assert mysql_exec._cell('x' * 3000).endswith('…')
     assert mysql_exec._cell('x' * 3000).startswith('x' * mysql_exec.MAX_CELL_CHARS)
+
+
+# ---------------------------------------------------------------- SSL 选项
+
+
+def test_ssl_modes_map_to_driver_kwargs():
+    import os
+
+    assert mysql_exec._ssl_kwargs({'sslMode': 'auto'}) == {}
+    ca = mysql_exec._certifi_ca()
+    assert ca and os.path.exists(ca)
+    require = mysql_exec._ssl_kwargs({'sslMode': 'require', 'sslCa': ''})
+    assert require['ssl_ca'] == ca and require['ssl_verify_cert'] is False
+    verify = mysql_exec._ssl_kwargs({'sslMode': 'verify', 'sslCa': ca})
+    assert verify['ssl_ca'] == ca
+    assert verify['ssl_verify_cert'] is True and verify['ssl_verify_identity'] is False
+    with pytest.raises(mysql_exec.SqlExecError) as hit:
+        mysql_exec._ssl_kwargs({'sslMode': 'verify', 'sslCa': r'Z:\nope\nope.pem'})
+    assert hit.value.code == 'INVALID'
+
+
+def test_invalid_ssl_input_rejected():
+    assert mysql_exec.save_profile({'host': 'h', 'user': 'u', 'sslMode': 'tls1.2'})['ok'] is False
+    assert mysql_exec.save_profile({'host': 'h', 'user': 'u', 'sslCa': r'Z:\nope\nope.pem'})['ok'] is False
+
+
+def test_friendly_explains_tls_failure():
+    # pymysql 把 TLS 失败也塞进 2003，不能一句“连不上”糊过去
+    certificate = Exception(2003, '[SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed: self-signed')
+    assert '证书校验失败' in mysql_exec._friendly(certificate)
+    handshake = Exception(2003, "Can't connect (ssl routines: wrong version number)")
+    assert mysql_exec._friendly(handshake).startswith('TLS 握手失败')
+
+
+def test_ssl_fields_roundtrip_in_profile():
+    saved = mysql_exec.save_profile({'host': 'h', 'user': 'u', 'sslMode': 'verify', 'sslCa': ''})
+    profile = mysql_exec.list_profiles()['profiles'][0]
+    assert saved['ok'] and profile['sslMode'] == 'verify' and profile['sslCa'] == ''
+
+
+def test_old_table_gets_ssl_columns(tmp_path, monkeypatch):
+    path = tmp_path / 'old.sqlite3'
+    with sqlite3.connect(path) as db:
+        db.execute('CREATE TABLE mysql_conns (id TEXT PRIMARY KEY, name TEXT, host TEXT, port INTEGER,'
+                   ' user TEXT, password TEXT, database TEXT, created_at INTEGER, updated_at INTEGER)')
+        db.execute("INSERT INTO mysql_conns VALUES('x', 'n', 'h', 3306, 'u', '', 'db', 1, 1)")
+    monkeypatch.setattr(mysql_exec, 'DB_PATH', str(path))
+    result = mysql_exec.list_profiles()
+    assert result['ok']
+    profile = result['profiles'][0]
+    assert profile['id'] == 'x' and profile['sslMode'] == 'auto' and profile['sslCa'] == ''
+
+
+# ---------------------------------------------------------------- use 回显
+
+
+class _UseCursor(_FakeCursor):
+    def fetchone(self):
+        if 'DATABASE()' in self.sql.upper():
+            return ('demo_db',)
+        return ('8.0.36',)
+
+
+def test_use_returns_current_database(monkeypatch):
+    cursor = _UseCursor()
+    monkeypatch.setattr(mysql_exec, '_connect_mysql', lambda conn: _FakeConn(cursor))
+    result = mysql_exec.execute({'sql': 'USE demo_db', 'host': 'h', 'user': 'u', 'confirmWrite': True})
+    assert result['ok'] and result['currentDatabase'] == 'demo_db'
+    plain = mysql_exec.execute({'sql': 'SELECT 1', 'host': 'h', 'user': 'u'})
+    assert plain['ok'] and 'currentDatabase' not in plain

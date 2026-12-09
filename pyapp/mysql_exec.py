@@ -38,6 +38,8 @@ CONNECT_TIMEOUT = 5
 READ_TIMEOUT = 30
 WRITE_TIMEOUT = 30
 DEFAULT_PORT = 3306
+SSL_MODES = ('auto', 'require', 'verify')
+MAX_SSL_CA = 500
 
 READ_KEYWORDS = {'select', 'show', 'desc', 'describe', 'explain', 'help'}
 WRITE_HINTS = ('insert', 'update', 'delete', 'replace', 'merge', 'create', 'alter',
@@ -74,9 +76,17 @@ def _ensure_schema(db):
         user TEXT NOT NULL,
         password TEXT NOT NULL,
         database TEXT NOT NULL DEFAULT '',
+        ssl_mode TEXT NOT NULL DEFAULT 'auto',
+        ssl_ca TEXT NOT NULL DEFAULT '',
         created_at INTEGER NOT NULL,
         updated_at INTEGER NOT NULL
     )''')
+    # 老库（2026-12-09 之前建的）补列：SQLite 的 ADD COLUMN 带默认值是幂等安全的
+    cols = {row[1] for row in db.execute('PRAGMA table_info(mysql_conns)')}
+    if 'ssl_mode' not in cols:
+        db.execute("ALTER TABLE mysql_conns ADD COLUMN ssl_mode TEXT NOT NULL DEFAULT 'auto'")
+    if 'ssl_ca' not in cols:
+        db.execute("ALTER TABLE mysql_conns ADD COLUMN ssl_ca TEXT NOT NULL DEFAULT ''")
 
 
 def _seal(text):
@@ -131,12 +141,20 @@ def _normalize(payload, require_password=False):
         raise SqlExecError('INVALID', '测试连接需要填写密码（本地无密码账户请留空但已保存过密码时用“已保存密码”重测）')
     if len(password) > 512:
         raise SqlExecError('INVALID', '密码过长')
+    ssl_mode = str(payload.get('sslMode') or 'auto').strip().lower()
+    if ssl_mode not in SSL_MODES:
+        raise SqlExecError('INVALID', 'SSL 模式只能是 auto / require / verify')
+    ssl_ca = _text(payload.get('sslCa'), MAX_SSL_CA, 'CA 证书路径')
+    if ssl_ca and not os.path.exists(os.path.expanduser(ssl_ca)):
+        raise SqlExecError('INVALID', 'CA 证书文件不存在')
     return {
         'host': host,
         'port': _port(payload.get('port')),
         'user': user,
         'password': password,
         'database': _text(payload.get('database'), MAX_DATABASE, '数据库名'),
+        'sslMode': ssl_mode,
+        'sslCa': ssl_ca,
     }
 
 
@@ -145,10 +163,11 @@ def list_profiles():
     try:
         with _lock, closing(_connect()) as db, db:
             _ensure_schema(db)
-            rows = db.execute('SELECT id, name, host, port, user, database, password, updated_at FROM mysql_conns ORDER BY updated_at DESC').fetchall()
+            rows = db.execute('SELECT id, name, host, port, user, database, password, ssl_mode, ssl_ca, updated_at FROM mysql_conns ORDER BY updated_at DESC').fetchall()
             return {'ok': True, 'profiles': [{
                 'id': row[0], 'name': row[1], 'host': row[2], 'port': row[3], 'user': row[4],
-                'database': row[5], 'hasPassword': bool(row[6]), 'updatedAt': row[7],
+                'database': row[5], 'hasPassword': bool(row[6]), 'sslMode': row[7], 'sslCa': row[8],
+                'updatedAt': row[9],
             } for row in rows]}
     except (OSError, sqlite3.Error) as ex:
         return {'ok': False, 'error': f'读取连接配置失败：{ex}'}
@@ -169,14 +188,16 @@ def save_profile(payload=None):
                 if not row:
                     return {'ok': False, 'error': '连接配置不存在'}
                 sealed = row[0] if keep else (_seal(conn['password']) if conn['password'] else '')
-                db.execute('UPDATE mysql_conns SET name = ?, host = ?, port = ?, user = ?, password = ?, database = ?, updated_at = ? WHERE id = ?',
-                           (name, conn['host'], conn['port'], conn['user'], sealed, conn['database'], now, profile_id))
+                db.execute('UPDATE mysql_conns SET name = ?, host = ?, port = ?, user = ?, password = ?, database = ?, ssl_mode = ?, ssl_ca = ?, updated_at = ? WHERE id = ?',
+                           (name, conn['host'], conn['port'], conn['user'], sealed, conn['database'],
+                            conn['sslMode'], conn['sslCa'], now, profile_id))
                 return {'ok': True, 'id': profile_id, 'updatedAt': now}
             profile_id = uuid.uuid4().hex
             # 空密码也存空串，UI 用 hasPassword 区分“没配过”和“确实为空”
             sealed = _seal(conn['password']) if conn['password'] else ''
-            db.execute('INSERT INTO mysql_conns(id, name, host, port, user, password, database, created_at, updated_at) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)',
-                       (profile_id, name, conn['host'], conn['port'], conn['user'], sealed, conn['database'], now, now))
+            db.execute('INSERT INTO mysql_conns(id, name, host, port, user, password, database, ssl_mode, ssl_ca, created_at, updated_at) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+                       (profile_id, name, conn['host'], conn['port'], conn['user'], sealed, conn['database'],
+                        conn['sslMode'], conn['sslCa'], now, now))
             return {'ok': True, 'id': profile_id, 'updatedAt': now}
     except SqlExecError as ex:
         return {'ok': False, 'error': ex.message}
@@ -205,15 +226,20 @@ def _resolve(payload):
     if profile_id:
         with _lock, closing(_connect()) as db, db:
             _ensure_schema(db)
-            row = db.execute('SELECT host, port, user, password, database FROM mysql_conns WHERE id = ?', (profile_id,)).fetchone()
+            row = db.execute('SELECT host, port, user, password, database, ssl_mode, ssl_ca FROM mysql_conns WHERE id = ?', (profile_id,)).fetchone()
         if not row:
             raise SqlExecError('NO_PROFILE', '连接配置不存在')
-        stored = {'host': row[0], 'port': row[1], 'user': row[2], 'database': row[4], 'sealed': row[3]}
+        stored = {'host': row[0], 'port': row[1], 'user': row[2], 'database': row[4], 'sealed': row[3],
+                  'sslMode': row[5], 'sslCa': row[6]}
     merged = dict(payload)
     if stored:
         for key in ('host', 'port', 'user', 'database'):
             if not str(merged.get(key) or '').strip():
                 merged[key] = stored[key]
+        if not str(merged.get('sslMode') or '').strip():
+            merged['sslMode'] = stored['sslMode']
+        if 'sslCa' not in merged:
+            merged['sslCa'] = stored['sslCa']
         if not str(merged.get('password') or '') and stored['sealed']:
             try:
                 merged['password'] = _open(stored['sealed'])
@@ -317,6 +343,32 @@ def _cell(value):
 # ---------------------------------------------------------------- 执行
 
 
+def _certifi_ca():
+    try:
+        import certifi
+    except ImportError:
+        return ''
+    return certifi.where()
+
+
+def _ssl_kwargs(conn):
+    '''auto 交给驱动（先尝试 TLS、允许降级、不校验）；require 强制 TLS 不校验；verify 校验证书链。
+
+    注意 pymysql 1.2 的坑：单独传 ssl_verify_cert=False 不会建 SSL context（条件表达式里
+    False 判定为假），必须同时给 ssl_ca 才真正要求 TLS；实测该组合 cipher 有值。
+    '''
+
+    mode = conn.get('sslMode') or 'auto'
+    if mode == 'auto':
+        return {}
+    ca = os.path.expanduser(conn.get('sslCa') or _certifi_ca())
+    if not ca or not os.path.exists(ca):
+        raise SqlExecError('INVALID', 'SSL 需要 CA 证书：没找到内置 certifi 证书，请填写 CA 路径')
+    if mode == 'require':
+        return {'ssl_ca': ca, 'ssl_verify_cert': False}
+    return {'ssl_ca': ca, 'ssl_verify_cert': True, 'ssl_verify_identity': False}
+
+
 def _connect_mysql(conn):
     try:
         import pymysql
@@ -329,7 +381,10 @@ def _connect_mysql(conn):
             charset='utf8mb4', connect_timeout=CONNECT_TIMEOUT,
             read_timeout=READ_TIMEOUT, write_timeout=WRITE_TIMEOUT,
             autocommit=True, cursorclass=pymysql.cursors.SSCursor,
+            **_ssl_kwargs(conn),
         )
+    except SqlExecError:
+        raise
     except Exception as ex:
         raise SqlExecError('CONNECT', _friendly(ex))
 
@@ -339,6 +394,12 @@ def _friendly(ex):
     args = getattr(ex, 'args', ())
     code = args[0] if args and isinstance(args[0], int) else None
     message = args[1] if len(args) > 1 else str(ex)
+    # pymysql 把 TLS 失败也塞进 2003，直接按“连不上”报会把人带沟里
+    low = str(message).lower()
+    if 'certificate verify failed' in low:
+        return 'TLS 证书校验失败：服务端证书不受信任（自签或 CA 不匹配），可改用「强制加密」或填写正确 CA'
+    if code == 2003 and ('ssl' in low or 'tls' in low):
+        return f'TLS 握手失败（2003）：{str(message)[:200]}'
     known = {
         2003: '连不上 MySQL：主机/端口不对，或服务没开',
         1045: '认证失败：用户名或密码不对',
@@ -418,13 +479,24 @@ def execute(payload=None):
                     except Exception:
                         # autocommit 已开，commit 只是兜底；失败不掩盖主结果
                         pass
-                return {
+                result = {
                     'ok': True, 'kind': info['kind'], 'keyword': info['keyword'],
                     'columns': columns, 'rows': rows, 'rowCount': row_count,
                     'affectedRows': affected,
                     'truncated': truncated, 'maxRows': MAX_ROWS, 'applied': applied,
                     'elapsedMs': round((time.perf_counter() - started) * 1000),
                 }
+                # 连接用完即关，use 的副作用只在本次会话里；把库名回给前端，由弹框改默认库，
+                # 否则下次执行又是没有库的状态，等于这次切库白切
+                if info['keyword'] == 'use':
+                    try:
+                        with handle.cursor() as cursor2:
+                            cursor2.execute('SELECT DATABASE()')
+                            fetched = cursor2.fetchone()
+                        result['currentDatabase'] = (fetched[0] or '') if fetched else ''
+                    except Exception:
+                        result['currentDatabase'] = ''
+                return result
         finally:
             handle.close()
     except SqlExecError as ex:

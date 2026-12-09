@@ -37,6 +37,23 @@
         <label class="field"><span>连接名</span><Input v-model="form.name" placeholder="保存时自动生成" aria-label="MySQL 连接名" /></label>
       </div>
 
+      <div class="ssl-row">
+        <span class="row-label">SSL</span>
+        <Select v-model="form.sslMode" class="ssl-select" aria-label="SSL 模式" @change="onSslChange">
+          <Option value="auto">自动（驱动优先加密，不校验）</Option>
+          <Option value="require">强制加密（不校验证书）</Option>
+          <Option value="verify">校验证书链</Option>
+        </Select>
+        <Input
+          v-if="form.sslMode !== 'auto'"
+          v-model="form.sslCa"
+          class="ssl-ca"
+          placeholder="CA 证书路径（留空用系统内置）"
+          aria-label="CA 证书路径"
+        />
+      </div>
+      <p class="ssl-note">{{ sslNote }}</p>
+
       <div class="conn-actions">
         <Button size="small" :loading="testing" :disabled="testing || saving" @click="testConn">测试连接</Button>
         <Button size="small" :loading="saving" :disabled="testing || saving" @click="saveProfile">保存配置</Button>
@@ -98,7 +115,7 @@ const running = ref(false)
 const keepPassword = ref(false)
 const connNote = ref(null)
 const result = ref(null)
-const form = reactive({ host: '', port: '3306', user: 'root', password: '', database: '', name: '' })
+const form = reactive({ host: '', port: '3306', user: 'root', password: '', database: '', name: '', sslMode: 'auto', sslCa: '' })
 
 const sqlPreview = computed(() => {
   const text = String(props.sql || '').trim()
@@ -109,6 +126,14 @@ const sqlPreview = computed(() => {
 const sqlBody = computed(() => String(props.sql || '').replace(/^\s*(?:--[^\n]*\n|#[^\n]*\n|#[^\n]*$|\/\*[\s\S]*?\*\/|\s)*/, '').trim())
 const writeSql = computed(() => !/^(select|show|desc|describe|explain|help)\b/i.test(sqlBody.value))
 const sqlKindLabel = computed(() => writeSql.value ? '非查询语句 · 需确认' : '查询语句')
+
+const SSL_NOTES = {
+  auto: '默认：驱动先尝试 TLS，服务端不支持就退回明文；不校验证书。',
+  require: '强制 TLS，证书不校验：能防窃听，防不了中间人。',
+  verify: '校验证书链，不校验主机名（IP 直连场景够用）；CA 留空则用系统内置证书。',
+}
+const sslNote = computed(() => SSL_NOTES[form.sslMode] || '')
+const onSslChange = () => { if (form.sslMode === 'auto') form.sslCa = '' }
 
 const close = () => emit('update:visible', false)
 
@@ -136,7 +161,8 @@ const summary = computed(() => {
 const formPayload = (confirmWrite = false) => ({
   profileId: selectedId.value || '',
   host: form.host, port: form.port, user: form.user, password: form.password,
-  database: form.database, sql: props.sql, confirmWrite,
+  database: form.database, sslMode: form.sslMode, sslCa: form.sslCa,
+  sql: props.sql, confirmWrite,
 })
 
 const loadProfiles = async () => {
@@ -151,12 +177,13 @@ const applyProfile = (id) => {
   const profile = profiles.value.find(item => item.id === id)
   keepPassword.value = false
   if (!profile) {
-    Object.assign(form, { host: '', port: '3306', user: 'root', password: '', database: '', name: '' })
+    Object.assign(form, { host: '', port: '3306', user: 'root', password: '', database: '', name: '', sslMode: 'auto', sslCa: '' })
     return
   }
   Object.assign(form, {
     host: profile.host, port: String(profile.port), user: profile.user,
     password: '', database: profile.database || '', name: profile.name,
+    sslMode: profile.sslMode || 'auto', sslCa: profile.sslCa || '',
   })
   keepPassword.value = Boolean(profile.hasPassword)
   connNote.value = null
@@ -187,7 +214,7 @@ const saveProfile = async () => {
       id: selectedId.value || '',
       name: form.name,
       host: form.host, port: form.port, user: form.user, password: form.password,
-      database: form.database,
+      database: form.database, sslMode: form.sslMode, sslCa: form.sslCa,
       keepPassword: Boolean(selectedId.value) && !form.password.trim(),
     })
     if (!res?.ok) {
@@ -226,6 +253,11 @@ const doExec = async (confirmWrite) => {
       result.value = { ok: false, error: res?.error || '执行失败' }
     } else if (res?.ok) {
       result.value = res
+      // use 的作用只在本次连接里，连接用完即关；把库名写回弹框，后续执行才真的连这个库
+      if (res.currentDatabase) {
+        form.database = res.currentDatabase
+        connNote.value = { ok: true, text: `已切换到库 ${res.currentDatabase}，后续执行都连这个库` }
+      }
     }
     return res
   } catch (ex) {
@@ -272,6 +304,10 @@ watch(() => props.visible, (visible) => {
 .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px; }
 .field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: #6b7280; }
 .field span { padding-left: 2px; }
+.ssl-row { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
+.ssl-select { width: 260px; }
+.ssl-ca { flex: 1; }
+.ssl-note { margin: 6px 0 0; font-size: 12px; color: #6b7280; line-height: 1.5; }
 .conn-actions { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
 .conn-hint { font-size: 12px; color: #6b7280; line-height: 1.5; }
 .conn-note { margin-top: 8px; padding: 6px 10px; border-radius: 4px; font-size: 12px; }
