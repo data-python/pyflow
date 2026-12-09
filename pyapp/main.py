@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 '''
 FilePath: pyapp/main.py
-Description: 生成客户端主程序（pywebview 6.x）
+Description: 生成桌面端主程序（pywebview 6.x）
 usage: 运行前，请确保本机已经搭建 Python3 开发环境，且已经安装 pywebview 模块。
 '''
 

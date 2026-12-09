@@ -35,7 +35,7 @@ class SSHConnect:
     # 执行linux命令
     def exec(self, command):
 
-        # 创建 ssh 客户端
+        # 创建 SSHClient 实例
         ssh = paramiko.SSHClient()
         # 指定连接的通道
         ssh._transport = self.__transport

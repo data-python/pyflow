@@ -54,7 +54,7 @@ test.beforeEach(async ({ page }) => {
   await expect(page.getByRole('button', { name: '添加文件', exact: true })).toBeVisible()
   await page.clock.install()
   await page.clock.pauseAt(new Date(Date.now() + 1000))
-  // 大部分回归用例沿用旧模板，另有用例专门验证产品默认值。
+  // 大部分回归用例沿用旧模板，另有用例专门验证页面默认值。
   await page.getByRole('button', { name: '{date:YYYYMMDD}', exact: true }).click({ position: { x: 15, y: 10 } })
   await page.getByRole('button', { name: '{name}', exact: true }).press('Alt+ArrowLeft')
   await page.getByRole('button', { name: '{parent}', exact: true }).press('Alt+ArrowRight')
@@ -78,7 +78,7 @@ const chooseConnector = async (page, label) => {
   await page.locator('.connector-controls .arco-radio-button').filter({ hasText: new RegExp(`^${label}$`) }).click()
 }
 
-test('产品默认模板与截图一致，高级选项默认折叠且配置后显示数字角标', async ({ page }) => {
+test('默认模板与截图一致，高级选项默认折叠且配置后显示数字角标', async ({ page }) => {
   await page.reload()
   await expect(page.locator('.template-token')).toHaveText(['{parent}', '{seq:3}', '{name}', '{date:YYYYMMDD}'])
   await expect(page.locator('.template-token[aria-pressed="true"]')).toHaveText(['{seq:3}', '{name}', '{date:YYYYMMDD}'])

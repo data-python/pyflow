@@ -42,7 +42,7 @@ tinydb -- 本地json数据的增删改查(但它不抗揍)
 ```bash
 pnpm run init       # pnpm install + 建 pyenv 虚拟环境 + 装 Python 依赖
 pnpm run dev        # 启动前端（固定 3000 端口）
-pnpm run start      # 另开一个终端启动客户端，开发模式自动连 localhost:3000
+pnpm run start      # 另开一个终端启动桌面端，开发模式自动连 localhost:3000
 ```
 
 `pnpm run init` 走的顺序：`pnpm install` → `node scripts/init-python.mjs`（建 pyenv + 装依赖）。
