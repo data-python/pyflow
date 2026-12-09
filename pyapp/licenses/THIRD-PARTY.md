@@ -11,6 +11,11 @@
 
 全文见同目录 `LGPL-3.0-only.txt` 与 `GPL-3.0-only.txt`（LGPLv3 以 GPLv3 为基础，两份需一并提供）。
 
+对应版本源码：
+
+- Qt 6.12.1 子模块源码：https://download.qt.io/official_releases/qt/6.12/6.12.1/submodules/
+- PySide6 6.12.1 源码：https://download.qt.io/official_releases/QtForPython/pyside6/PySide6-6.12.1-src/
+
 ## Qt WebEngine（LGPL-3.0 + Chromium 第三方许可）
 
 QtWebEngine 由 Qt 自身部分与 Chromium 组成。Qt 部分按 **LGPL-3.0** 使用（Qt 官方在商业 / LGPLv3 / GPLv3 / GPLv2 之间四选一，本项目选 LGPLv3）；Chromium 部分的最严许可为 LGPL-2.1，其余第三方许可清单见 Qt 官方 `qtwebengine-licensing` 文档。

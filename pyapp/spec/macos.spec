@@ -16,7 +16,7 @@ a = Analysis(
     [os.path.join(APP_DIR, 'main.py')],
     pathex=[APP_DIR],
     binaries=[],
-    datas=[(FRONTEND_DIST, 'web')],
+    datas=[(FRONTEND_DIST, 'web'), (os.path.join(ROOT_DIR, 'LICENSE'), 'LICENSES')],
     hiddenimports=['webview.platforms.cocoa'],
     hookspath=[],
     hooksconfig={},

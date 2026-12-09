@@ -31,7 +31,7 @@ a = Analysis(
     [os.path.join(APP_DIR, 'main.py')],
     pathex=[APP_DIR],
     binaries=[],
-    datas=[(FRONTEND_DIST, 'web'), (LICENSES_DIR, 'LICENSES')],
+    datas=[(FRONTEND_DIST, 'web'), (LICENSES_DIR, 'LICENSES'), (os.path.join(ROOT_DIR, 'LICENSE'), 'LICENSES')],
     # pywebview 在 Linux 走 Qt 后端：gtk 需要系统 PyGObject，CI 上装不干净，
     # Qt 一组 wheel 能直接 pip 装进 venv，所以这里只声明 qt。
     # 绑定固定 PySide6（LGPLv3）：PyQt5 是 GPLv3，打进二进制会传染整包。

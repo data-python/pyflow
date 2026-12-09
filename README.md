@@ -127,7 +127,7 @@ CEF 兼容模式已移除：pywebview 4 起不再支持 CEF，cefpython3 也没�
 
 pyflow 以 **MIT** 许可发布（见根目录 `LICENSE`）：可以 fork、修改、再分发，保留版权与许可声明即可。
 
-二进制产物内的第三方组件（Qt / PySide6 的 LGPL-3.0、paramiko 的 LGPL-2.1、PyInstaller bootloader 的 GPL 特例等）不受此限制。Fork 或分发产物前先读 [FORK.md](FORK.md)：第三方声明、许可证全文和 Qt 库替换要求都汇总在那里；完整明细见 `pyapp/licenses/THIRD-PARTY.md`。
+二进制产物内的第三方组件（Qt / PySide6 的 LGPL-3.0、paramiko 的 LGPL-2.1、PyInstaller bootloader 的 GPL 特例等）不受此限制。整个安装包按“MIT（pyflow 自身代码）+ 第三方许可（Qt / PySide6 等）”分发，不是单纯的 MIT。Fork 或分发产物前先读 [FORK.md](FORK.md)：第三方声明、许可证全文和 Qt 库替换要求都汇总在那里；完整明细见 `pyapp/licenses/THIRD-PARTY.md`。
 
 ---
 
