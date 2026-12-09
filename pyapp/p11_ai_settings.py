@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 '''
-FilePath: pyapp/ai_settings.py
+FilePath: pyapp/p11_ai_settings.py
 Description: AI 助手配置的本地持久化
 
 口径：

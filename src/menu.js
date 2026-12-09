@@ -1,38 +1,38 @@
 export default [
   {
     name: 'Settings',
-    title: '[0-4]应用设置',
+    title: '[1-1]应用设置',
   },
   {
     name: 'SysInfo',
-    title: '[0-5]系统信息',
+    title: '[1-2]系统信息',
     // show: false,
   },
   {
     name: 'DeskApi',
-    title: '[0-7]桌面能力',
+    title: '[1-3]桌面能力',
   },
   {
     name: "SQL",
-    title: "[0-6]SQL查询",
+    title: "[2]SQL查询",
     children: [
       {
-        name: "CSVQuery",
-        title: "SQL形式查询CSV"
+        name: "CsvQuery",
+        title: "[2-1]SQL形式查询CSV"
       },
       {
         name: "MybatisSqlFillPage",
-        title: "MyBatis参数填充"
+        title: "[2-2]MyBatis参数填充"
       },
       {
         name: "BeetlSqlFillPage",
-        title: "BeetlSQL参数填充"
+        title: "[2-3]BeetlSQL参数填充"
       }
     ]
   },
   {
     name: "Network",
-    title: "[0-8]网络传输",
+    title: "网络传输",
     children: [
       {
         name: "FileShare",
@@ -43,7 +43,7 @@ export default [
   },
   {
     name: "Security",
-    title: "[0-9]信息安全",
+    title: "[3]信息安全",
     children: [
       {
         name: "Decode",
@@ -56,21 +56,21 @@ export default [
       },
       {
         name: "BlindWatermark",
-        title: "图片盲水印"
+        title: "[3-1]图片盲水印"
       },
       {
         name: "GithubMonitor",
-        title: "Github密码泄露监控"
+        title: "[3-2]Github密码泄露监控"
       }
     ]
   },
   {
     name: "Translate",
-    title: "[1-2]语言翻译",
+    title: "[4]语言翻译",
     children: [
       {
         name: "TranslDeep",
-        title: "翻译"
+        title: "[4-1]翻译"
       },
       {
         name: "Dict",
@@ -81,34 +81,34 @@ export default [
 
   {
     name: "News",
-    title: "[1-3]新闻资讯",
+    title: "[5]新闻资讯",
     children: [
       {
         name: "TopHub",
-        title: "今日热榜"
+        title: "[5-1]今日热榜"
       },
       {
         name: "RSSFeed",
-        title: "RSS订阅",
+        title: "[5-2]RSS订阅",
       },
       {
         name: "DataIndex",
-        title: "数据指数",
+        title: "[5-3]数据指数",
       },
     ]
   },
 
   {
     name: "Design",
-    title: "[1-5]设计素材",
+    title: "[6]设计素材",
     children: [
       {
         name: "IconPick",
-        title: "Icon"
+        title: "[6-1]Icon"
       },
       {
         name: "ImageDrop",
-        title: "图片拖拽上传"
+        title: "[6-2]图片拖拽上传"
       },
       {
         name: "PicDesign",
@@ -116,7 +116,7 @@ export default [
         children: [
           {
             name: "PicTiler",
-            title: "图片像素化"
+            title: "[6-3]图片像素化"
           },
           {
             name: "WallPaper",
@@ -135,7 +135,7 @@ export default [
         children: [
           {
             name: "HandWrite",
-            title: "模拟手写字体"
+            title: "[6-4]模拟手写字体"
           },
         ]
       },
@@ -145,7 +145,7 @@ export default [
 
   {
     name: "EditorExec",
-    title: "[1-6]代码执行器",
+    title: "[7]代码执行器",
     children: [
       {
         name: "Editor",
@@ -153,17 +153,17 @@ export default [
         children: [
           {
             name: "MdEditor",
-            title: "Markdown编辑器",
+            title: "[7-1]Markdown编辑器",
           },
           {
             name: "JSONEditor",
-            title: "JSON编辑器",
+            title: "[7-2]JSON编辑器",
           }
         ]
       },
       {
         name: "ExecPython",
-        title: "Python执行器",
+        title: "[7-3]Python执行器",
       },
 
     ]
@@ -171,7 +171,7 @@ export default [
 
   {
     name: "ImproveTools",
-    title: "[1-6]效率工具",
+    title: "[8]效率工具",
     children: [
       {
         name: "TodoList",
@@ -183,7 +183,7 @@ export default [
       },
       {
         name: "QrCode",
-        title: "二维码",
+        title: "[8-1]二维码",
       },
 
       {
@@ -215,7 +215,7 @@ export default [
 
   {
     name: "Office",
-    title: "[1-7]办公文档",
+    title: "[9]办公文档",
     children: [
       {
         name: "Zip",
@@ -227,7 +227,7 @@ export default [
         children: [
           {
             name: "BatchFileRenamePage",
-            title: "批量重命名",
+            title: "[9-1]批量重命名",
           },
         ]
       },
@@ -237,7 +237,7 @@ export default [
         children: [
           {
             name: "ExcelSheetMergePage",
-            title: "Excel汇总"
+            title: "[9-2]Excel汇总"
           }
         ]
       },
@@ -247,7 +247,7 @@ export default [
         children: [
           {
             name: "PdfOutline",
-            title: "生成PDF目录大纲"
+            title: "[9-3]生成PDF目录大纲"
           }
         ]
       },
@@ -272,7 +272,7 @@ export default [
           },
           {
             name: "MdCoolma",
-            title: "MD显示增强",
+            title: "[9-4]MD显示增强",
           }
         ]
       }

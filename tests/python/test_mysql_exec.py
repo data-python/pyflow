@@ -2,8 +2,8 @@ import sqlite3
 
 import pytest
 
-import ai_settings
-import mysql_exec
+import p11_ai_settings as ai_settings
+import p22_mysql_exec as mysql_exec
 
 
 @pytest.fixture(autouse=True)

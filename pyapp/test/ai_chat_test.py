@@ -7,7 +7,7 @@ import requests
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import ai_chat
-import ai_settings
+import p11_ai_settings as ai_settings
 
 
 @pytest.fixture(autouse=True)

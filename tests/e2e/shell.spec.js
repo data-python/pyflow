@@ -18,13 +18,13 @@ test('首页能加载并渲染侧栏', async ({ page }) => {
 
   await expect(page.getByRole('heading', { name: /Hello Vue3/ })).toBeVisible()
   await expect(page.getByRole('button', { name: '导航定制' })).toBeVisible()
-  await expect(page.getByText('[0-5]系统信息')).toBeVisible()
+  await expect(page.getByText('[1-2]系统信息')).toBeVisible()
 })
 
 test('点击侧栏菜单跳转到对应页面', async ({ page }) => {
   await page.goto('/')
 
-  await page.getByText('[0-5]系统信息').click()
+  await page.getByText('[1-2]系统信息').click()
 
   await expect(page).toHaveURL(/#\/SysInfo$/)
   await expect(page.getByText('用户名：', { exact: false })).toBeVisible()

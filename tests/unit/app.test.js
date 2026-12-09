@@ -40,7 +40,7 @@ describe('App 外壳', () => {
     const user = userEvent.setup()
     const router = await renderApp()
 
-    await user.click(screen.getByText('[0-5]系统信息'))
+    await user.click(screen.getByText('[1-2]系统信息'))
 
     expect(router.currentRoute.value.path).toBe('/SysInfo')
     expect(screen.getByText('系统信息页')).toBeInTheDocument()

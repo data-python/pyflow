@@ -15,23 +15,23 @@ from decimal import Decimal
 
 import webview
 
-from utils.convert_json_to_csv_utils import convert_json_to_csv
-from utils.deploy_fe_project_utils import deploy_fe_project
-from utils.extract_news_utils import extract_html, extract_news
-from utils.extract_urls_utils import extract_url
-from utils.handright_utils import get_handwrite
-from utils.image_upload_utils import (default_dir, list_images, open_dir,
-                                      preview_data_url, save_base64_images,
-                                      save_local_images)
+from utils.p111_convert_json_to_csv_utils import convert_json_to_csv
+from utils.p122_deploy_fe_project_utils import deploy_fe_project
+from utils.p152_extract_news_utils import extract_html, extract_news
+from utils.p151_extract_urls_utils import extract_url
+from utils.p61_handright_utils import get_handwrite
+from utils.p62_image_upload_utils import (default_dir, list_images, open_dir,
+                                         preview_data_url, save_base64_images,
+                                         save_local_images)
 from utils.open_path_utils import open_path
-from utils.pdf_outline_utils import gen_pdf_outlines
-from utils.remove_bg_utils import remove_bg
+from utils.p93_pdf_outline_utils import gen_pdf_outlines
+from utils.p102_remove_bg_utils import remove_bg
 import ai_chat
-import excel_merge
-import mysql_exec
-import rename
-import sqlfill_store
-from utils import script_runner
+import p92_excel_merge as excel_merge
+import p22_mysql_exec as mysql_exec
+import p91_rename as rename
+import p22_sqlfill_store as sqlfill_store
+from utils import p73_script_runner as script_runner
 from utils.site_data_utils import active_backend, clear_site_data, storage_dir
 from utils.tinydb_utils import *
 

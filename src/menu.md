@@ -1,3 +1,5 @@
+> 旧版菜单草稿。当前编号以 `src/menu.js` 与 `src/pages/README.md` 为准。
+
 ```js
 <SubMenu key="Media">
   <template #title>

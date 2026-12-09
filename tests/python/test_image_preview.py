@@ -10,7 +10,7 @@ from PIL import Image
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', '..', 'pyapp'))
 
-import utils.image_upload_utils as upload_utils
+import utils.p62_image_upload_utils as upload_utils
 
 
 def _png(path, size=(120, 80), color=(220, 40, 40)):

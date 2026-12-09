@@ -13,7 +13,7 @@ import time
 
 import requests
 
-import ai_settings
+import p11_ai_settings as ai_settings
 
 DEFAULT_BASE = ai_settings.DEFAULT_BASE
 DEFAULT_MODEL = ai_settings.DEFAULT_MODEL

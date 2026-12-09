@@ -37,7 +37,7 @@ test.beforeEach(async ({ page }) => {
 
 test('设置页可从菜单进入并保存 API key', async ({ page }) => {
   await page.goto('/')
-  await page.getByText('[0-4]应用设置').click()
+  await page.getByText('[1-1]应用设置').click()
   await expect(page).toHaveURL(/#\/Settings$/)
 
   await page.getByText('AI 助手', { exact: true }).waitFor()

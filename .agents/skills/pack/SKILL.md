@@ -79,7 +79,7 @@ curl -s -o /dev/null -w 'lute %{http_code} %{size_download}B\n'  "http://127.0.0
 import -window root /tmp/shot.png     # ImageMagick，缺则 apt install imagemagick
 ```
 
-看得到侧栏 `[0-5]系统信息 / [0-6]SQL查询 ...` 与中文标题才算过。Wayland 会话走 wayland 插件，与 xcb 是两条路径，本机 xvfb 覆盖不到，需要真机跑。
+看得到侧栏 `[1-2]系统信息 / [2]SQL查询 ...` 与中文标题才算过。Wayland 会话走 wayland 插件，与 xcb 是两条路径，本机 xvfb 覆盖不到，需要真机跑。
 
 ### 备选后端：系统 WebKitGTK（2026-12 实测，**当前未采用**）
 

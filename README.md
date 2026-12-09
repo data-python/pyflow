@@ -68,12 +68,16 @@ pnpm run init
 
 # AI 助手 @ai
 
-抽屉里的 DeepSeek 对话由本机 Python 后端代理，API key 在 `[0-4]应用设置` 页填写：
+抽屉里的 DeepSeek 对话由本机 Python 后端代理，API key 在 `[1-1]应用设置` 页填写：
 
 - key 经 AES-256-GCM 加密后写入 `~/.pyflow/settings.sqlite3`，没点“清除”前重启仍生效；
 - 主密钥单独存放，Windows 用 DPAPI 绑定当前用户，macOS/Linux 为 `0600` 文件；
 - 前端只拿到是否已配置、地址和模型，不回显 key，也不写 localStorage；
 - 环境变量 `DEEPSEEK_API_KEY` / `PYFLOW_DEEPSEEK_KEY` 仍可作为兜底。
+
+# 页面编号 @pages
+
+功能页文件名统一带 `<组号><页号>-` 前缀，例如 `[3-1]` 对应 `31-BlindWatermark.vue`。完整对照表见 [src/pages/README.md](src/pages/README.md)。路由会自动剥掉前缀，URL 不变；新增页面要先登记编号再命名。
 
 # SQL 能力 MCP @mcp
 

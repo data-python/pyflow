@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 '''
-FilePath: pyapp/mysql_exec.py
+FilePath: pyapp/p22_mysql_exec.py
 Description: MySQL 连接配置与单语句执行（SQL 挖空填充页的“执行链路”）
 
 口径（_todo/20261207-sqlfill.md「执行链路：MySQL 连接弹框」）：
@@ -91,12 +91,12 @@ def _ensure_schema(db):
 
 def _seal(text):
     # 复用 AI 设置那套主密钥与 AES-256-GCM，避免再养一把本地密钥
-    import ai_settings
+    import p11_ai_settings as ai_settings
     return ai_settings.seal_secret(text)
 
 
 def _open(text):
-    import ai_settings
+    import p11_ai_settings as ai_settings
     return ai_settings.open_secret(text)
 
 

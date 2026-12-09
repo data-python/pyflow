@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import ArcoVue from '@arco-design/web-vue'
-import Settings from '../../src/pages/Settings.vue'
+import Settings from '../../src/pages/11-Settings.vue'
 
 const wrappers = []
 const mountSettings = () => {
