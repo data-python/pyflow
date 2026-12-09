@@ -120,7 +120,7 @@ it('BeetlSQL 注释模板及类型后缀阻止生成', async () => {
 })
 
 describe.each([['mybatis', MYBATIS_SAMPLES], ['beetlsql', BEETLSQL_SAMPLES]])('%s 示例覆盖', (mode, samples) => {
-  it.each(samples.filter(sample => !['dynamic', 'foreach', 'fragment'].includes(sample.id)))('$label 的所有占位均配置演示值且可完整生成', sample => {
+  it.each(samples.filter(sample => !['dynamic', 'foreach', 'fragment', 'trim'].includes(sample.id)))('$label 的所有占位均配置演示值且可完整生成', sample => {
     const scan = scanSql(sample.sql, mode)
     expect(scan.ok).toBe(true)
     expect(new Set(scan.params.map(p => p.name))).toEqual(new Set(Object.keys(sample.values)))

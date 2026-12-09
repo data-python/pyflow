@@ -63,9 +63,10 @@ describe('解析：BeetlSQL', () => {
     expect(parsed.ok).toBe(true)
   })
 
-  it('-- @trim 仍暂不支持，-- @for 已支持', () => {
+  it('-- @trim / -- @for 均可解析', () => {
     const trim = parseTemplate('-- @trim(){\n  X\n-- @}', 'beetlsql')
-    expect(trim.ok).toBe(false)
+    expect(trim.ok).toBe(true)
+    expect(run('-- @trim(){\n  X\n-- @}', {}, {}, 'beetlsql').sql).toBe('X')
     expect(parseTemplate('-- @for(item in list){\n  X\n-- @}', 'beetlsql').ok).toBe(true)
   })
 
@@ -473,6 +474,46 @@ describe('MyBatis XML 兼容：CDATA / 注释 / 实体', () => {
     expect(parsed.ok).toBe(true)
     expect(renderSegments(parsed, { values: { a: v('number', '2') } }).sql).toBe('BIG')
     expect(renderSegments(parsed, { values: { a: v('number', '1') } }).sql).toBe('')
+  })
+})
+
+describe('BeetlSQL trim / where 标签（对齐 TrimTag / WhereTag）', () => {
+  it('trim 带 prefix 与 suffixOverrides：去尾逗号后加 SET', () => {
+    const sql = `UPDATE t
+-- @trim({prefix:"SET", suffixOverrides:","}){
+-- @if(!isEmpty(a)){
+a = #{a},
+-- @}
+-- @}
+`
+    expect(run(sql, { a: v('number', '1') }, {}, 'beetlsql').sql).toBe('UPDATE t\nSET a = 1')
+  })
+
+  it('trim 旧写法不带参数，只删标签体最后一个逗号', () => {
+    const sql = 'UPDATE t\n-- @trim(){\na = #{a},\n-- @}'
+    expect(run(sql, { a: v('number', '1') }, {}, 'beetlsql').sql).toBe('UPDATE t\na = 1')
+  })
+
+  it('where 有值时去掉首个 AND，全空则不输出 WHERE', () => {
+    const sql = `SELECT * FROM t
+-- @where(){
+-- @if(!isEmpty(a)){
+AND a = #{a}
+-- @}
+-- @}`
+    expect(run(sql, { a: v('number', '1') }, {}, 'beetlsql').sql).toBe('SELECT * FROM t\nWHERE a = 1')
+    expect(run(sql, { a: v('string', '') }, {}, 'beetlsql').sql).toBe('SELECT * FROM t')
+  })
+
+  it('同一行多个指令与连续 -- @} -- @} 也能闭合', () => {
+    const sql = 'SELECT * FROM t\n-- @ where(){ -- @ if(!isEmpty(a)){\nAND a = #{a}\n-- @} -- @}'
+    expect(run(sql, { a: v('number', '1') }, {}, 'beetlsql').sql).toBe('SELECT * FROM t\nWHERE a = 1')
+  })
+
+  it('trim 参数只认字符串值，写错直接报错', () => {
+    const parsed = parseTemplate('-- @trim({prefix:WHERE}){\nX\n-- @}', 'beetlsql')
+    expect(parsed.ok).toBe(false)
+    expect(parsed.errors[0].message).toContain('prefix')
   })
 })
 

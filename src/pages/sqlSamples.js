@@ -135,6 +135,27 @@ UPDATE sys_user
 </set>
 WHERE id = #{userId}`
 
+const BEETLSQL_TRIM_SAMPLE = `UPDATE sys_user
+-- @trim({prefix:"SET", suffixOverrides:","}){
+-- @if(!isEmpty(name)){
+name = #{name},
+-- @}
+-- @if(!isEmpty(mobile)){
+mobile = #{mobile},
+-- @}
+-- @}
+WHERE id = #{id};
+
+SELECT a.* FROM sys_user a
+-- @where(){
+-- @if(!isEmpty(age)){
+AND a.age >= #{age}
+-- @}
+-- @if(!isEmpty(status)){
+AND a.status = #{status}
+-- @}
+-- @}`
+
 const BEETLSQL_DYNAMIC_SAMPLE = `SELECT id, user_name FROM sys_user
 WHERE 1 = 1
 -- @if(!isEmpty(userName)){
@@ -226,6 +247,10 @@ export const BEETLSQL_SAMPLES = [
   { id: 'foreach', label: '动态模板 · 循环展开', sql: BEETLSQL_FOR_SAMPLE,
     description: 'BeetlSQL 的 -- @for 同样按行展开：加一行就多一条 INSERT，字段值由你给。',
     values: {} },
+  { id: 'trim', label: '动态模板 · where / trim', sql: BEETLSQL_TRIM_SAMPLE,
+    description: '-- @where(){ 全空不输出、首个 AND 去掉；-- @trim({prefix:"SET", suffixOverrides:","}){ 去尾逗号；一行多指令也认。',
+    values: { name: value('string', '李四'), mobile: value('string', ''), id: value('number', '9'),
+      age: value('number', '18'), status: value('string', '') } },
   { id: 'dynamic', label: '动态模板 · 可展开', sql: BEETLSQL_DYNAMIC_SAMPLE,
     description: '演示 -- @if / -- @else：条件成立走 if 段，不成立走 else 段，同样列出假设。',
     values: { userName: value('string', '张') } },

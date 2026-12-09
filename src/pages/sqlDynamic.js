@@ -307,17 +307,76 @@ function parseMybatis(sql) {
   return { program, errors }
 }
 
+const BEETL_TRIM_KEYS = ['prefix', 'suffix', 'prefixOverrides', 'suffixOverrides']
+
+// BeetlSQL 的 TrimTag 参数是一个 Map 字面量：-- @trim({prefix:"WHERE", prefixOverrides:"AND |OR "}){
+// 不带参数时是旧写法 -- @trim(){，只删除标签体最后一个逗号。
+function parseBeetlTagArgs(rest) {
+  const argMatch = /^\(\s*\{([\s\S]*?)\}\s*\)\s*\{\s*$/.exec(rest)
+  if (argMatch) {
+    const body = argMatch[1]
+    const attrs = {}
+    const pairRe = /(\w+)\s*:\s*(?:"([^"]*)"|'([^']*)')/g
+    let match
+    let consumed = ''
+    let bad = ''
+    while ((match = pairRe.exec(body)) !== null) {
+      consumed += match[0]
+      if (!BEETL_TRIM_KEYS.includes(match[1])) { bad = match[1]; break }
+      attrs[match[1]] = match[2] ?? match[3]
+    }
+    if (!bad && body.replace(pairRe, '').replace(/[\s,]/g, '')) bad = '未加引号的值'
+    if (bad) return { error: `-- @trim 参数只支持 ${BEETL_TRIM_KEYS.join(' / ')} 的字符串值（${bad}）` }
+    return { attrs, legacy: false }
+  }
+  if (/^\(\s*\)\s*\{\s*$/.test(rest) || rest === '{' || rest === '') return { attrs: {}, legacy: true }
+  return { error: '-- @trim / -- @where 的写法应为 “(…){”' }
+}
+
 function parseBeetl(sql) {
   const errors = []
   const program = { kind: 'program', children: [] }
   const stack = [program]
   const top = () => stack[stack.length - 1]
-  const lines = sql.split('\n')
-  let offset = 0
+  // 官方示例常把多个指令写在同一行（-- @ where(){ -- @ if(...){ / -- @} -- @}），
+  // 按 "-- @" 出现的位置拆成虚拟行，逐段处理；换行只在原始行最后一段补回。
+  const units = []
+  let lineOffset = 0
+  // 单引号/双引号字符串里的 "-- @" 是普通文本，只有引号外的才算指令
+  const directiveHits = (line) => {
+    const hits = []
+    let quote = ''
+    for (let i = 0; i < line.length; i += 1) {
+      const ch = line[i]
+      if (quote) {
+        if (ch === quote) {
+          if (quote === "'" && line[i + 1] === "'") i += 1
+          else quote = ''
+        }
+        continue
+      }
+      if (ch === "'" || ch === '"') { quote = ch; continue }
+      if (line.startsWith('-- @', i)) { hits.push(i); i += 3 }
+    }
+    return hits
+  }
+  for (const rawLine of sql.split('\n')) {
+    const hits = directiveHits(rawLine)
+    if (!hits.length) {
+      if (rawLine.length) units.push({ line: rawLine, offsetAt: lineOffset, lineEnd: true })
+    } else {
+      let start = 0
+      hits.forEach((hit, index) => {
+        if (hit > start) units.push({ line: rawLine.slice(start, hit), offsetAt: lineOffset + start, lineEnd: false })
+        const end = index + 1 < hits.length ? hits[index + 1] : rawLine.length
+        units.push({ line: rawLine.slice(hit, end), offsetAt: lineOffset + hit, lineEnd: index + 1 === hits.length })
+        start = end
+      })
+    }
+    lineOffset += rawLine.length + 1
+  }
 
-  for (const line of lines) {
-    const offsetAt = offset
-    offset += line.length + 1
+  for (const { line, offsetAt, lineEnd } of units) {
     // -- @} 这种纯闭合行先处理，避免被当成普通注释
     if (/^\s*--\s*@\s*\}\s*$/.test(line)) {
       if (stack.length === 1) {
@@ -329,7 +388,7 @@ function parseBeetl(sql) {
       continue
     }
 
-    const directive = /^\s*--\s*@\s*(if|else|for|trim)?\s*(.*?)\s*$/.exec(line)
+    const directive = /^\s*--\s*@\s*(if|else|for|trim|where)?\s*(.*?)\s*$/.exec(line)
 
     if (!directive || !directive[1]) {
       const trimLine = line
@@ -337,7 +396,7 @@ function parseBeetl(sql) {
         const at = offsetAt + trimLine.indexOf('${')
         errors.push({ kind: 'dynamic', message: 'BeetlSQL 的 ${} 是原样输出，本工具只填 #{}', offset: at })
       }
-      top().children.push(...splitText(trimLine + '\n', errors, offsetAt))
+      top().children.push(...splitText(trimLine + (lineEnd ? '\n' : ''), errors, offsetAt))
       continue
     }
 
@@ -372,7 +431,15 @@ function parseBeetl(sql) {
       stack.push(node)
       continue
     }
-    // trim 指令仍属后续范围
+    if (keyword === 'trim' || keyword === 'where') {
+      const parsedArgs = parseBeetlTagArgs(rest)
+      if (parsedArgs.error) errors.push({ kind: 'tag', message: parsedArgs.error, offset: offsetAt })
+      const node = { kind: keyword, id: nextId(), attrs: parsedArgs.attrs || {}, legacy: parsedArgs.legacy, children: [], offset: offsetAt }
+      top().children.push(node)
+      stack.push(node)
+      continue
+    }
+
     errors.push({ kind: 'unsupported', message: `-- @${keyword} 暂不支持`, offset: offsetAt })
     let depth = 1
     while (depth > 0 && offset < sql.length) {
@@ -683,7 +750,7 @@ function renderAst(parsed, options = {}) {
     for (const piece of pieces) {
       if (!piece) continue
       // 相邻标签渲染结果都以词字符开头/结尾时补一个空格，避免 `id = 1and id > 0`
-      if (/[\w,)]$/.test(out) && /^[\w(\['"]/.test(piece)) out += ' '
+      if (/(?:[\w,)'"]|\u0000)$/.test(out) && /^[\w(\['"]/.test(piece)) out += ' '
       out += piece
     }
     return out
@@ -834,6 +901,11 @@ function renderAst(parsed, options = {}) {
     }
 
     if (node.kind === 'trim') {
+      if (node.legacy) {
+        // 旧写法 -- @trim(){：只删标签体最后一个逗号，不加 prefix/suffix
+        const body = renderJoined(node.children).trim()
+        return body ? body.replace(/,$/, '') : ''
+      }
       let inner = renderJoined(node.children)
       const prefixOverrides = (node.attrs?.prefixOverrides || node.attrs?.prefixoverrides || '').split('|').filter(Boolean)
       for (const token of prefixOverrides) {
