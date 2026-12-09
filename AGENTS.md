@@ -78,6 +78,7 @@ fix(编辑): 修复 monaco worker 路径在新版包结构下解析失败
 
 - 应用版本号唯一出处是 `pyapp/config.py` 的 `appVersion`；`pyapp/spec/*.spec` 用正则读取它拼产物名 `pyflow-<版本>`。
 - 发版/打包前改这一处即可，不要在 `package.json`、README、spec 里重复维护第二份版本号。
+- 版本号按发布日期 `YYYYMMDD`；同一天第二个及以后发版依次加 `-1`、`-2`（如 `20261209-1`）。tag 用 `v<版本号>`，与 `appVersion` 一致。
 
 ## Windows 清理依赖前先看链接
 
