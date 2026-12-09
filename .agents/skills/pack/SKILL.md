@@ -22,7 +22,7 @@ description: 用 pyinstaller spec 把 pyflow 打成 Windows 单文件 exe、文�
 
 1. **不要给 spec 传 `-w` / `--windowed`**。pyinstaller 6 对 spec 直接报 `option(s) not allowed: --console/--windowed`。窗口/控制台由 spec 里的 `console=` 决定，改行为就改对应那个 spec。
 2. **必须带 `--distpath build --workpath build\.tmp`**。默认 distpath 也叫 `dist`，会跟前端产物撞车；`build` 已忽略，`.tmp` 中间目录别入库。
-3. **版本号只改 `pyapp/config.py` 的 `appVersion`**。spec 用正则读它拼 `pyflow-<版本>`，`appName` 也跟着变；不要在 spec 或 package.json 里写第二份版本号。
+3. **版本号只改 `pyapp/config.py` 的 `appVersion`**。版本号按发布日期 `YYYYMMDD`；同一天第二个及以后构建依次加 `-1`、`-2`。spec 用正则读它拼 `pyflow-<版本>`，`appName` 也跟着变；不要在 spec 或 package.json 里写第二份版本号。
 
 spec 内部要点：`datas=[(ROOT_DIR/dist, 'web')]`（运行时 `_MEIPASS/web`），`hiddenimports` 含 `webview.platforms.winforms` / `edgechromium`（mac 是 `cocoa`），`excludes=['tkinter','matplotlib','numpy','pandas']` 压体积。
 

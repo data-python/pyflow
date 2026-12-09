@@ -107,7 +107,7 @@ pnpm run pre:folder        # 预览版文件夹版
 
 ## 发版
 
-推 `v*` tag 触发 `.github/workflows/build.yml`，三端构建通过后，分发件发到单独仓库 https://github.com/data-python/pyflow-releases （本仓库自己不再发 Release；跨仓库发布靠 secret `RELEASE_TOKEN`，它需要有目标仓库写权限的 PAT）。
+发版前先把 `pyapp/config.py` 的 `appVersion` 改成当天日期 `YYYYMMDD`；同一天第二个及以后发版依次加 `-1`、`-2`，tag 与版本号一致。推 `v*` tag 触发 `.github/workflows/build.yml`，三端构建通过后，分发件发到单独仓库 https://github.com/data-python/pyflow-releases （本仓库自己不再发 Release；跨仓库发布靠 secret `RELEASE_TOKEN`，它需要有目标仓库写权限的 PAT）。
 
 # 运行环境 @env
 
