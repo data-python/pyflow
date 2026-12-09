@@ -66,6 +66,17 @@ pnpm run init
 开发模式靠 `--dev` 参数（不是 `-X dev`，那个会顺带打开 faulthandler，把 WinForms 里被吞掉的 COM 异常刷到 stderr）。
 需要 devtools 时：`set PYFLOW_DEBUG=1` 再 `pnpm run start`。
 
+# SQL 能力 MCP @mcp
+
+SQL 填充引擎可以在不启动桌面的情况下通过 MCP 调用，供 AI 对话框或 agent 复用：
+
+```bash
+pnpm mcp:sqlfill        # stdio server：sqlfill_scan / sqlfill_render
+pnpm mcp:sqlfill:pilot  # DeepSeek 试点，需要 DEEPSEEK_API_KEY
+```
+
+工具只读，不连库、不执行 SQL、不读文件；输入输出、错误码和客户端配置见 [mcp/sqlfill/README.md](mcp/sqlfill/README.md)。
+
 # 测试 @test
 
 ```bash
