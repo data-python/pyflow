@@ -216,6 +216,16 @@ def _open_secret(value):
         raise SettingsError('KEY_DECRYPT_FAILED', '本地 key 解密失败，可能主密钥已变化')
 
 
+def seal_secret(text):
+    '''对外复用的本地密文封装（MySQL 连接密码等）：同一把主密钥、同一套 AES-256-GCM。'''
+    return _seal_secret(text)
+
+
+def open_secret(value):
+    '''对应 seal_secret；解不开统一抛 SettingsError。'''
+    return _open_secret(value)
+
+
 # ---------------------------------------------------------------- SQLite
 
 

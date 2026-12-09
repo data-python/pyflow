@@ -125,7 +125,7 @@
         <section class="sql-card result-card">
           <header class="card-heading">
             <h3><span class="step result-step">03</span>填充后的 SQL</h3>
-            <div class="result-actions"><span class="live-status" :class="{ invalid: !result.ok }">{{ liveStatus }}</span><Button type="text" size="small" :disabled="!output" @click="copyText(output)">复制结果</Button></div>
+            <div class="result-actions"><span class="live-status" :class="{ invalid: !result.ok }">{{ liveStatus }}</span><Button type="text" size="small" :disabled="!output" @click="execVisible = true">执行</Button><Button type="text" size="small" :disabled="!output" @click="copyText(output)">复制结果</Button></div>
           </header>
           <div v-if="output && identifierUsed" class="identifier-warning" role="alert">本 SQL 含原样插入的标识符（identifier），未加引号、未转义；执行前请自查。</div>
           <div v-if="output && backslashWarn" class="identifier-warning" role="alert">字符串值含反斜杠：MySQL 默认模式会把 \ 当转义符（NO_BACKSLASH_ESCAPES=OFF 时值会变），本工具不自动转义。</div>
@@ -160,6 +160,7 @@
         </div>
       </div>
     </Modal>
+    <MysqlConnectDialog v-model:visible="execVisible" :sql="output || ''" />
   </section>
 </template>
 
@@ -167,6 +168,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowReactive, watch } from 'vue'
 import { Message } from '@arco-design/web-vue'
 import SqlSourceEditor from './SqlSourceEditor.vue'
+import MysqlConnectDialog from './MysqlConnectDialog.vue'
 import { fillSql, scanSql } from '../pages/sqlFill.js'
 import { evaluateCondition, parseTemplate, renderSegments } from '../pages/sqlDynamic.js'
 
@@ -189,6 +191,7 @@ const activeDescription = ref('')
 // 参数名可以是 __proto__，每个条目独立响应，避免代理的内置键跳过深层跟踪。
 const values = shallowReactive<Record<string, Entry>>(Object.create(null))
 const settingsVisible = ref(false)
+const execVisible = ref(false)
 const scan = computed(() => scanSql(rawSql.value, props.mode))
 const dynamicParsed = computed(() => parseTemplate(rawSql.value, props.mode))
 type DynNode = { id: string; kind: string; test: string; line: number; whens: { test: string }[] }
@@ -625,13 +628,17 @@ const commitRename = async () => {
     Message.error(`重命名失败：${error?.message || error}`)
   }
 }
+let waitTimer: any = null
 const waitForStore = () => new Promise<boolean>((resolve) => {
   if (hasStore()) return resolve(true)
   let tries = 0
   const tick = () => {
+    waitTimer = null
+    // 组件已卸载时停止轮询：测试环境拆掉 jsdom 后再 tick 会撞到 window 不存在
+    if (disposed) return resolve(false)
     if (hasStore()) return resolve(true)
     if (++tries > 10) return resolve(false)
-    setTimeout(tick, 150)
+    waitTimer = setTimeout(tick, 150)
   }
   window.addEventListener('pywebviewready', () => resolve(hasStore()), { once: true })
   tick()
@@ -684,6 +691,7 @@ onMounted(async () => {
 })
 onBeforeUnmount(() => {
   disposed = true
+  if (waitTimer) { clearTimeout(waitTimer); waitTimer = null }
   if (saveTimer) { clearTimeout(saveTimer); saveTimer = null }
   // 走同一保存队列，避免直接写库插队覆盖队列里更新的状态
   if (tabReady.value && hasStore()) void queueSave()

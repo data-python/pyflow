@@ -9,7 +9,7 @@
 | 文件 | 状态 | 当前范围与启动条件 |
 | --- | --- | --- |
 | [cg](20261207-cg.md) | 优先候选 | JSON → TypeScript / JSON Schema 两个输出；不以十语言生成平台起步 |
-| [sqlfill](20261207-sqlfill.md) | 已落地 | 静态 `#{参数}` 替换 + 动态模板 if/choose/where/set/trim 求值 + foreach / `-- @for` 按用户给的行展开（行编辑器 + 内联挖空）+ sql/include 片段复用 + identifier 原样插入类型 |
+| [sqlfill](20261207-sqlfill.md) | 已落地 | 静态 `#{参数}` 替换 + 动态模板 if/choose/where/set/trim 求值 + foreach / `-- @for` 按用户给的行展开（行编辑器 + 内联挖空）+ sql/include 片段复用 + identifier 原样插入类型；执行链路已接 MySQL 连接弹框（一次一条，写操作需二次确认） |
 | [mcp](20261209-mcp.md) | core/MCP 已落地，DeepSeek 待密钥 | sqlfill 纯引擎 MCP 化；headless core + stdio 的 scan/render 两个只读 tool；不接库、不读文件 |
 | [ctx](20261209-ctx.md) | 按需候选 | pywebview 6.2.1 无跨平台原生右键菜单；页面内默认 HTML 菜单，Qt 原生仅 Linux 可选，文件管理器壳扩展单列 |
 | [rn](20261207-rn.md) | 已落地 | 文件批量改名；预览、两阶段执行、两阶段撤销与中断恢复一批闭环 |

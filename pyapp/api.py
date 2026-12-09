@@ -28,6 +28,7 @@ from utils.pdf_outline_utils import gen_pdf_outlines
 from utils.remove_bg_utils import remove_bg
 import ai_chat
 import excel_merge
+import mysql_exec
 import rename
 import sqlfill_store
 from utils import script_runner
@@ -140,6 +141,23 @@ class API:
 
     def sqlfillTabActive(self, mode, tabId):
         return sqlfill_store.set_active(mode, tabId)
+
+    # ---- SQL 填充页执行链路：MySQL 连接配置 + 单语句执行（见 _todo/20261207-sqlfill.md）----
+
+    def mysqlProfiles(self):
+        return mysql_exec.list_profiles()
+
+    def mysqlProfileSave(self, payload=None):
+        return mysql_exec.save_profile(payload or {})
+
+    def mysqlProfileDelete(self, profileId):
+        return mysql_exec.delete_profile(profileId)
+
+    def mysqlTest(self, payload=None):
+        return mysql_exec.test(payload or {})
+
+    def mysqlExec(self, payload=None):
+        return mysql_exec.execute(payload or {})
 
     # ---- DeepSeek 对话（key 只在本机加密配置 / Python 进程里）----
 

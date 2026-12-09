@@ -15,6 +15,9 @@ gne==0.4.3
 tinydb==4.9.0
 # 同表头 XLSX 纵向汇总（office.md B1）唯一新增依赖；不引 pandas
 openpyxl==3.1.5
+# SQL 挖空填充页「执行」链路：纯 Python 驱动，无 C 扩展，PyInstaller 友好；
+# MySQL 8 的 caching_sha2_password 认证依赖上面的 cryptography
+pymysql==1.2.4
 
 # Linux 侧 pywebview 只有 GTK / Qt 两个后端，GTK 要系统 PyGObject（CI 装不干净），
 # 所以固定走 Qt，这三个包只在 Linux 装，Windows 用系统 WebView2、mac 用 pyobjc。
