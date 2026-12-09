@@ -4,6 +4,18 @@
       <h2>{{ label }} SQL 挖空填充工具</h2>
       <span>在 SQL 占位处填值，实时查看替换结果</span>
     </header>
+    <div class="tab-strip" role="tablist" aria-label="SQL 页签">
+      <div class="tab-scroll">
+        <div v-for="tab in tabs" :key="tab.id" class="sql-tab" :class="{ active: tab.id === activeTabId }" role="tab" :aria-selected="tab.id === activeTabId" @click="activateTab(tab)" @dblclick="beginRename(tab)">
+          <input v-if="renamingId === tab.id" v-model="renamingTitle" class="tab-rename" maxlength="50" aria-label="页签名" @click.stop @keydown.enter.prevent="commitRename" @keydown.esc.prevent="cancelRename" @blur="commitRename" />
+          <span v-else class="tab-title" :title="`${tab.title}（双击重命名）`">{{ tab.title }}</span>
+          <span v-if="tab.dirty" class="tab-dirty" aria-label="未保存"></span>
+          <button class="tab-close" type="button" :aria-label="`关闭 ${tab.title}`" title="关闭页签" @click.stop="closeTab(tab)">×</button>
+        </div>
+      </div>
+      <Button size="mini" class="tab-add" @click="createTab">+ 新建页签</Button>
+      <span class="tab-hint">双击名字可重命名</span>
+    </div>
     <div class="sample-toolbar">
       <span class="toolbar-label">占位示例</span>
       <div class="sample-select"><Select v-model="sampleId" aria-label="选择 SQL 示例" @change="loadSample">
@@ -32,9 +44,9 @@
             <template v-for="(part, index) in displayParts" :key="index">
               <span v-if="part.name && part.entry" class="param-slot" :class="`param-${part.entry.type}`" :title="`${part.raw} · ${typeLabel(part.entry.type)}`">
                 <span v-if="part.entry.type === 'null'" class="null-value" :aria-label="part.name">NULL</span>
-                <Select v-else-if="part.entry.type === 'boolean'" v-model="part.entry.value" :aria-label="part.name" size="mini"><Option value="true">TRUE</Option><Option value="false">FALSE</Option></Select>
-                <DatePicker v-else-if="['date', 'datetime'].includes(part.entry.type)" :model-value="part.entry.value || undefined" :show-time="part.entry.type === 'datetime'" :format="dateFormat(part.entry.type)" :value-format="dateFormat(part.entry.type)" :aria-label="part.name" :placeholder="part.name" size="mini" allow-clear @update:model-value="part.entry.value = String($event ?? '')" />
-                <Input v-else v-model="part.entry.value" :placeholder="part.name" :input-attrs="{ 'aria-label': part.name, inputmode: part.entry.type === 'number' ? 'decimal' : 'text' }" size="mini" />
+                <Select v-else-if="part.entry.type === 'boolean'" v-model="part.entry.value" :aria-label="part.name" size="mini" @change="scheduleSave"><Option value="true">TRUE</Option><Option value="false">FALSE</Option></Select>
+                <DatePicker v-else-if="['date', 'datetime'].includes(part.entry.type)" :model-value="part.entry.value || undefined" :show-time="part.entry.type === 'datetime'" :format="dateFormat(part.entry.type)" :value-format="dateFormat(part.entry.type)" :aria-label="part.name" :placeholder="part.name" size="mini" allow-clear @update:model-value="part.entry.value = String($event ?? ''); scheduleSave()" />
+                <Input v-else v-model="part.entry.value" :placeholder="part.name" :input-attrs="{ 'aria-label': part.name, inputmode: part.entry.type === 'number' ? 'decimal' : 'text' }" size="mini" @input="scheduleSave" />
               </span>
               <template v-else><span v-for="(token, i) in highlight(part.text || '')" :key="i" :class="token.kind">{{ token.text }}</span></template>
             </template>
@@ -79,8 +91,8 @@
                 <div v-for="(row, r) in rows[node.id]" :key="r" class="foreach-row">
                   <span class="foreach-num">{{ r + 1 }}</span>
                   <span v-for="field in node.fields" :key="field" class="foreach-cell">
-                    <Select v-if="row[field].type === 'boolean'" v-model="row[field].value" size="mini" :aria-label="`${node.id}-${r}-${field}`"><Option value="true">true</Option><Option value="false">false</Option></Select>
-                    <Input v-else-if="row[field].type !== 'null'" v-model="row[field].value" size="mini" :placeholder="field === '__self' ? node.item : field" :input-attrs="{ 'aria-label': `${node.id}-${r}-${field}` }" />
+                    <Select v-if="row[field].type === 'boolean'" v-model="row[field].value" size="mini" :aria-label="`${node.id}-${r}-${field}`" @change="scheduleSave"><Option value="true">true</Option><Option value="false">false</Option></Select>
+                    <Input v-else-if="row[field].type !== 'null'" v-model="row[field].value" size="mini" :placeholder="field === '__self' ? node.item : field" :input-attrs="{ 'aria-label': `${node.id}-${r}-${field}` }" @input="scheduleSave" />
                     <span v-else class="dyn-null">NULL</span>
                   </span>
                 </div>
@@ -94,7 +106,7 @@
                 <Select v-model="values[param].type" size="mini" class="dyn-type" :aria-label="`${param} 类型`" @change="changeType(param)">
                   <Option v-for="type in types" :key="type.value" :value="type.value">{{ type.label }}</Option>
                 </Select>
-                <Input v-if="values[param].type !== 'null'" v-model="values[param].value" size="mini" class="dyn-value" :placeholder="param" :input-attrs="{ 'aria-label': param }" />
+                <Input v-if="values[param].type !== 'null'" v-model="values[param].value" size="mini" class="dyn-value" :placeholder="param" :input-attrs="{ 'aria-label': param }" @input="scheduleSave" />
                 <span v-else class="dyn-null">NULL</span>
               </div>
             </div>
@@ -132,7 +144,7 @@
     </div>
     <Modal v-model:visible="settingsVisible" title="参数类型设置" :footer="false" :width="560">
       <div class="mysql-mode-row">
-        <Switch v-model="mysqlEscape" size="small" aria-label="MySQL 默认模式" />
+        <Switch v-model="mysqlEscape" size="small" aria-label="MySQL 默认模式" @change="scheduleSave" />
         <div class="mysql-mode-text">
           <strong>MySQL 默认模式</strong>
           <small>开启时字符串里的 \ 输出为 \\（MySQL 默认 sql_mode 下值才不变形）。NO_BACKSLASH_ESCAPES 或 PostgreSQL / Oracle 请关闭。</small>
@@ -152,7 +164,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, reactive, ref, shallowReactive, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, shallowReactive, watch } from 'vue'
 import { Message } from '@arco-design/web-vue'
 import SqlSourceEditor from './SqlSourceEditor.vue'
 import { fillSql, scanSql } from '../pages/sqlFill.js'
@@ -260,10 +272,12 @@ const resetRows = () => {
 const addRow = (node: any) => {
   // shallowReactive 只跟踪到第一层，整组替换才能让行数变化触发重算
   rows[node.id] = [...(rows[node.id] || []), makeRow(node)]
+  scheduleSave()
 }
 const removeRow = (node: any) => {
   if (!rows[node.id]?.length) return
   rows[node.id] = rows[node.id].slice(0, -1)
+  scheduleSave()
 }
 const syncFieldType = (node: any, field: string, type: string) => {
   for (const row of rows[node.id] || []) {
@@ -272,6 +286,7 @@ const syncFieldType = (node: any, field: string, type: string) => {
     if (type === 'boolean' && !['true', 'false'].includes(row[field].value)) row[field].value = 'false'
     if (['date', 'datetime'].includes(type) && !row[field].value) row[field].value = ''
   }
+  scheduleSave()
 }
 // 行编辑器：用户给几行就展开几行，不替用户造集合内容
 watch(foreachNodes, (nodes) => {
@@ -345,7 +360,7 @@ watch(dynamicResult, (current) => {
     decisions[item.id] = item.action === 'keep'
   }
 }, { flush: 'sync', deep: true })
-const touch = (id: string) => { if (!touched.value.includes(id)) touched.value = [...touched.value, id] }
+const touch = (id: string) => { if (!touched.value.includes(id)) touched.value = [...touched.value, id]; scheduleSave() }
 const assumptionOf = (id: string) => dynamicResult.value.assumptions.find(item => item.id === id)
 const stateLabel = (id: string) => {
   const item = assumptionOf(id)
@@ -381,6 +396,300 @@ const loadSample = () => {
   activeDescription.value = sample.description
 }
 loadSample()
+type TabMeta = { id: string; title: string; dirty: boolean; version: number }
+const tabs = ref<TabMeta[]>([])
+const activeTabId = ref('')
+const renamingId = ref('')
+const renamingTitle = ref('')
+const restoring = ref(false)
+const tabReady = ref(false)
+const tabCache = new Map<string, any>()
+let disposed = false
+let saveTimer: ReturnType<typeof setTimeout> | null = null
+let savePromise: Promise<void> = Promise.resolve()
+let localSeq = 0
+let switchToken = 0
+const apiOf = () => (window as any).pywebview?.api
+const hasStore = () => typeof apiOf()?.sqlfillTabs === 'function'
+const nodeKeyOf = (node: { kind: string; offset: number }) => `${node.kind}@${node.offset}`
+const emptyState = () => ({
+  version: 1, rawSql: '', sampleId: props.samples[0]?.id || '', activeDescription: '',
+  mysqlEscape: true, values: {}, decisions: {}, touched: [], rows: {},
+})
+const captureState = () => {
+  const decisionKeys = new Map(dynamicNodes.value.map(node => [node.id, nodeKeyOf(node)]))
+  return {
+    version: 1,
+    rawSql: rawSql.value,
+    sampleId: sampleId.value,
+    activeDescription: activeDescription.value,
+    mysqlEscape: mysqlEscape.value,
+    values: Object.fromEntries(Object.entries(values).map(([name, entry]) => [name, { type: entry.type, value: entry.value }])),
+    decisions: Object.fromEntries(Object.entries(decisions).flatMap(([id, value]) => {
+      const key = decisionKeys.get(id)
+      return key ? [[key, value]] : []
+    })),
+    touched: touched.value.map(id => decisionKeys.get(id)).filter(Boolean),
+    rows: Object.fromEntries(foreachNodes.value.map(node => [nodeKeyOf(node),
+      (rows[node.id] || []).map(row => Object.fromEntries(Object.entries(row).map(([field, entry]: [string, any]) => [field, { type: entry.type, value: entry.value }])))]))
+  }
+}
+const applyState = (state: any) => {
+  restoring.value = true
+  try {
+    rawSql.value = typeof state?.rawSql === 'string' ? state.rawSql : ''
+    sampleId.value = props.samples.some(sample => sample.id === state?.sampleId) ? state.sampleId : props.samples[0]?.id
+    activeDescription.value = typeof state?.activeDescription === 'string' ? state.activeDescription : ''
+    mysqlEscape.value = state?.mysqlEscape !== false
+    settingsVisible.value = false
+    // rawSql 的同步 watcher 已按新 SQL 建好默认参数，这里只把保存值覆盖回去
+    const alive = new Set([...scan.value.params.map(param => param.name), ...dynamicParams.value])
+    for (const name of Object.keys(values)) if (!alive.has(name)) delete values[name]
+    for (const name of alive) {
+      const saved = state?.values?.[name]
+      values[name] = reactive(saved && typeof saved === 'object'
+        ? { type: String(saved.type || 'string'), value: saved.value == null ? '' : String(saved.value) }
+        : { type: 'string', value: '' })
+    }
+    const decisionKeys = new Map(dynamicNodes.value.map(node => [nodeKeyOf(node), node.id]))
+    const touchedIds: string[] = []
+    for (const key of Array.isArray(state?.touched) ? state.touched : []) {
+      const id = decisionKeys.get(key)
+      if (id && !touchedIds.includes(id)) touchedIds.push(id)
+    }
+    touched.value = touchedIds
+    for (const node of dynamicNodes.value) {
+      const key = nodeKeyOf(node)
+      if (state?.decisions && Object.hasOwn(state.decisions, key)) decisions[node.id] = state.decisions[key]
+    }
+    for (const node of foreachNodes.value) {
+      const savedRows = state?.rows?.[nodeKeyOf(node)]
+      if (!Array.isArray(savedRows)) continue
+      rows[node.id] = savedRows.map((savedRow: any) => {
+        const row = makeRow(node)
+        for (const field of node.fields) {
+          const saved = savedRow?.[field]
+          if (saved && typeof saved === 'object') {
+            row[field].type = String(saved.type || 'string')
+            row[field].value = saved.value == null ? '' : String(saved.value)
+          }
+        }
+        return row
+      })
+    }
+  } finally { restoring.value = false }
+}
+const queueSave = () => {
+  if (!tabReady.value) return savePromise
+  const id = activeTabId.value
+  const tab = tabs.value.find(item => item.id === id)
+  if (!id || !tab) return savePromise
+  const payload = captureState()
+  const version = tab.version
+  tabCache.set(id, payload)
+  if (!hasStore()) { tab.dirty = false; return savePromise }
+  savePromise = savePromise.then(async () => {
+    const res = await apiOf().sqlfillTabSave(props.mode, id, payload)
+    if (!res?.ok) throw new Error(res?.error || '保存页签失败')
+    if (version === tab.version) tab.dirty = false
+  }).catch((error: any) => { Message.error(`保存页签失败：${error?.message || error}`) })
+  return savePromise
+}
+const scheduleSave = () => {
+  if (!tabReady.value || restoring.value || disposed) return
+  const tab = tabs.value.find(item => item.id === activeTabId.value)
+  if (tab) { tab.version += 1; tab.dirty = true }
+  if (saveTimer) clearTimeout(saveTimer)
+  saveTimer = setTimeout(() => { saveTimer = null; queueSave() }, 600)
+}
+const flushSave = () => {
+  if (saveTimer) { clearTimeout(saveTimer); saveTimer = null }
+  return queueSave()
+}
+const loadTabState = async (id: string, token = switchToken) => {
+  let payload = tabCache.get(id)
+  if (!payload && hasStore()) {
+    const res = await apiOf().sqlfillTabGet(props.mode, id)
+    if (token !== switchToken) return false
+    if (!res?.ok) throw new Error(res?.error || '读取页签失败')
+    payload = res.tab.payload
+    tabCache.set(id, payload)
+  }
+  activeTabId.value = id
+  applyState(payload || emptyState())
+  return true
+}
+const activateTab = async (tab: TabMeta) => {
+  if (!tabReady.value || tab.id === activeTabId.value) return
+  if (renamingId.value) cancelRename()
+  await flushSave()
+  const token = ++switchToken
+  try {
+    if (!await loadTabState(tab.id, token)) return
+    if (hasStore()) void apiOf().sqlfillTabActive(props.mode, tab.id)
+  } catch (error: any) {
+    Message.error(`切换页签失败：${error?.message || error}`)
+  }
+}
+const nextTabTitle = () => {
+  let index = tabs.value.length + 1
+  while (tabs.value.some(tab => tab.title === `未命名 ${index}`)) index += 1
+  return `未命名 ${index}`
+}
+const createTab = async () => {
+  if (!tabReady.value) return
+  if (renamingId.value) cancelRename()
+  await flushSave()
+  const payload = emptyState()
+  try {
+    let id = ''
+    let title = nextTabTitle()
+    if (hasStore()) {
+      const created = await apiOf().sqlfillTabCreate(props.mode, title, payload)
+      if (!created?.ok) throw new Error(created?.error || '新建页签失败')
+      id = created.tab.id
+      title = created.tab.title
+    } else {
+      id = `local-${++localSeq}`
+    }
+    tabs.value = [...tabs.value, { id, title, dirty: false, version: 0 }]
+    tabCache.set(id, payload)
+    activeTabId.value = id
+    applyState(payload)
+    if (hasStore()) void apiOf().sqlfillTabActive(props.mode, id)
+  } catch (error: any) {
+    Message.error(`新建页签失败：${error?.message || error}`)
+  }
+}
+const closeTab = async (tab: TabMeta) => {
+  if (!tabReady.value) return
+  if (renamingId.value === tab.id) cancelRename()
+  await flushSave()
+  if (tabs.value.length === 1) {
+    const payload = emptyState()
+    tabCache.set(tab.id, payload)
+    applyState(payload)
+    scheduleSave()
+    return
+  }
+  const index = tabs.value.findIndex(item => item.id === tab.id)
+  try {
+    let nextId = ''
+    if (hasStore()) {
+      const res = await apiOf().sqlfillTabDelete(props.mode, tab.id)
+      if (!res?.ok) throw new Error(res?.error || '删除页签失败')
+      nextId = res.nextActiveId
+    }
+    tabs.value = tabs.value.filter(item => item.id !== tab.id)
+    tabCache.delete(tab.id)
+    if (!nextId || !tabs.value.some(item => item.id === nextId)) {
+      nextId = tabs.value[Math.max(0, index - 1)]?.id || tabs.value[0].id
+    }
+    if (activeTabId.value === tab.id) {
+      const token = ++switchToken
+      if (!await loadTabState(nextId, token)) return
+      if (hasStore()) void apiOf().sqlfillTabActive(props.mode, nextId)
+    }
+  } catch (error: any) {
+    Message.error(`关闭页签失败：${error?.message || error}`)
+  }
+}
+const beginRename = (tab: TabMeta) => {
+  renamingId.value = tab.id
+  renamingTitle.value = tab.title
+  nextTick(() => {
+    const input = document.querySelector('.tab-rename') as HTMLInputElement | null
+    input?.focus()
+    input?.select()
+  })
+}
+const cancelRename = () => { renamingId.value = ''; renamingTitle.value = '' }
+const commitRename = async () => {
+  const id = renamingId.value
+  if (!id) return
+  const tab = tabs.value.find(item => item.id === id)
+  const previous = tab?.title || ''
+  const title = renamingTitle.value.trim().slice(0, 50)
+  renamingId.value = ''
+  renamingTitle.value = ''
+  if (!tab) return
+  if (!title) { Message.warning('页签名不能为空'); return }
+  if (title === previous) return
+  tab.title = title
+  if (!hasStore()) return
+  try {
+    const res = await apiOf().sqlfillTabRename(props.mode, tab.id, title)
+    if (!res?.ok) throw new Error(res?.error || '重命名失败')
+  } catch (error: any) {
+    tab.title = previous
+    Message.error(`重命名失败：${error?.message || error}`)
+  }
+}
+const waitForStore = () => new Promise<boolean>((resolve) => {
+  if (hasStore()) return resolve(true)
+  let tries = 0
+  const tick = () => {
+    if (hasStore()) return resolve(true)
+    if (++tries > 10) return resolve(false)
+    setTimeout(tick, 150)
+  }
+  window.addEventListener('pywebviewready', () => resolve(hasStore()), { once: true })
+  tick()
+})
+const startLocalTab = () => {
+  const id = `local-${++localSeq}`
+  tabs.value = [{ id, title: '默认', dirty: false, version: 0 }]
+  activeTabId.value = id
+  tabCache.set(id, captureState())
+  tabReady.value = true
+}
+const initializeTabs = async () => {
+  if (hasStore()) {
+    const res = await apiOf().sqlfillTabs(props.mode)
+    if (!res?.ok) throw new Error(res?.error || '读取页签失败')
+    if (!res.tabs?.length) {
+      const payload = captureState()
+      const created = await apiOf().sqlfillTabCreate(props.mode, '默认', payload)
+      if (!created?.ok) throw new Error(created?.error || '新建页签失败')
+      tabs.value = [{ id: created.tab.id, title: created.tab.title, dirty: false, version: 0 }]
+      activeTabId.value = created.tab.id
+      tabCache.set(created.tab.id, payload)
+    } else {
+      tabs.value = res.tabs.map((item: any) => ({ id: item.id, title: item.title, dirty: false, version: 0 }))
+      const active = res.activeId && tabs.value.some(item => item.id === res.activeId) ? res.activeId : tabs.value[0].id
+      const got = await apiOf().sqlfillTabGet(props.mode, active)
+      if (!got?.ok) throw new Error(got?.error || '读取页签失败')
+      activeTabId.value = active
+      tabCache.set(active, got.tab.payload)
+      applyState(got.tab.payload)
+      if (res.activeId !== active) void apiOf().sqlfillTabActive(props.mode, active)
+    }
+  } else {
+    const id = `local-${++localSeq}`
+    tabs.value = [{ id, title: '默认', dirty: false, version: 0 }]
+    activeTabId.value = id
+    tabCache.set(id, captureState())
+  }
+  tabReady.value = true
+}
+onMounted(async () => {
+  if (!await waitForStore()) { startLocalTab(); return }
+  try {
+    await initializeTabs()
+  } catch (error: any) {
+    Message.error(`恢复页签失败：${error?.message || error}`)
+    if (!tabs.value.length) startLocalTab()
+    tabReady.value = true
+  }
+})
+onBeforeUnmount(() => {
+  disposed = true
+  if (saveTimer) { clearTimeout(saveTimer); saveTimer = null }
+  // 走同一保存队列，避免直接写库插队覆盖队列里更新的状态
+  if (tabReady.value && hasStore()) void queueSave()
+})
+watch(rawSql, scheduleSave, { flush: 'sync' })
+watch([sampleId, activeDescription, mysqlEscape], scheduleSave, { flush: 'sync' })
 const clearAll = () => {
   rawSql.value = ''
   activeDescription.value = ''
@@ -397,6 +706,7 @@ const changeType = (name: string) => {
     const pattern = entry.type === 'date' ? /^\d{4}-\d{2}-\d{2}$/ : /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/
     if (!pattern.test(entry.value)) entry.value = ''
   }
+  scheduleSave()
 }
 const result = computed(() => fillSql(scan.value, literalValues(), { escapeBackslash: mysqlEscape.value }))
 const resultParams = computed(() => dynamicMode.value
@@ -487,6 +797,18 @@ const copyText = async (text: string) => {
 <style scoped>
 .sql-fill-page { height: 100%; min-height: 0; display: flex; flex-direction: column; gap: 12px; overflow: auto; }
 .page-heading { text-align: center; flex-shrink: 0; }
+.tab-strip { display: flex; align-items: center; gap: 8px; flex-shrink: 0; min-height: 32px; padding-bottom: 2px; border-bottom: 1px solid var(--color-border-2); }
+.tab-scroll { display: flex; align-items: center; gap: 4px; min-width: 0; overflow-x: auto; scrollbar-width: thin; }
+.sql-tab { display: flex; align-items: center; gap: 6px; flex: 0 0 auto; max-width: 220px; padding: 5px 8px; border: 1px solid transparent; border-radius: 6px 6px 0 0; color: var(--color-text-2); cursor: pointer; font-size: 12px; user-select: none; }
+.sql-tab:hover { background: var(--color-fill-1); }
+.sql-tab.active { border-color: var(--color-border-2); border-bottom-color: var(--color-bg-2); background: var(--color-bg-2); color: var(--color-text-1); font-weight: 600; }
+.tab-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tab-rename { width: 130px; height: 22px; padding: 0 4px; border: 1px solid rgb(var(--primary-5)); border-radius: 4px; background: var(--color-bg-2); color: var(--color-text-1); font-size: 12px; }
+.tab-dirty { flex-shrink: 0; width: 6px; height: 6px; border-radius: 50%; background: rgb(var(--warning-6)); }
+.tab-close { padding: 2px; border: 0; background: transparent; color: var(--color-text-3); cursor: pointer; font-size: 14px; line-height: 1; }
+.tab-close:hover { color: rgb(var(--danger-6)); }
+.tab-add { flex-shrink: 0; }
+.tab-hint { flex-shrink: 0; color: var(--color-text-3); font-size: 11px; }
 .page-heading h2 { margin: 0 0 5px; color: var(--color-text-1); font-size: 20px; font-weight: 600; }
 .page-heading > span, .sample-description { font-size: 12px; color: var(--color-text-3); }
 .sample-toolbar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; flex-shrink: 0; }
@@ -582,6 +904,7 @@ const copyText = async (text: string) => {
 .assumption-state.true { color: rgb(var(--success-6)); }
 .assumption-state.unknown { color: rgb(var(--warning-6)); }
 @media (max-width: 1000px) {
+  .tab-hint { display: none; }
   .sql-workspace { grid-template-columns: 1fr; min-height: auto; flex: none; }
   .source-card { height: 430px; }
   .right-column { grid-template-rows: 470px 300px; }

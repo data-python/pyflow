@@ -28,6 +28,7 @@ from utils.pdf_outline_utils import gen_pdf_outlines
 from utils.remove_bg_utils import remove_bg
 import excel_merge
 import rename
+import sqlfill_store
 from utils import script_runner
 from utils.site_data_utils import active_backend, clear_site_data, storage_dir
 from utils.tinydb_utils import *
@@ -114,6 +115,30 @@ class API:
 
     def renameBatches(self, payload=None):
         return rename.dispatch('batches', payload or {})
+
+
+    # ---- SQL 挖空填充页签（场景私有，见 _todo/20261207-sqlfill.md）----
+
+    def sqlfillTabs(self, mode):
+        return sqlfill_store.list_tabs(mode)
+
+    def sqlfillTabGet(self, mode, tabId):
+        return sqlfill_store.get_tab(mode, tabId)
+
+    def sqlfillTabCreate(self, mode, title=None, payload=None):
+        return sqlfill_store.create_tab(mode, title, payload)
+
+    def sqlfillTabSave(self, mode, tabId, payload=None, title=None):
+        return sqlfill_store.save_tab(mode, tabId, payload, title)
+
+    def sqlfillTabRename(self, mode, tabId, title):
+        return sqlfill_store.rename_tab(mode, tabId, title)
+
+    def sqlfillTabDelete(self, mode, tabId):
+        return sqlfill_store.delete_tab(mode, tabId)
+
+    def sqlfillTabActive(self, mode, tabId):
+        return sqlfill_store.set_active(mode, tabId)
 
     # ---- 用户脚本：可观测执行（解释器探针 / 输出 / 超时取消）----
 

@@ -54,6 +54,45 @@ for (const mode of ['Mybatis', 'Beetl']) {
     expect(errors).toEqual([])
   })
 
+  test(`${mode}：页签可新建、切换、重命名与关闭`, async ({ page }) => {
+    const errors = []
+    page.on('pageerror', error => errors.push(error.message))
+    await page.goto(`/#/${mode}SqlFillPage`)
+    await expect(page.locator('.sql-tab')).toHaveCount(1)
+    await expect(page.locator('.sql-tab.active .tab-title')).toHaveText('默认')
+    await param(page, 'userId').first().fill('777')
+
+    await page.getByRole('button', { name: '+ 新建页签' }).click()
+    await expect(page.locator('.sql-tab')).toHaveCount(2)
+    await expect(page.locator('.sql-tab.active .tab-title')).toHaveText('未命名 2')
+    await expect(page.locator('.monaco-editor')).toHaveCount(1)
+    await expect(page.locator('.empty-state')).toBeVisible()
+    await expect(page.locator('.param-slot')).toHaveCount(0)
+    await expect(output(page)).toHaveCount(0)
+
+    await page.locator('.sql-tab').first().click()
+    await expect(page.locator('.sql-tab').first()).toHaveClass(/active/)
+    await expect(param(page, 'userId').first()).toHaveValue('777')
+
+    await page.locator('.sql-tab.active .tab-title').dblclick()
+    const rename = page.locator('.tab-rename')
+    await rename.fill('查询一')
+    await rename.press('Enter')
+    await expect(page.locator('.sql-tab.active .tab-title')).toHaveText('查询一')
+    await page.locator('.sql-tab.active .tab-title').dblclick()
+    await page.locator('.tab-rename').fill('  ')
+    await page.locator('.tab-rename').press('Enter')
+    await expect(page.locator('.sql-tab.active .tab-title')).toHaveText('查询一')
+
+    await page.locator('.sql-tab').nth(1).locator('.tab-close').click()
+    await expect(page.locator('.sql-tab')).toHaveCount(1)
+    await page.locator('.sql-tab .tab-close').click()
+    await expect(page.locator('.sql-tab')).toHaveCount(1)
+    await expect(page.locator('.empty-state')).toBeVisible()
+    await expect(output(page)).toHaveCount(0)
+    expect(errors).toEqual([])
+  })
+
   test(`${mode}：粘贴 SQL 后实时替换，动态模板可展开且未知条件不硬填`, async ({ page, context }) => {
     await context.grantPermissions(['clipboard-read', 'clipboard-write'])
     await page.goto(`/#/${mode}SqlFillPage`)
