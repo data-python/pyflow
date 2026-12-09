@@ -127,7 +127,7 @@ describe('渲染：if / choose', () => {
     const sql = `<if test="a == 1">KEEP-A</if><if test="b != null">KEEP-B</if><if test="c == 1">KEEP-C</if>`
     const out = run(sql, { a: v('number', '1'), b: v('string', ''), c: v('number', '0') })
     // b != null 为 true；c 已知 false
-    expect(out.sql).toBe('KEEP-AKEEP-B')
+    expect(out.sql).toBe('KEEP-A KEEP-B')
     expect(out.assumptions.map((item) => [item.test, item.action])).toEqual([
       ['a == 1', 'keep'], ['b != null', 'keep'], ['c == 1', 'drop'],
     ])
@@ -162,18 +162,18 @@ describe('渲染：if / choose', () => {
 describe('渲染：where / set / trim 收敛', () => {
   it('where 去掉前导 AND/OR，全空则整段省略', () => {
     const sql = `SELECT 1 FROM t<where><if test="a == 1"> AND a = #{a}</if></where>`
-    expect(run(sql, { a: v('number', '1') }).sql).toBe('SELECT 1 FROM tWHERE a = 1')
+    expect(run(sql, { a: v('number', '1') }).sql).toBe('SELECT 1 FROM t WHERE a = 1')
     expect(run(sql, { a: v('number', '2') }).sql).toBe('SELECT 1 FROM t')
   })
 
   it('where 里 OR 同样被去掉，且只去掉开头的', () => {
     const sql = `SELECT 1 FROM t<where> OR a = #{a} OR b = #{b}</where>`
-    expect(run(sql, { a: v('number', '1'), b: v('number', '2') }).sql).toBe('SELECT 1 FROM tWHERE a = 1 OR b = 2')
+    expect(run(sql, { a: v('number', '1'), b: v('number', '2') }).sql).toBe('SELECT 1 FROM t WHERE a = 1 OR b = 2')
   })
 
   it('set 去掉尾部逗号，空则省略', () => {
     const sql = 'UPDATE t<set><if test="a == 1">a = #{a},</if></set>'
-    expect(run(sql, { a: v('number', '1') }).sql).toBe('UPDATE tSET a = 1')
+    expect(run(sql, { a: v('number', '1') }).sql).toBe('UPDATE t SET a = 1')
     expect(run(sql, { a: v('number', '2') }).sql).toBe('UPDATE t')
   })
 
@@ -258,7 +258,7 @@ describe('边界：不误伤、可回溯', () => {
 
   it('where 连续多个 AND 只吞开头的，保留正文里的', () => {
     const sql = 'SELECT 1<where> AND a = #{a} AND b = #{b}</where>'
-    expect(run(sql, { a: v('number', '1'), b: v('number', '2') }).sql).toBe('SELECT 1WHERE a = 1 AND b = 2')
+    expect(run(sql, { a: v('number', '1'), b: v('number', '2') }).sql).toBe('SELECT 1 WHERE a = 1 AND b = 2')
   })
 
   it('trim 内容为空时整体省略，不输出孤儿 prefix', () => {
@@ -306,7 +306,7 @@ describe('分段渲染：给内联挖空用', () => {
   it('where 收敛后的文本段仍带 WHERE，参数段位置不变', () => {
     const parsed = parseTemplate('SELECT 1<where><if test="a == 1"> AND a = #{a}</if></where>', 'mybatis')
     const out = renderSegments(parsed, { values: { a: v('number', '1') } })
-    expect(out.segments[0].text).toBe('SELECT 1WHERE a = ')
+    expect(out.segments[0].text).toBe('SELECT 1 WHERE a = ')
     expect(out.segments[1]).toMatchObject({ kind: 'param', name: 'a' })
   })
 
@@ -382,7 +382,7 @@ describe('循环展开：MyBatis foreach', () => {
   it('空行集合输出空串，并在假设里标 0 行', () => {
     const parsed = parseTemplate('A<foreach collection="rows" item="it">#{it.x}</foreach>B', 'mybatis')
     const out = renderSegments(parsed, { rows: rowsOf(parsed, []) })
-    expect(out.sql).toBe('AB')
+    expect(out.sql).toBe('A B')
     expect(out.assumptions.find(item => item.state === 'rows')).toMatchObject({ action: '0' })
   })
 
@@ -409,7 +409,7 @@ describe('循环展开：MyBatis foreach', () => {
     const parsed = parseTemplate('SELECT 1<where><foreach collection="ids" item="id" separator=",">AND id = #{id}</foreach></where>', 'mybatis')
     const node = parsed.program.children.find(item => item.kind === 'where').children.find(item => item.kind === 'foreach')
     const out = renderSegments(parsed, { rows: { [node.id]: [{ __self: v('number', '1') }, { __self: v('number', '2') }] } })
-    expect(out.sql).toBe('SELECT 1WHERE id = 1,AND id = 2')
+    expect(out.sql).toBe('SELECT 1 WHERE id = 1,AND id = 2')
   })
 
   it('list.size() 跟着行数求值：有行成立、无行不成立', () => {

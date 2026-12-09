@@ -136,6 +136,34 @@ function tokenizeMybatis(sql) {
   return tokens
 }
 
+const KNOWN_TAGS = ['if', 'choose', 'when', 'otherwise', 'where', 'set', 'trim', 'foreach', 'sql', 'include', 'property', 'script']
+
+function editDistance(a, b) {
+  const row = Array.from({ length: b.length + 1 }, (_, i) => i)
+  for (let i = 1; i <= a.length; i += 1) {
+    let prev = row[0]
+    row[0] = i
+    for (let j = 1; j <= b.length; j += 1) {
+      const current = row[j]
+      row[j] = Math.min(row[j] + 1, row[j - 1] + 1, prev + (a[i - 1] === b[j - 1] ? 0 : 1))
+      prev = current
+    }
+  }
+  return row[b.length]
+}
+
+// 拼错标签时给一个最接近的猜测，避免只报“不支持”让人自己找
+function closestTag(name) {
+  let best = ''
+  let bestScore = 3
+  for (const tag of KNOWN_TAGS) {
+    if (Math.abs(tag.length - name.length) > 2) continue
+    const score = editDistance(name, tag)
+    if (score < bestScore) { best = tag; bestScore = score }
+  }
+  return best
+}
+
 function parseMybatis(sql) {
   const errors = []
   const program = { kind: 'program', children: [] }
@@ -159,7 +187,7 @@ function parseMybatis(sql) {
 
     const { name, closing, raw, offset } = token
     if (closing) {
-      if (!MY_TAGS.includes(name) && !['sql', 'include'].includes(name)) {
+      if (!MY_TAGS.includes(name) && !['sql', 'include', 'script', 'property'].includes(name)) {
         errors.push({ kind: 'tag', message: `不支持的标签 </${name}>`, offset })
         continue
       }
@@ -188,6 +216,13 @@ function parseMybatis(sql) {
       }
       if (!attrs.collection) errors.push({ kind: 'tag', message: '<foreach> 缺少 collection 属性', offset })
       if (!attrs.item) errors.push({ kind: 'tag', message: '<foreach> 缺少 item 属性', offset })
+      top().children.push(node)
+      stack.push(node)
+      continue
+    }
+
+    if (name === 'script') {
+      const node = { kind: 'script', id: nextId(), children: [], offset }
       top().children.push(node)
       stack.push(node)
       continue
@@ -230,7 +265,8 @@ function parseMybatis(sql) {
       continue
     }
     if (!MY_TAGS.includes(name)) {
-      errors.push({ kind: 'tag', message: `不支持的标签 <${name}>`, offset })
+      const guess = closestTag(name)
+      errors.push({ kind: 'tag', message: `不支持的标签 <${name}>${guess ? `，是不是 <${guess}>？` : ''}`, offset })
       continue
     }
 
@@ -642,7 +678,18 @@ function renderAst(parsed, options = {}) {
   const errors = []
   const assumptions = []
 
-  const renderChildren = (children) => (children || []).map(renderNode).join('')
+  const joinPieces = (pieces) => {
+    let out = ''
+    for (const piece of pieces) {
+      if (!piece) continue
+      // 相邻标签渲染结果都以词字符开头/结尾时补一个空格，避免 `id = 1and id > 0`
+      if (/[\w,)]$/.test(out) && /^[\w(\['"]/.test(piece)) out += ' '
+      out += piece
+    }
+    return out
+  }
+  const renderChildren = (children) => joinPieces((children || []).map(renderNode))
+  const renderJoined = renderChildren
 
   const entryOf = (name) => {
     const parts = name.split('.')
@@ -658,6 +705,7 @@ function renderAst(parsed, options = {}) {
   let propScope = null
 
   function renderNode(node) {
+    if (node.kind === 'script') return renderChildren(node.children)
     if (node.kind === 'text') {
       let text = node.text
       if (propScope && text.includes('${')) {
@@ -774,19 +822,19 @@ function renderAst(parsed, options = {}) {
     }
 
     if (node.kind === 'where') {
-      const inner = stripLeading(renderChildren(node.children), /^(and|or)\b\s*/i).trim()
+      const inner = stripLeading(renderJoined(node.children), /^(and|or)\b\s*/i).trim()
       if (!inner) return ''
       return `WHERE ${inner}`
     }
 
     if (node.kind === 'set') {
-      const inner = renderChildren(node.children).trim().replace(/,\s*$/, '')
+      const inner = renderJoined(node.children).trim().replace(/,\s*$/, '')
       if (!inner) return ''
       return `SET ${inner}`
     }
 
     if (node.kind === 'trim') {
-      let inner = renderChildren(node.children)
+      let inner = renderJoined(node.children)
       const prefixOverrides = (node.attrs?.prefixOverrides || node.attrs?.prefixoverrides || '').split('|').filter(Boolean)
       for (const token of prefixOverrides) {
         const re = new RegExp(`^\\s*${token.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`, 'i')

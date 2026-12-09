@@ -76,3 +76,24 @@ describe('MyBatis 对照：foreach', () => {
     expect(run(sql, {}, { rows: { [id]: [] } }).sql).toBe('SELECT * FROM BLOG WHERE id IN')
   })
 })
+
+
+describe('MyBatis 对照：XMLScriptBuilder 报错与空白', () => {
+  it('where 后相邻 if 之间补空格，不粘成 id = 1and', () => {
+    const sql = `<script>select * from user
+<where><if test="1 == 1">and id = 1</if><if test="1 == 1">and id > 0</if></where>
+<if test="1 == 1">and id = 1</if><if test="1 == 1">and id > 0</if>
+</script>`
+    const out = run(sql).sql
+    expect(out).not.toContain('<script>')
+    expect(out).toMatch(/WHERE\s+id = 1\s+and id > 0\s+and id = 1\s+and id > 0/)
+  })
+
+  it('拼错 otherwize 时提示是不是 otherwise', () => {
+    const parsed = parseTemplate('<choose><when test="1 == 1">x</when><otherwize>y</otherwize></choose>', 'mybatis')
+    expect(parsed.ok).toBe(false)
+    const message = parsed.errors.map(item => item.message).join(' | ')
+    expect(message).toContain('<otherwize>')
+    expect(message).toContain('<otherwise>')
+  })
+})
