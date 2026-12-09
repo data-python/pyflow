@@ -768,6 +768,8 @@ function renderAst(parsed, options = {}) {
       const separator = node.attrs?.separator ?? (node.kind === 'for' ? '\n' : '')
       const open = node.attrs?.open ?? ''
       const close = node.attrs?.close ?? ''
+      // 与 MyBatis ForEachSqlNode 一致：没有一行时 open/close 也不输出，不能只剩一对空括号
+      if (!pieces.length) return ''
       return `${open}${pieces.join(separator)}${close}`
     }
 
@@ -799,8 +801,9 @@ function renderAst(parsed, options = {}) {
       if (!inner) return ''
       const prefix = node.attrs?.prefix || ''
       const suffix = node.attrs?.suffix || ''
-      const gap = prefix && !/^\s/.test(inner) ? ' ' : ''
-      return `${prefix}${gap}${inner}${suffix}`
+      const gap = prefix && /[A-Za-z0-9_]$/.test(prefix) && !/^\s/.test(inner) ? ' ' : ''
+      const tail = suffix && /^[A-Za-z0-9_]/i.test(suffix) && !/\s$/.test(inner) ? ' ' : ''
+      return `${prefix}${gap}${inner}${tail}${suffix}`
     }
 
     if (node.kind === 'when' || node.kind === 'otherwise') {
