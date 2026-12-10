@@ -152,3 +152,43 @@ test('模型发起执行调用：弹框里二次确认后才执行，结果回�
   await expect(dialog.getByText('sqlfill_exec · 已完成')).toBeVisible()
   await expect(dialog.getByText('已删除 2 行，提交完成。')).toBeVisible()
 })
+
+test('纯转换能力不弹窗：模型调 json2csv_convert 直接拿到 CSV', async ({ page }) => {
+  await page.addInitScript(() => {
+    let turn = 0
+    window.pywebview = {
+      api: {
+        aiStatus: async () => ({ ok: true, configured: true }),
+        aiChat: async () => {
+          turn += 1
+          if (turn === 1) {
+            return {
+              ok: true,
+              content: '',
+              toolCalls: [{
+                id: 'call_csv',
+                type: 'function',
+                function: { name: 'json2csv_convert', arguments: JSON.stringify({ json: '[{"a":1,"b":2}]' }) },
+              }],
+            }
+          }
+          return { ok: true, content: '转好了：a,b / 1,2' }
+        },
+      },
+    }
+  })
+
+  await page.goto('/')
+  await page.getByRole('button', { name: '打开助手' }).click()
+  const dialog = page.getByRole('dialog')
+  await expect(dialog).toBeVisible()
+
+  await dialog.getByPlaceholder('输入问题，Enter 发送，Shift+Enter 换行').fill('把这个 JSON 转成 CSV')
+  await dialog.getByRole('button', { name: '发送' }).click()
+
+  await expect(dialog.getByText('json2csv_convert · 已完成')).toBeVisible({ timeout: 10_000 })
+  await expect(dialog.getByText('转好了：a,b / 1,2')).toBeVisible()
+  // 全程没有弹任何收集/执行框
+  await expect(page.getByTestId('collect-confirm')).toBeHidden()
+  await expect(page.getByTestId('exec-run')).toBeHidden()
+})

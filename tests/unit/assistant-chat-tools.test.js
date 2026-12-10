@@ -212,3 +212,41 @@ describe('AssistantChat 执行回路', () => {
     expect(wrapper.text()).toContain('sqlfill_exec · 已取消')
   })
 })
+
+describe('AssistantChat 无弹框能力', () => {
+  it('json2csv_convert 全程不弹框，直接把 CSV 作为 tool 结果回给模型', async () => {
+    const aiChat = vi.fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        content: '',
+        toolCalls: [toolCall('c4', 'json2csv_convert', { json: '[{"a":1,"b":2},{"a":3}]' })],
+      })
+      .mockResolvedValueOnce({ ok: true, content: '已转好，可以直接贴进表格。', toolCalls: [] })
+
+    window.pywebview = {
+      api: { aiStatus: vi.fn(async () => ({ ok: true, configured: true })), aiChat },
+    }
+
+    const wrapper = mountChat()
+    await flushPromises()
+    await wrapper.get('textarea').setValue('把这个 JSON 转成 CSV')
+    await wrapper.get('form').trigger('submit')
+    await settle()
+
+    // 纯转换能力不该打扰用户
+    expect(document.querySelector('[data-testid="collect-confirm"]')).toBeFalsy()
+    expect(document.querySelector('[data-testid="exec-run"]')).toBeFalsy()
+    expect(wrapper.text()).not.toContain('等待你')
+
+    const toolMessage = aiChat.mock.calls[1][0].messages.at(-1)
+    expect(toolMessage.role).toBe('tool')
+    expect(toolMessage.tool_call_id).toBe('c4')
+    const body = JSON.parse(toolMessage.content)
+    expect(body.ok).toBe(true)
+    expect(body.csv).toBe('a,b\r\n1,2\r\n3,')
+    expect(body.rowCount).toBe(2)
+
+    expect(wrapper.text()).toContain('json2csv_convert · 已完成')
+    expect(wrapper.text()).toContain('已转好，可以直接贴进表格。')
+  })
+})

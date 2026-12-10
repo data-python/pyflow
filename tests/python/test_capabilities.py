@@ -51,7 +51,7 @@ def test_sqlfill_actions_declared():
     actions = {item['name']: item for item in by_id['sqlfill']['actions']}
 
     assert set(actions) == {'sqlfill_collect', 'sqlfill_exec'}
-    assert capabilities.action_names() == ['sqlfill_collect', 'sqlfill_exec']
+    assert capabilities.action_names() == ['sqlfill_collect', 'sqlfill_exec', 'json2csv_convert']
     assert actions['sqlfill_collect']['parameters']['required'] == ['mode', 'sql']
     assert actions['sqlfill_exec']['parameters']['required'] == ['sql']
     # 执行是写库路径，必须由桌面端弹窗承接，不能模型直接落库
@@ -82,26 +82,46 @@ def test_describe_marks_second_confirm():
 
 
 
+def _action_files():
+    '''src/core 下所有 *Actions.js，一个能力一个文件。'''
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[2] / 'src' / 'core'
+    return sorted(root.glob('*Actions.js'))
+
+
 def test_frontend_action_list_matches_contract():
     '''前后端各写一遍键名最容易漂移：这里直接读前端源码核对，漂了就红。'''
     import re
-    from pathlib import Path
 
-    source = Path(__file__).resolve().parents[2] / 'src' / 'core' / 'sqlfillActions.js'
-    text = source.read_text(encoding='utf-8')
-    match = re.search(r'SQLFILL_ACTIONS\s*=\s*\[(.*?)\]', text, re.S)
-    assert match, '前端必须保留 SQLFILL_ACTIONS 常量'
-    names = re.findall(r"['\"]([a-z_]+)['\"]", match.group(1))
-
-    assert names == capabilities.action_names(), f'前端 {names} 与契约 {capabilities.action_names()} 不一致'
+    front = set()
+    for source in _action_files():
+        text = source.read_text(encoding='utf-8')
+        for match in re.finditer(r'=\s*\[(.*?)\]', text, re.S):
+            front.update(re.findall(r"['\"]([a-z0-9_]+)['\"]", match.group(1)))
+    # 只比能力名这一层：常量里出现的能力名必须与契约完全一致（顺序不强制）
+    assert front == set(capabilities.action_names()), f'前端 {sorted(front)} 与契约 {capabilities.action_names()} 不一致'
 
 
 def test_every_action_is_implemented_as_handler():
-    '''契约里声明的每个 action，前端 handler 里都得有同名函数，否则模型一调就是 UNKNOWN_TOOL。'''
+    '''契约里声明的每个 action，前端都得有同名 handler，否则模型一调就是 UNKNOWN_TOOL。'''
     import re
-    from pathlib import Path
 
-    source = Path(__file__).resolve().parents[2] / 'src' / 'core' / 'sqlfillActions.js'
-    text = source.read_text(encoding='utf-8')
+    text = '\n'.join(source.read_text(encoding='utf-8') for source in _action_files())
     for name in capabilities.action_names():
         assert re.search(rf'async\s+{name}\s*\(', text), f'前端缺少 handler：{name}'
+
+
+def test_json2csv_registered_as_second_capability():
+    '''第二个能力必须走同一份契约：只读、无弹框、参数必填 json。'''
+    by_id = {cap['id']: cap for cap in capabilities.list_capabilities()}
+    assert 'json2csv' in by_id
+    cap = by_id['json2csv']
+    assert [step['id'] for step in cap['steps']] == ['convert']
+    assert cap['steps'][0]['readOnly'] is True
+    action = cap['actions'][0]
+    assert action['name'] == 'json2csv_convert'
+    assert action['requiresUi'] is False
+    assert action['parameters']['required'] == ['json']
+    assert 'confirm' not in cap, '纯转换不需要二次确认'
+

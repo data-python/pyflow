@@ -87,6 +87,43 @@ CAPABILITIES = [
             'reason': '写语句执行后立即提交且无法回滚，必须由用户二次确认',
         },
     },
+    {
+        'id': 'json2csv',
+        'title': 'JSON 转 CSV',
+        'trigger': '用户贴出 JSON（对象或对象数组），想转成表格、CSV，或要粘进 Excel',
+        'summary': '把 JSON 对象数组转成 CSV 文本，字段按出现顺序做表头，纯内存转换、不读写文件',
+        'steps': [
+            {'id': 'convert', 'name': '转换', 'readOnly': True,
+             'note': '只读：只在内存里把文本转成 CSV，不读写文件、不联网、不动数据库'},
+        ],
+        'actions': [
+            {
+                'name': 'json2csv_convert',
+                'step': 'convert',
+                'requiresUi': False,
+                'description': (
+                    '把一段 JSON（对象数组或单个对象）转成 CSV 文本并直接返回，不需要用户填参、不弹窗。'
+                    '用户要把数据贴进 Excel / 表格、或想要一份 CSV 时调用。'
+                    'JSON 要传原文，不要改写字段名、不要截断；字段不一致时按出现顺序对齐表头。'
+                ),
+                'parameters': {
+                    'type': 'object',
+                    'properties': {
+                        'json': {
+                            'type': 'string',
+                            'description': 'JSON 原文，对象数组或单个对象都可以',
+                        },
+                        'delimiter': {
+                            'type': 'string',
+                            'enum': [',', '\\t', ';'],
+                            'description': '分隔符：逗号（默认）、制表符 \\t、分号',
+                        },
+                    },
+                    'required': ['json'],
+                },
+            },
+        ],
+    },
 ]
 
 

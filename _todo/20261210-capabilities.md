@@ -114,17 +114,37 @@
 
 全量：Python 229 passed；前端 535 passed | 1 skipped；E2E 54 passed；`vite build` 通过。
 
+## 已落地（第五步：第二个能力，验证契约不是只为 sqlfill 长的）
+
+新增能力 `json2csv`（JSON → CSV），只读、无弹框、纯内存转换，用来验证「模型直接拿数据」这条路径。
+
+- `pyapp/capabilities.py`：注册 `json2csv`，action `json2csv_convert`（`json` 必填、`delimiter` 可选，`requiresUi=false`）。
+- `src/core/json2csv.js`：纯函数 `jsonToCsv(text, {delimiter, withBom})`。
+  - 对象数组按出现顺序做表头，字段缺失留空；单个对象当一行；标量数组按 `value` 一列；
+  - 单元格按 RFC 4180 转义（含分隔符/引号/换行加引号并把引号翻倍），嵌套值转 JSON 字符串；
+  - 上限 5000 行，超出标 `truncated`。
+- `src/core/json2csvActions.js`：handler，CSV 超 2400 字截断并标 `csvTruncated`，分隔符只收 `,` / `\t` / `;`。
+- `src/core/capabilityRuntime.js`：`mergeHandlers()` + `createCapabilityRuntime()` 把各能力 handler 合并成一个分派器；
+  重名不静默覆盖（后者生效并记进 `duplicates`），`handles(name)` 判断某工具是否有实现。
+- `src/components/AssistantChat.vue`：回路改为用运行时组装，注册一行一个能力。
+
+测试：`tests/unit/json2csv.test.js`（10）、`tests/unit/json2csv-actions.test.js`（6）、
+`tests/unit/capability-runtime.test.js`（5）、`tests/unit/assistant-chat-tools.test.js`（+1 无弹框闭环）、
+`tests/e2e/assistant-chat.spec.js`（+1 真浏览器无弹框用例）。
+`tests/python/test_capabilities.py` 的漂移守卫改为扫描 `src/core/*Actions.js`，新增能力时自动纳入核对。
+
 ## 新增一个能力要改哪些地方（扩展清单）
 
 1. `pyapp/capabilities.py`：给能力加 `actions` 条目（`name` / `step` / `requiresUi` / `description` / `parameters`）。
    只加这里，模型立刻就知道有新工具——`SYSTEM_PROMPT` 和 `tools` 都是从这份注册表生成的。
 2. 前端实现同名 handler：放在 `src/core/<能力>Actions.js`，键名与 action 一致，并把 action 名收进该文件的常量数组
-   （`test_capabilities.py` 的漂移守卫会读源码核对，名字打错立刻红）。
-3. 需要用户输入的，写一个弹框组件（参考 `CollectDialog.vue` / `ExecDialog.vue`）：
+   （`test_capabilities.py` 的漂移守卫会扫 `src/core/*Actions.js` 核对，名字打错立刻红）。
+3. 在 `AssistantChat.vue` 的 `createCapabilityRuntime({...})` 里加一行注册。
+4. 需要用户输入的，写一个弹框组件（参考 `CollectDialog.vue` / `ExecDialog.vue`）：
    弹框自己有 `data-testid`，并把最终结果通过 `settle` 回传给 handler。
    Arco 弹框默认 z-index 1001，助手抽屉是 2002，弹框必须单独抬到 3000。
-4. 有副作用的步骤在 `steps` 里标 `readOnly=false` + `confirm=True`；前端绝不能「第一次失败就自动重发确认」。
-5. 每个能力至少三件套测试：schema/声明、handler 语义、界面或 E2E 一条完整链路。
+5. 有副作用的步骤在 `steps` 里标 `readOnly=false` + `confirm=True`；前端绝不能「第一次失败就自动重发确认」。
+6. 每个能力至少三件套测试：schema/声明、handler 语义、界面或 E2E 一条完整链路。
 
 ## 未做
 

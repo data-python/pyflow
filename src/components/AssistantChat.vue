@@ -72,10 +72,12 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import CollectDialog from './CollectDialog.vue'
 import ExecDialog from './ExecDialog.vue'
-import { createDispatcher, runCapabilityLoop } from '../core/capabilityAgent.js'
+import { createCapabilityRuntime } from '../core/capabilityRuntime.js'
+import { runCapabilityLoop } from '../core/capabilityAgent.js'
 import { createSqlfillHandlers } from '../core/sqlfillActions.js'
+import { createJson2csvHandlers } from '../core/json2csvActions.js'
 
-const WELCOME = '你好，我是 PyFlow 助手。可以问我问题，也可以把 MyBatis 模板贴给我，我帮你收集参数、生成并执行 SQL。'
+const WELCOME = '你好，我是 PyFlow 助手。可以问我问题，也可以把 MyBatis 模板贴给我生成或执行 SQL，把 JSON 贴给我转成 CSV。'
 
 const emit = defineEmits(['settings'])
 
@@ -245,10 +247,13 @@ const send = async () => {
   await scrollToBottom()
 
   try {
-    const handlers = createSqlfillHandlers({ askCollect, askExec })
+    const runtime = createCapabilityRuntime({
+      sqlfill: createSqlfillHandlers({ askCollect, askExec }),
+      json2csv: createJson2csvHandlers(),
+    })
     const result = await runCapabilityLoop({
       callModel: (history) => api.aiChat({ messages: history }),
-      dispatch: createDispatcher(handlers),
+      dispatch: runtime.dispatch,
       messages: wire,
       onEvent: onToolEvent,
     })
