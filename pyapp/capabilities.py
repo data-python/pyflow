@@ -48,6 +48,7 @@ CAPABILITIES = [
                 'name': 'sqlfill_collect',
                 'step': 'scan',
                 'requiresUi': True,
+                'channels': ['desktop'],
                 'description': (
                     '把 MyBatis / BeetlSQL 模板交给桌面端：先扫出参数、条件、循环，'
                     '再弹窗让用户填写，用户确认后返回渲染好的 SQL。'
@@ -74,6 +75,7 @@ CAPABILITIES = [
                 'name': 'sqlfill_exec',
                 'step': 'execute',
                 'requiresUi': True,
+                'channels': ['desktop'],
                 'description': (
                     '把一条已经渲染好的 SQL 交给桌面端执行：弹窗让用户选连接并点执行，'
                     '非查询语句会再弹一次确认（执行后立即提交、无法回滚）。'
@@ -96,6 +98,74 @@ CAPABILITIES = [
                     'required': ['sql'],
                 },
             },
+            # 以下两个动作不弹窗，给 MCP / 脚本 / 其他 agent 用；桌面端模型默认走 sqlfill_collect。
+            {
+                'name': 'sqlfill_scan',
+                'step': 'scan',
+                'requiresUi': False,
+                'channels': ['mcp'],
+                'description': (
+                    '只读扫描 MyBatis / BeetlSQL 模板，返回参数、条件、循环和稳定 key，不渲染、不连库。'
+                    '需要先知道模板要哪些参数时调用；拿到 key 后用 sqlfill_render 填参渲染。'
+                ),
+                'parameters': {
+                    'type': 'object',
+                    'properties': {
+                        'mode': {
+                            'type': 'string',
+                            'enum': ['mybatis', 'beetlsql'],
+                            'description': '模板方言：MyBatis 用 mybatis，BeetlSQL 用 beetlsql',
+                        },
+                        'sql': {
+                            'type': 'string',
+                            'description': '模板完整原文，不要截断或补全',
+                        },
+                    },
+                    'required': ['mode', 'sql'],
+                },
+            },
+            {
+                'name': 'sqlfill_render',
+                'step': 'render',
+                'requiresUi': False,
+                'channels': ['mcp'],
+                'description': (
+                    '按 values / decisions / rows 把模板渲染成可执行 SQL，返回 SQL 与假设清单，不执行、不连库。'
+                    '缺参数时 sql 为 null 并带 INVALID_VALUE；条件 key 来自 sqlfill_scan。'
+                    '写操作能否执行由调用方环境决定，本工具只生成文本。'
+                ),
+                'parameters': {
+                    'type': 'object',
+                    'properties': {
+                        'mode': {
+                            'type': 'string',
+                            'enum': ['mybatis', 'beetlsql'],
+                            'description': '模板方言：MyBatis 用 mybatis，BeetlSQL 用 beetlsql',
+                        },
+                        'sql': {
+                            'type': 'string',
+                            'description': '模板完整原文，不要截断或补全',
+                        },
+                        'values': {
+                            'type': 'object',
+                            'description': '参数值：{name: {type, value}}，type 取 string/number/date/datetime/boolean/null/identifier',
+                        },
+                        'decisions': {
+                            'type': 'object',
+                            'description': '条件覆盖：{kind@offset: true/false/分支序号/"otherwise"}，key 来自 sqlfill_scan',
+                        },
+                        'rows': {
+                            'type': 'object',
+                            'description': '循环行：{kind@offset: [{field: {type, value}}]}',
+                        },
+                        'options': {
+                            'type': 'object',
+                            'description': '可选项：escapeBackslash 默认 true（按 MySQL 习惯双写反斜杠）',
+                        },
+                    },
+                    'required': ['mode', 'sql'],
+                },
+            },
         ],
         'confirm': {
             'dbWrite': True,
@@ -116,6 +186,7 @@ CAPABILITIES = [
                 'name': 'json2csv_convert',
                 'step': 'convert',
                 'requiresUi': False,
+                'channels': ['desktop', 'mcp'],
                 'description': (
                     '把一段 JSON（对象数组或单个对象）转成 CSV 文本并直接返回，不需要用户填参、不弹窗。'
                     '用户要把数据贴进 Excel / 表格、或想要一份 CSV 时调用。'
@@ -147,19 +218,44 @@ def list_capabilities():
     return CAPABILITIES
 
 
-def action_names():
-    '''所有模型可调用工具名，用于前后端一致性测试。'''
-    return [action['name'] for cap in CAPABILITIES for action in cap.get('actions', [])]
+CHANNELS = ('desktop', 'mcp')
+
+
+def action_channels(action):
+    '''action 所属通道；未写时按桌面端，保持老契约可用。'''
+    channels = action.get('channels')
+    return channels if isinstance(channels, list) else ['desktop']
+
+
+def action_names(channel=None):
+    '''模型/客户端可调用的工具名。channel=None 返回全部，用于契约核对。'''
+    names = []
+    for cap in CAPABILITIES:
+        for action in cap.get('actions', []):
+            if channel is None or channel in action_channels(action):
+                names.append(action['name'])
+    return names
 
 
 def contract_meta():
-    '''契约自报家门：版本、能力数、工具数、prompt 体积。前端和排查都看这个。'''
+    '''契约自报家门：版本、能力、各通道工具与 prompt 体积。前端、MCP、排查都看这个。'''
     return {
         'version': CONTRACT_VERSION,
         'capabilities': [cap['id'] for cap in CAPABILITIES],
         'actions': action_names(),
-        'promptChars': len(describe_for_model()),
+        'channels': {channel: action_names(channel) for channel in CHANNELS},
+        'promptChars': {channel: len(_describe(CAPABILITIES, channel)) for channel in CHANNELS},
         'limits': dict(LIMITS),
+    }
+
+
+def export_contract():
+    '''导出给 MCP / 其他 agent 的契约快照（mcp/contract.json 由此生成）。'''
+    return {
+        'contractVersion': CONTRACT_VERSION,
+        'generatedBy': 'pyapp/capabilities.py',
+        'limits': dict(LIMITS),
+        'capabilities': CAPABILITIES,
     }
 
 
@@ -254,6 +350,14 @@ def validate(caps=None):
             if not isinstance(action.get('requiresUi'), bool):
                 bad(f'action {name} 的 requiresUi 必须是布尔')
 
+            channels = action.get('channels')
+            if not isinstance(channels, list) or not channels or any(item not in CHANNELS for item in channels):
+                bad(f'action {name} 的 channels 必须是非空数组，取值 {list(CHANNELS)}')
+            elif len(set(channels)) != len(channels):
+                bad(f'action {name} 的 channels 有重复')
+            elif action.get('requiresUi') is True and 'mcp' in channels:
+                bad(f'action {name} 依赖桌面弹窗，不能暴露给 MCP')
+
             description = action.get('description')
             if not isinstance(description, str) or not description.strip():
                 bad(f'action {name} 缺少 description')
@@ -300,18 +404,26 @@ def validate(caps=None):
         if confirms and not cap.get('confirm'):
             bad(f'{where}有步骤要求二次确认，但能力没有声明 confirm')
 
-    if len(seen_actions) > LIMITS['max_tools']:
-        bad(f'工具数 {len(seen_actions)} 超过上限 {LIMITS["max_tools"]}')
-    if len(_describe(caps)) > LIMITS['max_prompt_chars']:
-        bad(f'能力清单 prompt 超过 {LIMITS["max_prompt_chars"]} 字，模型会开始忽略细节')
+    for channel in CHANNELS:
+        channel_actions = [
+            action for cap in caps if isinstance(cap, dict)
+            for action in (cap.get('actions') if isinstance(cap.get('actions'), list) else [])
+            if isinstance(action, dict) and channel in action_channels(action)
+        ]
+        if len(channel_actions) > LIMITS['max_tools']:
+            bad(f'{channel} 通道工具数 {len(channel_actions)} 超过上限 {LIMITS["max_tools"]}')
+        if len(_describe(caps, channel)) > LIMITS['max_prompt_chars']:
+            bad(f'{channel} 通道能力清单超过 {LIMITS["max_prompt_chars"]} 字，模型会开始忽略细节')
     return problems
 
 
-def tool_declarations():
-    '''OpenAI / DeepSeek function-calling 的工具声明。'''
+def tool_declarations(channel='desktop'):
+    '''OpenAI / DeepSeek function-calling 的工具声明；默认只给桌面端该有的工具。'''
     tools = []
     for cap in CAPABILITIES:
         for action in cap.get('actions', []):
+            if channel not in action_channels(action):
+                continue
             tools.append({
                 'type': 'function',
                 'function': {
@@ -323,12 +435,12 @@ def tool_declarations():
     return tools
 
 
-def describe_for_model():
-    '''生成给大模型看的能力清单，作为 system prompt 的固定组成部分。'''
-    return _describe(CAPABILITIES)
+def describe_for_model(channel='desktop'):
+    '''生成给大模型看的能力清单；MCP 通道只描述它真能调到的动作。'''
+    return _describe(CAPABILITIES, channel)
 
 
-def _describe(caps):
+def _describe(caps, channel='desktop'):
     '''describe_for_model 的实现：校验时也要按“传进来的那份”算体积。
 
     这里必须对缺字段免疫：validate() 会拿坏样本进来算 prompt 体积，
@@ -338,12 +450,22 @@ def _describe(caps):
     for cap in caps:
         if not isinstance(cap, dict):
             continue
+        actions_raw = cap.get('actions')
+        actions = [
+            action for action in (actions_raw if isinstance(actions_raw, list) else [])
+            if isinstance(action, dict) and channel in action_channels(action)
+        ]
+        if not actions:
+            # 该能力在本通道没有入口，整块不出现，免得模型看到调不到的东西
+            continue
         lines.append(f"- [{cap.get('id', '?')}] {cap.get('title', '')}：{cap.get('summary', '')}")
         lines.append(f"  触发：{cap.get('trigger', '')}")
         steps_raw = cap.get('steps')
-        steps_list = steps_raw if isinstance(steps_raw, list) else []
+        steps_list = [step for step in (steps_raw if isinstance(steps_raw, list) else []) if isinstance(step, dict)]
+        steps = {step.get('id'): step for step in steps_list}
+        used_steps = {action.get('step') for action in actions}
         for step in steps_list:
-            if not isinstance(step, dict):
+            if step.get('id') not in used_steps:
                 continue
             if step.get('readOnly', True):
                 suffix = ''
@@ -352,17 +474,13 @@ def _describe(caps):
             else:
                 suffix = '；需用户确认'
             lines.append(f"  · {step.get('id', '?')}（{step.get('name', '')}）：{step.get('note', '')}{suffix}")
-        steps = {step.get('id'): step for step in steps_list if isinstance(step, dict)}
-        actions_raw = cap.get('actions')
-        for action in actions_raw if isinstance(actions_raw, list) else []:
-            if not isinstance(action, dict):
-                continue
+        for action in actions:
             ui = '（桌面端弹窗收集，用户确认后才继续）' if action.get('requiresUi') else ''
             target = steps.get(action.get('step')) or {}
             # 写库类调用要提醒模型“会二次确认”，免得它把用户取消当成执行失败反复重试
             twice = '；非查询语句还要用户二次确认' if target.get('confirm') else ''
             lines.append(f"  可调用工具 {action.get('name', '?')}{ui}{twice}")
         confirm = cap.get('confirm')
-        if isinstance(confirm, dict):
+        if isinstance(confirm, dict) and any((steps.get(action.get('step')) or {}).get('confirm') for action in actions):
             lines.append(f"  二次确认：{confirm.get('reason', '')}")
     return '\n'.join(lines)

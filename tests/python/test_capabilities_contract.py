@@ -20,6 +20,7 @@ def base_cap():
             'name': 'demo_run',
             'step': 'run',
             'requiresUi': False,
+            'channels': ['desktop'],
             'description': '演示用工具，直接返回结果，不弹窗。',
             'parameters': {
                 'type': 'object',
@@ -179,7 +180,7 @@ def test_prompt_budget_is_enforced():
         cap['actions'][0]['name'] = f'demo{n}_run'
         caps.append(cap)
     problems = capabilities.validate(caps)
-    assert any('prompt 超过' in item for item in problems)
+    assert any('通道能力清单超过' in item for item in problems)
 
 
 def test_description_budget_is_enforced():
@@ -197,8 +198,10 @@ def test_contract_meta_shape():
     assert meta['version'] == capabilities.CONTRACT_VERSION
     assert meta['actions'] == capabilities.action_names()
     assert meta['capabilities'] == [cap['id'] for cap in capabilities.list_capabilities()]
-    assert meta['promptChars'] == len(capabilities.describe_for_model())
-    assert meta['promptChars'] <= capabilities.LIMITS['max_prompt_chars']
+    for channel in capabilities.CHANNELS:
+        assert meta['channels'][channel] == capabilities.action_names(channel)
+        assert meta['promptChars'][channel] == len(capabilities.describe_for_model(channel))
+        assert meta['promptChars'][channel] <= capabilities.LIMITS['max_prompt_chars']
     assert meta['limits']['max_tools'] == capabilities.LIMITS['max_tools']
 
 
@@ -209,31 +212,35 @@ def test_contract_version_shape():
 
 
 def test_declarations_match_registry():
-    names = capabilities.action_names()
+    names = capabilities.action_names('desktop')
     tools = capabilities.tool_declarations()
     assert [tool['function']['name'] for tool in tools] == names
     assert all(tool['type'] == 'function' for tool in tools)
-    for tool, cap in zip(tools, [cap for cap in capabilities.list_capabilities() for _ in cap.get('actions', [])], strict=True):
-        action = next(item for item in cap['actions'] if item['name'] == tool['function']['name'])
+    actions = {action['name']: action for cap in capabilities.list_capabilities() for action in cap['actions']}
+    for tool in tools:
+        action = actions[tool['function']['name']]
         assert tool['function']['description'] == action['description']
         # 参数 schema 原样引用，不在两处各维护一份
         assert tool['function']['parameters'] is action['parameters']
 
 
 def test_describe_covers_every_thing_model_needs():
-    text = capabilities.describe_for_model()
-    for cap in capabilities.list_capabilities():
-        assert f"[{cap['id']}]" in text
-        steps = {step['id']: step for step in cap['steps']}
-        for step in cap['steps']:
-            assert f"{step['id']}（{step['name']}）" in text
-        for action in cap.get('actions', []):
-            assert action['name'] in text
-            target = steps.get(action['step'])
-            if action['requiresUi']:
-                assert '桌面端弹窗收集' in text
-            if target.get('confirm'):
-                assert '非查询语句还要用户二次确认' in text
+    for channel in capabilities.CHANNELS:
+        text = capabilities.describe_for_model(channel)
+        for cap in capabilities.list_capabilities():
+            actions = [a for a in cap['actions'] if channel in capabilities.action_channels(a)]
+            if not actions:
+                assert f"[{cap['id']}]" not in text, f'{cap["id"]} 不该出现在 {channel} 清单里'
+                continue
+            assert f"[{cap['id']}]" in text
+            steps = {step['id']: step for step in cap['steps']}
+            for action in actions:
+                assert action['name'] in text
+                target = steps[action['step']]
+                if action['requiresUi']:
+                    assert '桌面端弹窗收集' in text
+                if target.get('confirm'):
+                    assert '非查询语句还要用户二次确认' in text
 
 
 def test_validation_returns_readable_strings():
@@ -276,8 +283,10 @@ def test_contract_meta_matches_registry():
     assert meta['version'] == capabilities.CONTRACT_VERSION
     assert meta['capabilities'] == [cap['id'] for cap in caps]
     assert meta['actions'] == capabilities.action_names()
-    assert len(meta['actions']) == len(capabilities.tool_declarations())
-    assert meta['promptChars'] == len(capabilities.describe_for_model())
+    assert len(meta['actions']) == len(capabilities.action_names())
+    assert meta['channels']['desktop'] == capabilities.action_names('desktop')
+    assert len(meta['channels']['desktop']) == len(capabilities.tool_declarations())
+    assert meta['promptChars']['desktop'] == len(capabilities.describe_for_model())
     assert meta['limits'] == capabilities.LIMITS
     # 返回副本，调用方改 limits 不能污染运行时
     meta['limits']['max_tools'] = 1
@@ -302,3 +311,59 @@ def test_validation_never_crashes_on_broken_samples():
         problems = capabilities.validate([sample] if not isinstance(sample, list) else sample)
         assert isinstance(problems, list), sample
         assert problems, f'坏样本应至少报一个问题：{sample}'
+
+
+def test_channels_rules():
+    cap = base_cap()
+    del cap['actions'][0]['channels']
+    assert any('channels 必须是' in item for item in capabilities.validate([cap]))
+
+    cap = base_cap()
+    cap['actions'][0]['channels'] = ['desktop', 'server']
+    assert any('channels 必须是' in item for item in capabilities.validate([cap]))
+
+    cap = base_cap()
+    cap['actions'][0]['channels'] = ['desktop', 'desktop']
+    assert any('channels 有重复' in item for item in capabilities.validate([cap]))
+
+
+def test_ui_action_cannot_be_exposed_to_mcp():
+    cap = base_cap()
+    cap['actions'][0]['requiresUi'] = True
+    cap['actions'][0]['channels'] = ['desktop', 'mcp']
+    assert any('不能暴露给 MCP' in item for item in capabilities.validate([cap]))
+
+    # 同样的动作只给桌面端就合规
+    cap['actions'][0]['channels'] = ['desktop']
+    assert capabilities.validate([cap]) == []
+
+
+def test_mcp_only_action_is_valid():
+    cap = base_cap()
+    cap['actions'][0]['channels'] = ['mcp']
+    assert capabilities.validate([cap]) == []
+
+
+def test_real_channels_are_consistent():
+    channels = {channel: capabilities.action_names(channel) for channel in capabilities.CHANNELS}
+    assert channels['desktop'], '桌面端至少要有工具'
+    assert channels['mcp'], 'MCP 至少要有工具'
+    assert 'sqlfill_scan' in channels['mcp'] and 'sqlfill_render' in channels['mcp']
+    assert 'sqlfill_scan' not in channels['desktop'], '桌面端模型不需要这两个细粒度入口'
+    by_name = {action['name']: action for cap in capabilities.list_capabilities() for action in cap['actions']}
+    for name in channels['mcp']:
+        assert by_name[name]['requiresUi'] is False, f'MCP 工具不能弹窗：{name}'
+
+
+def test_mcp_contract_snapshot_is_current():
+    import json
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[2]
+    snapshot = json.loads((root / 'mcp' / 'contract.json').read_text(encoding='utf-8'))
+    expected = json.loads(json.dumps(capabilities.export_contract(), ensure_ascii=False))
+    assert snapshot == expected, 'mcp/contract.json 过期，请运行 scripts/export-capabilities.py'
+
+    assert snapshot['contractVersion'] == capabilities.CONTRACT_VERSION
+    assert snapshot['limits'] == capabilities.LIMITS
+    assert snapshot['capabilities'] == capabilities.list_capabilities()

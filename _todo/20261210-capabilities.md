@@ -178,6 +178,34 @@
 自检器自己挂掉比契约坏了更难查。现已对缺字段、错类型的 `steps`/`actions`/`confirm` 全部免疫，并由
 `test_validation_never_crashes_on_broken_samples` 兜住。
 
+## 已落地（第七步：契约驱动的 MCP 通用服务）
+
+桌面端之外，把同一份契约暴露给其他 agent：MCP 服务不再手写工具，工具清单、描述、参数 schema 全部从契约导出。
+
+- 契约加 `channels`：每个 action 声明 `['desktop']` / `['mcp']` / 两者。桌面端 `tool_declarations()` 与 prompt 只看 `desktop`，
+  MCP 只看 `mcp`；`requiresUi=true` 的动作禁止进 `mcp`（`validate()` 硬拦），从根上杜绝“MCP 假装能弹窗收集/二次确认”。
+- sqlfill 新增两个无弹框动作：`sqlfill_scan`（只扫模板）、`sqlfill_render`（按 values/decisions/rows 渲染），
+  都 `channels=['mcp']`、只读；桌面端模型不再多两个细粒度入口，行为不变。
+- `scripts/export-capabilities.py` 把契约导出成 `mcp/contract.json`（入库），`--check` 供 CI 核对是否过期；
+  Python 侧 `test_mcp_contract_snapshot_is_current` 直接比快照，过期即红。
+- `mcp/pyflow/server.js`：低层 MCP `Server` + stdio，按 `channels` 注册工具，`inputSchema` 原样用契约的 `parameters`，
+  `annotations` 由 step 的 `readOnly` 推导；另暴露资源 `pyflow://capabilities`（完整契约，含桌面端专用动作）。
+- `mcp/pyflow/handlers.js`：三个 mcp 工具全部复用 `src/core`（`scan`/`render`/json2csv handler），不复制引擎；
+  错误码沿用引擎并补 `INVALID_MODE` / `EMPTY_SQL` / `PARSE_ERROR` / `PAYLOAD_TOO_LARGE`。
+- `mcp/sqlfill/server.js` 变兼容入口：委托通用服务并只保留 sqlfill 能力，旧客户端与 pilot 不用改配置。
+- `pnpm mcp:pyflow` 新增；`pnpm mcp:sqlfill` 保留。
+
+测试：
+
+- `tests/python/test_capabilities_contract.py`（40）：新增通道规则（缺失/非法值/重复/UI 不能进 mcp）、mcp-only 合法、
+  真实通道一致性、快照与契约逐字节一致。
+- `tests/unit/mcp-pyflow.test.js`（9）：工具清单只含 mcp 通道、json2csv、scan→render 闭环、非法 mode/空 SQL、
+  未知工具 `UNKNOWN_TOOL`、资源读取、handler 覆盖、description 与契约逐字一致、sqlfill 兼容入口。
+- 旧 MCP 用例（8）继续通过：sqlfill 内存/stdio、DeepSeek HTTP 兼容、pilot。
+
+口径：MCP 只读，不连库、不执行 SQL；写操作仍只在桌面端经弹窗二次确认。其他 agent 拿到 scan/render 后，
+执行与否由它自己的环境决定。
+
 ## 能力接入规范（强制）
 
 分层职责，越界就在评审里打回：
@@ -291,8 +319,7 @@ PYFLOW_LIVE_AI=1 PYFLOW_LIVE_MYSQL=1 PYFLOW_DEEPSEEK_KEY="$KEY" \
 
 ## 未做
 
-1. **MCP 对齐（可选）**：`mcp/sqlfill/server.js` 的工具描述复用契约元数据，消除两处手写漂移。
-   本轮按「不一定用 MCP、只要契约靠谱」的口径未做，契约自身足以支撑弹窗式收集 + 执行。
+1. **MCP 写操作**：`sqlfill_exec` 仍只在桌面端，MCP 侧没有连接凭据与人工确认入口；要不要支持由用户自带连接，未讨论。
 2. **本机连接表里留了一条真实连接**（「ruoyi-boom 巡检库」，密码 AES-256-GCM 加密存 `~/.pyflow/sqlfill.sqlite3`）。
    这台是云主机上的测试环境，如不希望留存，在 SQL 填充页删掉即可。
 

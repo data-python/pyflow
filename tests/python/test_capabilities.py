@@ -39,19 +39,25 @@ def test_sqlfill_registered():
 
 
 def test_describe_for_model_mentions_ids():
-    text = capabilities.describe_for_model()
-    for cap in capabilities.list_capabilities():
-        assert f"[{cap['id']}]" in text
-        assert cap['trigger'] in text
+    for channel in capabilities.CHANNELS:
+        text = capabilities.describe_for_model(channel)
+        for cap in capabilities.list_capabilities():
+            if any(channel in capabilities.action_channels(action) for action in cap['actions']):
+                assert f"[{cap['id']}]" in text
+                assert cap['trigger'] in text
 
 
 def test_sqlfill_actions_declared():
-    '''两个入口必须都暴露给模型，且参数形状稳定。'''
+    '''桌面端两个入口 + MCP 两个无弹框入口，参数形状稳定。'''
     by_id = {cap['id']: cap for cap in capabilities.list_capabilities()}
     actions = {item['name']: item for item in by_id['sqlfill']['actions']}
 
-    assert set(actions) == {'sqlfill_collect', 'sqlfill_exec'}
-    assert capabilities.action_names() == ['sqlfill_collect', 'sqlfill_exec', 'json2csv_convert']
+    assert set(actions) == {'sqlfill_collect', 'sqlfill_exec', 'sqlfill_scan', 'sqlfill_render'}
+    assert capabilities.action_names() == [
+        'sqlfill_collect', 'sqlfill_exec', 'sqlfill_scan', 'sqlfill_render', 'json2csv_convert',
+    ]
+    assert capabilities.action_names('desktop') == ['sqlfill_collect', 'sqlfill_exec', 'json2csv_convert']
+    assert capabilities.action_names('mcp') == ['sqlfill_scan', 'sqlfill_render', 'json2csv_convert']
     assert actions['sqlfill_collect']['parameters']['required'] == ['mode', 'sql']
     assert actions['sqlfill_exec']['parameters']['required'] == ['sql']
     # 执行是写库路径，必须由桌面端弹窗承接，不能模型直接落库
@@ -62,7 +68,7 @@ def test_sqlfill_actions_declared():
 
 def test_tool_declarations_shape():
     tools = capabilities.tool_declarations()
-    assert [item['function']['name'] for item in tools] == capabilities.action_names()
+    assert [item['function']['name'] for item in tools] == capabilities.action_names('desktop')
     for item in tools:
         assert item['type'] == 'function'
         function = item['function']
@@ -99,8 +105,9 @@ def test_frontend_action_list_matches_contract():
         text = source.read_text(encoding='utf-8')
         for match in re.finditer(r'=\s*\[(.*?)\]', text, re.S):
             front.update(re.findall(r"['\"]([a-z0-9_]+)['\"]", match.group(1)))
-    # 只比能力名这一层：常量里出现的能力名必须与契约完全一致（顺序不强制）
-    assert front == set(capabilities.action_names()), f'前端 {sorted(front)} 与契约 {capabilities.action_names()} 不一致'
+    # 前端常量只覆盖桌面端通道；MCP 动作由 mcp 服务自己的测试兜
+    expected = set(capabilities.action_names('desktop'))
+    assert front == expected, f'前端 {sorted(front)} 与契约 {sorted(expected)} 不一致'
 
 
 def test_every_action_is_implemented_as_handler():
@@ -108,7 +115,7 @@ def test_every_action_is_implemented_as_handler():
     import re
 
     text = '\n'.join(source.read_text(encoding='utf-8') for source in _action_files())
-    for name in capabilities.action_names():
+    for name in capabilities.action_names('desktop'):
         assert re.search(rf'async\s+{name}\s*\(', text), f'前端缺少 handler：{name}'
 
 

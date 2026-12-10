@@ -1,0 +1,223 @@
+{
+  "contractVersion": "20261210-1",
+  "generatedBy": "pyapp/capabilities.py",
+  "limits": {
+    "max_description": 400,
+    "max_prompt_chars": 2000,
+    "max_tools": 12,
+    "max_required": 6
+  },
+  "capabilities": [
+    {
+      "id": "sqlfill",
+      "title": "SQL 挖空填充",
+      "trigger": "用户贴出或提到 MyBatis / BeetlSQL 模板，想补参数、生成 SQL 或执行 SQL",
+      "summary": "扫描模板里的参数、条件和循环，收集参数后渲染成可执行 SQL，可选连接 MySQL 执行",
+      "steps": [
+        {
+          "id": "scan",
+          "name": "扫描",
+          "readOnly": true,
+          "note": "只读：返回参数/条件/循环，不连库、不执行、不读文件"
+        },
+        {
+          "id": "render",
+          "name": "渲染",
+          "readOnly": true,
+          "note": "只读：填参后生成 SQL 文本，不执行"
+        },
+        {
+          "id": "execute",
+          "name": "执行",
+          "readOnly": false,
+          "confirm": true,
+          "note": "连接 MySQL 执行单条 SQL"
+        }
+      ],
+      "actions": [
+        {
+          "name": "sqlfill_collect",
+          "step": "scan",
+          "requiresUi": true,
+          "channels": [
+            "desktop"
+          ],
+          "description": "把 MyBatis / BeetlSQL 模板交给桌面端：先扫出参数、条件、循环，再弹窗让用户填写，用户确认后返回渲染好的 SQL。用户在弹窗里取消时返回 declined=true。模板必须完整原文传入（含 <if>、<foreach> 等标签），不要自己编造参数值。",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "mode": {
+                "type": "string",
+                "enum": [
+                  "mybatis",
+                  "beetlsql"
+                ],
+                "description": "模板方言：MyBatis 用 mybatis，BeetlSQL 用 beetlsql"
+              },
+              "sql": {
+                "type": "string",
+                "description": "模板完整原文，不要截断或补全"
+              }
+            },
+            "required": [
+              "mode",
+              "sql"
+            ]
+          }
+        },
+        {
+          "name": "sqlfill_exec",
+          "step": "execute",
+          "requiresUi": true,
+          "channels": [
+            "desktop"
+          ],
+          "description": "把一条已经渲染好的 SQL 交给桌面端执行：弹窗让用户选连接并点执行，非查询语句会再弹一次确认（执行后立即提交、无法回滚）。只在用户明确说要执行、落库、跑一下、查一下真实数据时才调用；连接信息由用户在弹窗里填选，不要自己编造 host / 账号。用户取消时返回 declined=true；写语句没经二次确认不会执行。",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "sql": {
+                "type": "string",
+                "description": "要执行的一条完整 SQL，多条语句请分开调用"
+              },
+              "purpose": {
+                "type": "string",
+                "description": "可选：一句话说明这次执行的目的，会展示在弹窗里给用户看"
+              }
+            },
+            "required": [
+              "sql"
+            ]
+          }
+        },
+        {
+          "name": "sqlfill_scan",
+          "step": "scan",
+          "requiresUi": false,
+          "channels": [
+            "mcp"
+          ],
+          "description": "只读扫描 MyBatis / BeetlSQL 模板，返回参数、条件、循环和稳定 key，不渲染、不连库。需要先知道模板要哪些参数时调用；拿到 key 后用 sqlfill_render 填参渲染。",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "mode": {
+                "type": "string",
+                "enum": [
+                  "mybatis",
+                  "beetlsql"
+                ],
+                "description": "模板方言：MyBatis 用 mybatis，BeetlSQL 用 beetlsql"
+              },
+              "sql": {
+                "type": "string",
+                "description": "模板完整原文，不要截断或补全"
+              }
+            },
+            "required": [
+              "mode",
+              "sql"
+            ]
+          }
+        },
+        {
+          "name": "sqlfill_render",
+          "step": "render",
+          "requiresUi": false,
+          "channels": [
+            "mcp"
+          ],
+          "description": "按 values / decisions / rows 把模板渲染成可执行 SQL，返回 SQL 与假设清单，不执行、不连库。缺参数时 sql 为 null 并带 INVALID_VALUE；条件 key 来自 sqlfill_scan。写操作能否执行由调用方环境决定，本工具只生成文本。",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "mode": {
+                "type": "string",
+                "enum": [
+                  "mybatis",
+                  "beetlsql"
+                ],
+                "description": "模板方言：MyBatis 用 mybatis，BeetlSQL 用 beetlsql"
+              },
+              "sql": {
+                "type": "string",
+                "description": "模板完整原文，不要截断或补全"
+              },
+              "values": {
+                "type": "object",
+                "description": "参数值：{name: {type, value}}，type 取 string/number/date/datetime/boolean/null/identifier"
+              },
+              "decisions": {
+                "type": "object",
+                "description": "条件覆盖：{kind@offset: true/false/分支序号/\"otherwise\"}，key 来自 sqlfill_scan"
+              },
+              "rows": {
+                "type": "object",
+                "description": "循环行：{kind@offset: [{field: {type, value}}]}"
+              },
+              "options": {
+                "type": "object",
+                "description": "可选项：escapeBackslash 默认 true（按 MySQL 习惯双写反斜杠）"
+              }
+            },
+            "required": [
+              "mode",
+              "sql"
+            ]
+          }
+        }
+      ],
+      "confirm": {
+        "dbWrite": true,
+        "reason": "写语句执行后立即提交且无法回滚，必须由用户二次确认"
+      }
+    },
+    {
+      "id": "json2csv",
+      "title": "JSON 转 CSV",
+      "trigger": "用户贴出 JSON（对象或对象数组），想转成表格、CSV，或要粘进 Excel",
+      "summary": "把 JSON 对象数组转成 CSV 文本，字段按出现顺序做表头，纯内存转换、不读写文件",
+      "steps": [
+        {
+          "id": "convert",
+          "name": "转换",
+          "readOnly": true,
+          "note": "只读：只在内存里把文本转成 CSV，不读写文件、不联网、不动数据库"
+        }
+      ],
+      "actions": [
+        {
+          "name": "json2csv_convert",
+          "step": "convert",
+          "requiresUi": false,
+          "channels": [
+            "desktop",
+            "mcp"
+          ],
+          "description": "把一段 JSON（对象数组或单个对象）转成 CSV 文本并直接返回，不需要用户填参、不弹窗。用户要把数据贴进 Excel / 表格、或想要一份 CSV 时调用。JSON 要传原文，不要改写字段名、不要截断；字段不一致时按出现顺序对齐表头。",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "json": {
+                "type": "string",
+                "description": "JSON 原文，对象数组或单个对象都可以"
+              },
+              "delimiter": {
+                "type": "string",
+                "enum": [
+                  ",",
+                  "\\t",
+                  ";"
+                ],
+                "description": "分隔符：逗号（默认）、制表符 \\t、分号"
+              }
+            },
+            "required": [
+              "json"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

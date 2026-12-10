@@ -52,7 +52,7 @@ def test_every_action_name_is_prefixed_and_lowercase():
 
 def test_describe_for_model_mentions_action_names():
     text = capabilities.describe_for_model()
-    for name in capabilities.action_names():
+    for name in capabilities.action_names('desktop'):
         assert name in text
 
 
@@ -228,7 +228,7 @@ def test_system_prompt_carries_capabilities_and_rules(monkeypatch):
 
 
 def test_tool_declarations_count_matches_actions():
-    assert len(capabilities.tool_declarations()) == len(capabilities.action_names())
+    assert len(capabilities.tool_declarations()) == len(capabilities.action_names('desktop'))
 
 
 def test_tool_declaration_names_unique():
