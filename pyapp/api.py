@@ -24,7 +24,7 @@ from utils.p62_image_upload_utils import (default_dir, list_images, open_dir,
                                          preview_data_url, save_base64_images,
                                          save_local_images)
 from utils.open_path_utils import open_path
-from utils.p93_pdf_outline_utils import gen_pdf_outlines
+from utils.p93_pdf_outline_utils import gen_pdf_outlines, read_pdf_outlines
 from utils.p66_remove_bg_utils import remove_bg
 import ai_chat
 import capabilities
@@ -357,6 +357,10 @@ class API:
 
     def genPdfOutlines(self, pdfPath):
         return gen_pdf_outlines(pdfPath)
+
+    def pdfOutlines(self, pdfPath):
+        '''只读书签，返回 Markdown 风格大纲文本（AI 能力用，不落盘）'''
+        return read_pdf_outlines(pdfPath)
 
     def removeBg(self, picPath, apiKey):
         return remove_bg(picPath, apiKey)

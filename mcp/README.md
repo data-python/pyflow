@@ -100,9 +100,13 @@ macOS（`.app` 里的主二进制，**要带 `--mcp`**）：
 | `desktop` | 桌面助手（DeepSeek function calling） | 只给 `channels` 含 `desktop` 的动作 |
 | `mcp` | 本服务、其他 agent | 只给 `channels` 含 `mcp` 的动作 |
 
-当前 mcp 通道 8 个工具：`sqlfill_scan`、`sqlfill_render`、`sqlfill_profiles`、`sqlfill_exec_confirm`、`rename_plan`、`json2csv_convert`、`excelmerge_preview`、`excelmerge_merge_confirm`。
+当前 mcp 通道 9 个工具：`sqlfill_scan`、`sqlfill_render`、`sqlfill_profiles`、`sqlfill_exec_confirm`、`rename_plan`、`json2csv_convert`、`excelmerge_preview`、`excelmerge_merge_confirm`、`pdfoutline_read`。
 
 硬规则（`capabilities.validate()` 强制）：`requiresUi=true` 的动作不能进 `mcp` 通道——MCP 没有弹窗，不能假装能收集参数或二次确认。所以 `rename_collect` / `rename_apply` 只在桌面端；`rename_plan` 是给 MCP 的只读预览，返回对照表但**不回 planId**，因为 plan 存在进程内存里，跨进程用不了。
+
+## PDF 书签
+
+`pdfoutline_read` 只读：解析 PDF 内嵌书签，按层级还原成 Markdown 标题（`#` 为一级），按 200 行 / 2600 字符双截断并回 `omitted`。没有书签就是空列表，不猜章节。只接受本机绝对路径，加密或损坏的 PDF 回 `READ_FAILED`。
 
 ## Excel 汇总
 

@@ -513,6 +513,39 @@ CAPABILITIES = [
             },
         ],
     },
+    {
+        'id': 'pdfoutline',
+        'title': 'PDF 书签大纲',
+        'trigger': '用户想快速了解一本 PDF 的章节结构、目录，或手上有一份扫描书/电子书需要按章节定位',
+        'summary': '读取 PDF 内嵌书签，按层级还原成 Markdown 标题列表，只读原文件、不写任何文件',
+        'steps': [
+            {'id': 'outline', 'name': '读大纲', 'readOnly': True,
+             'note': '只读：解析书签层级，不写文件、不改原 PDF'},
+        ],
+        'actions': [
+            {
+                'name': 'pdfoutline_read',
+                'step': 'outline',
+                'requiresUi': False,
+                'channels': ['desktop', 'mcp'],
+                'description': (
+                    '读 PDF 内嵌书签并返回 Markdown 标题列表（# 为一级）。只读，不写文件。'
+                    '用户问某本 PDF 有哪些章节、想按目录定位内容时用它；'
+                    'PDF 没有书签会返回空列表，不要据此编造章节。只接受本机绝对路径。'
+                ),
+                'parameters': {
+                    'type': 'object',
+                    'properties': {
+                        'pdfPath': {
+                            'type': 'string',
+                            'description': 'PDF 的绝对路径',
+                        },
+                    },
+                    'required': ['pdfPath'],
+                },
+            },
+        ],
+    },
 ]
 
 

@@ -5,6 +5,7 @@
 import { createCapabilityRuntime } from './capabilityRuntime.js'
 import { createExcelmergeHandlers } from './excelmergeActions.js'
 import { createJson2csvHandlers } from './json2csvActions.js'
+import { createPdfoutlineHandlers } from './pdfoutlineActions.js'
 import { createRenameHandlers } from './renameActions.js'
 import { createSqlfillHandlers } from './sqlfillActions.js'
 
@@ -14,11 +15,12 @@ export const CAPABILITY_FACTORIES = {
   rename: (ui) => createRenameHandlers(ui),
   json2csv: () => createJson2csvHandlers(),
   excelmerge: (ui) => createExcelmergeHandlers(ui),
+  pdfoutline: () => createPdfoutlineHandlers(),
 }
 
 /**
  * 按注册表组装能力运行时。多传的 ui 方法由各能力自己决定用不用。
- * @param {{askCollect?: Function, askExec?: Function, askRename?: Function}} ui
+ * @param {{askCollect?: Function, askExec?: Function, askRename?: Function, askExcelMerge?: Function}} ui
  */
 export function buildRuntime(ui = {}) {
   const sets = {}

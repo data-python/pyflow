@@ -34,6 +34,7 @@ import capabilities
 import p22_mysql_exec as mysqlexec
 import p91_rename as rename_engine
 import p92_excel_merge as excel_merge
+from utils.p93_pdf_outline_utils import read_pdf_outlines
 
 try:
     from mcp.server import Server
@@ -58,6 +59,7 @@ RESOURCE_NAME = 'PyFlow 能力契约'
 DEFAULT_TTL_MS = 5 * 60 * 1000
 DEFAULT_MAX_PENDING = 20
 MAX_SAMPLE_ROWS = 10
+MAX_OUTLINE_LINES = 200
 SUMMARY_CHARS = 2600
 MAX_CONFIRM_BODY = 64 * 1024
 MAX_SQL_CHARS = int(getattr(mysqlexec, 'MAX_SQL_CHARS', 200000))
@@ -866,6 +868,7 @@ class CapabilityTool:
             'rename_plan': self.rename_plan,
             'excelmerge_preview': self.excelmerge_preview,
             'excelmerge_merge_confirm': self.excelmerge_merge_confirm,
+            'pdfoutline_read': self.pdfoutline_read,
         }
         handler = table.get(name)
         if handler is None:
@@ -1029,6 +1032,37 @@ class CapabilityTool:
             'rows': snapshot.get('processedRows') or 0,
             'columns': len(plan.get('columns') or []),
             'confirmId': confirm_id,
+        }
+
+
+    # ---- PDF 书签
+
+    def pdfoutline_read(self, args):
+        '''只读：解析书签成 Markdown 标题，按行与字符双重截断。'''
+        path = str(args.get('pdfPath') or '').strip()
+        if not path:
+            return {'ok': False, 'code': 'INVALID_INPUT', 'message': 'pdfPath 不能为空'}
+        if not os.path.isabs(path):
+            return {'ok': False, 'code': 'INVALID_INPUT', 'message': 'pdfPath 必须是绝对路径'}
+        if not path.lower().endswith('.pdf'):
+            return {'ok': False, 'code': 'INVALID_INPUT', 'message': '只接受 .pdf 文件'}
+        if not os.path.isfile(path):
+            return {'ok': False, 'code': 'FILE_NOT_FOUND', 'message': '文件不存在'}
+        try:
+            text = read_pdf_outlines(path)
+        except Exception as error:  # noqa: BLE001 - 加密/损坏的 PDF 都会在这里抛
+            return {'ok': False, 'code': 'READ_FAILED', 'message': str(error) or '读不出这份 PDF 的书签'}
+        lines = [line for line in text.split('\n') if line.strip()]
+        kept = lines[:MAX_OUTLINE_LINES]
+        outline = '\n'.join(kept)
+        while kept and len(outline) > SUMMARY_CHARS:
+            kept = kept[:max(1, len(kept) // 2)]
+            outline = '\n'.join(kept)
+        return {
+            'ok': True,
+            'count': len(lines),
+            'outline': outline,
+            'omitted': max(0, len(lines) - len(kept)),
         }
 
     def close(self):

@@ -23,12 +23,16 @@ def _walk(outline, level, lines):
         lines.append('#' * (level + 1) + ' ' + str(title))
 
 
-def gen_pdf_outlines(pdf_path):
+def read_pdf_outlines(pdf_path):
+    '''只读书签，返回 Markdown 风格的大纲文本；没有书签时返回空串。'''
     reader = PdfReader(pdf_path)
-
     lines = []
     _walk(reader.outline, 0, lines)
-    directory_str = '\n\n'.join(lines)
+    return '\n\n'.join(lines)
+
+
+def gen_pdf_outlines(pdf_path):
+    directory_str = read_pdf_outlines(pdf_path)
 
     out_path = pdf_path + '.txt'
     with open(out_path, 'w', encoding='utf-8') as f:
