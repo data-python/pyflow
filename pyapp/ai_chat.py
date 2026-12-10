@@ -42,7 +42,8 @@ SYSTEM_PROMPT = (
     '1. 参数不齐就先问用户，不要编造参数值或占位符。\n'
     '2. 只要命中能力就直接发调用，不要只用文字描述你打算怎么做。\n'
     '3. 工具返回 declined=true 表示用户取消，按用户意愿停止，不要重试。\n'
-    '4. 工具返回 ok=false 时如实说明错误，不要假装成功。\n\n'
+    '4. 工具返回 ok=false 时如实说明错误，不要假装成功。\n'
+    '5. 只使用下面清单里列出的工具；清单里没有的能力就用文字说明做不到，不要臆造工具名。\n\n'
     '当前可用能力：\n'
     + capabilities.describe_for_model()
 )
@@ -187,6 +188,17 @@ def chat(payload):
         messages = _validate_messages(payload)
     except ChatError as error:
         return {'ok': False, 'error': {'code': error.code, 'message': error.message}}
+
+    # 契约坏了就别往模型送：畸形 schema 会静默拖低模型表现，比直接报错更难查。
+    problems = capabilities.validate()
+    if problems:
+        return {
+            'ok': False,
+            'error': {
+                'code': 'CONTRACT_INVALID',
+                'message': '能力契约不合规：' + '；'.join(problems[:3]),
+            },
+        }
 
     tools = capabilities.tool_declarations()
     body = {

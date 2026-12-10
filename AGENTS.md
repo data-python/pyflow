@@ -138,6 +138,7 @@ Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Setti
 - 有副作用的步骤在 `steps` 里标 `readOnly=false` + `confirm=true`；二次确认必须由后端返回 `needConfirm` 触发、由用户点击完成。
 - 能力名、handler 名、常量名必须一致；`tests/python/test_capabilities.py` 会自动扫 `src/core/*Actions.js` 核对，漂了就红。
 - 每个能力至少三件套：契约与声明、handler 语义、一条界面或 E2E 完整链路。真机（真实 key / 真实 MySQL）用 `tests/python/test_capability_live.py`，靠环境变量开关，默认跳过。
+- 契约硬门槛：`capabilities.validate()` 必须返回空列表；`ai_chat` 在发请求前自检，不合规回 `CONTRACT_INVALID`，不要绕过它去改 prompt 或 tools。新增规则时同时补 `tests/python/test_capabilities_contract.py` 的坏样本用例。
 
 ## 临时试验代码
 

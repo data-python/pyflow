@@ -9,8 +9,23 @@ Description: 能力契约（Capability Contract）、能力清单与模型可调
 - tool_declarations()：DeepSeek / OpenAI function-calling 的 tools 声明，让模型能真的发出调用。
 
 前端不复制元数据，运行时用 listCapabilities() 取同一份清单；各能力实现按键名注册。
-契约字段语义见 _todo/20261210-capabilities.md。
+契约字段语义、接入规范见 _todo/20261210-capabilities.md；结构是否合规由 validate() 兜住。
 '''
+
+import re
+
+CONTRACT_VERSION = '20261210-1'
+
+# 硬上限：契约写崩了先在这里被挡住，不会把超长 prompt 或畸形 schema 送进模型。
+LIMITS = {
+    'max_description': 400,   # 单个工具描述上限（模型看的是这段）
+    'max_prompt_chars': 2000, # describe_for_model() 整体上限，写进 system prompt
+    'max_tools': 12,          # 一次请求带多少工具，太多会稀释模型注意力
+    'max_required': 6,        # 必填参数超过这个数，说明该拆能力了
+}
+
+ID_PATTERN = re.compile(r'^[a-z][a-z0-9]*$')
+ACTION_PATTERN = re.compile(r'^[a-z][a-z0-9_]*$')
 
 CAPABILITIES = [
     {
@@ -137,6 +152,161 @@ def action_names():
     return [action['name'] for cap in CAPABILITIES for action in cap.get('actions', [])]
 
 
+def contract_meta():
+    '''契约自报家门：版本、能力数、工具数、prompt 体积。前端和排查都看这个。'''
+    return {
+        'version': CONTRACT_VERSION,
+        'capabilities': [cap['id'] for cap in CAPABILITIES],
+        'actions': action_names(),
+        'promptChars': len(describe_for_model()),
+        'limits': dict(LIMITS),
+    }
+
+
+def validate(caps=None):
+    '''契约自检。返回问题列表，空列表表示合规；每条都写清楚在哪、错在哪。'''
+    caps = CAPABILITIES if caps is None else caps
+    problems = []
+
+    def bad(message):
+        problems.append(message)
+
+    if not isinstance(caps, list) or not caps:
+        return ['能力清单必须是非空列表']
+
+    seen_ids = set()
+    seen_actions = set()
+
+    for index, cap in enumerate(caps):
+        where = f'第 {index + 1} 个能力'
+        if not isinstance(cap, dict):
+            bad(f'{where}不是对象')
+            continue
+
+        cap_id = cap.get('id')
+        if not isinstance(cap_id, str) or not ID_PATTERN.match(cap_id or ''):
+            bad(f'{where}的 id 必须是小写字母开头的短标识：{cap_id!r}')
+            continue
+        where = f'能力 [{cap_id}]'
+        if cap_id in seen_ids:
+            bad(f'{where}的 id 重复')
+        seen_ids.add(cap_id)
+
+        for field in ('title', 'trigger', 'summary'):
+            value = cap.get(field)
+            if not isinstance(value, str) or not value.strip():
+                bad(f'{where}缺少 {field}')
+            elif len(value) > 200:
+                bad(f'{where}的 {field} 超过 200 字')
+
+        steps = cap.get('steps')
+        if not isinstance(steps, list) or not steps:
+            bad(f'{where}必须有 steps')
+            steps = []
+
+        step_ids = set()
+        confirms = 0
+        for step in steps:
+            if not isinstance(step, dict):
+                bad(f'{where}的 steps 里有非对象项')
+                continue
+            step_id = step.get('id')
+            if not isinstance(step_id, str) or not ID_PATTERN.match(step_id or ''):
+                bad(f'{where}的 step id 不合法：{step_id!r}')
+                continue
+            if step_id in step_ids:
+                bad(f'{where}的 step id 重复：{step_id}')
+            step_ids.add(step_id)
+            if not isinstance(step.get('name'), str) or not step['name'].strip():
+                bad(f'{where}的 step {step_id} 缺少 name')
+            if not isinstance(step.get('note'), str) or not step['note'].strip():
+                bad(f'{where}的 step {step_id} 缺少 note')
+            if not isinstance(step.get('readOnly'), bool):
+                bad(f'{where}的 step {step_id} 的 readOnly 必须是布尔')
+            if step.get('confirm'):
+                confirms += 1
+                if step.get('readOnly'):
+                    bad(f'{where}的 step {step_id} 是只读步骤，不该要求二次确认')
+
+        actions = cap.get('actions')
+        if not isinstance(actions, list) or not actions:
+            bad(f'{where}必须至少声明一个 action')
+            actions = []
+
+        for action in actions:
+            if not isinstance(action, dict):
+                bad(f'{where}的 actions 里有非对象项')
+                continue
+            name = action.get('name')
+            if not isinstance(name, str) or not ACTION_PATTERN.match(name or ''):
+                bad(f'{where}的 action 名不合法：{name!r}')
+                continue
+            if name in seen_actions:
+                bad(f'action 名重复：{name}')
+            seen_actions.add(name)
+            if not name.startswith(f'{cap_id}_'):
+                bad(f'action {name} 必须以能力 id 开头（{cap_id}_）')
+
+            step = action.get('step')
+            if step not in step_ids:
+                bad(f'action {name} 指向了不存在的 step：{step!r}')
+
+            if not isinstance(action.get('requiresUi'), bool):
+                bad(f'action {name} 的 requiresUi 必须是布尔')
+
+            description = action.get('description')
+            if not isinstance(description, str) or not description.strip():
+                bad(f'action {name} 缺少 description')
+            elif len(description) > LIMITS['max_description']:
+                bad(f'action {name} 的 description 超过 {LIMITS["max_description"]} 字')
+
+            # 有二次确认的步骤，必须由桌面端弹窗承接；否则模型可能以为能直接执行
+            target = next((item for item in steps if item.get('id') == step), {})
+            if target.get('confirm') and action.get('requiresUi') is not True:
+                bad(f'action {name} 落在需要二次确认的步骤上，requiresUi 必须为 True')
+
+            params = action.get('parameters')
+            if not isinstance(params, dict) or params.get('type') != 'object':
+                bad(f'action {name} 的 parameters 必须是 type=object')
+                continue
+            properties = params.get('properties')
+            required = params.get('required', [])
+            if not isinstance(properties, dict) or not properties:
+                bad(f'action {name} 的 parameters.properties 必须是非空对象')
+                continue
+            if not isinstance(required, list) or any(not isinstance(item, str) for item in required):
+                bad(f'action {name} 的 parameters.required 必须是字符串数组')
+                continue
+            if len(required) > LIMITS['max_required']:
+                bad(f'action {name} 的必填参数超过 {LIMITS["max_required"]} 个')
+            for item in required:
+                if item not in properties:
+                    bad(f'action {name} 的必填参数 {item} 不在 properties 里')
+            for prop, schema in properties.items():
+                if not isinstance(schema, dict) or not schema.get('type'):
+                    bad(f'action {name} 的参数 {prop} 缺少 type')
+                    continue
+                if not isinstance(schema.get('description'), str) or not schema['description'].strip():
+                    bad(f'action {name} 的参数 {prop} 缺少 description')
+                enum = schema.get('enum')
+                if enum is not None and (not isinstance(enum, list) or len(set(map(str, enum))) != len(enum)):
+                    bad(f'action {name} 的参数 {prop} 的 enum 必须是不重复的数组')
+
+        if cap.get('confirm'):
+            if not isinstance(cap['confirm'], dict) or not cap['confirm'].get('reason'):
+                bad(f'{where}的 confirm 必须带 reason')
+            if not confirms:
+                bad(f'{where}声明了 confirm，但没有任何 step 标 confirm=True')
+        if confirms and not cap.get('confirm'):
+            bad(f'{where}有步骤要求二次确认，但能力没有声明 confirm')
+
+    if len(seen_actions) > LIMITS['max_tools']:
+        bad(f'工具数 {len(seen_actions)} 超过上限 {LIMITS["max_tools"]}')
+    if len(_describe(caps)) > LIMITS['max_prompt_chars']:
+        bad(f'能力清单 prompt 超过 {LIMITS["max_prompt_chars"]} 字，模型会开始忽略细节')
+    return problems
+
+
 def tool_declarations():
     '''OpenAI / DeepSeek function-calling 的工具声明。'''
     tools = []
@@ -155,25 +325,44 @@ def tool_declarations():
 
 def describe_for_model():
     '''生成给大模型看的能力清单，作为 system prompt 的固定组成部分。'''
+    return _describe(CAPABILITIES)
+
+
+def _describe(caps):
+    '''describe_for_model 的实现：校验时也要按“传进来的那份”算体积。
+
+    这里必须对缺字段免疫：validate() 会拿坏样本进来算 prompt 体积，
+    如果这里 KeyError，校验器自己先崩，反而看不到真正的问题。
+    '''
     lines = []
-    for cap in CAPABILITIES:
-        lines.append(f"- [{cap['id']}] {cap['title']}：{cap['summary']}")
-        lines.append(f"  触发：{cap['trigger']}")
-        for step in cap['steps']:
-            if step['readOnly']:
+    for cap in caps:
+        if not isinstance(cap, dict):
+            continue
+        lines.append(f"- [{cap.get('id', '?')}] {cap.get('title', '')}：{cap.get('summary', '')}")
+        lines.append(f"  触发：{cap.get('trigger', '')}")
+        steps_raw = cap.get('steps')
+        steps_list = steps_raw if isinstance(steps_raw, list) else []
+        for step in steps_list:
+            if not isinstance(step, dict):
+                continue
+            if step.get('readOnly', True):
                 suffix = ''
             elif step.get('confirm'):
                 suffix = '；需二次确认'
             else:
                 suffix = '；需用户确认'
-            lines.append(f"  · {step['id']}（{step['name']}）：{step['note']}{suffix}")
-        steps = {step['id']: step for step in cap['steps']}
-        for action in cap.get('actions', []):
+            lines.append(f"  · {step.get('id', '?')}（{step.get('name', '')}）：{step.get('note', '')}{suffix}")
+        steps = {step.get('id'): step for step in steps_list if isinstance(step, dict)}
+        actions_raw = cap.get('actions')
+        for action in actions_raw if isinstance(actions_raw, list) else []:
+            if not isinstance(action, dict):
+                continue
             ui = '（桌面端弹窗收集，用户确认后才继续）' if action.get('requiresUi') else ''
             target = steps.get(action.get('step')) or {}
             # 写库类调用要提醒模型“会二次确认”，免得它把用户取消当成执行失败反复重试
             twice = '；非查询语句还要用户二次确认' if target.get('confirm') else ''
-            lines.append(f"  可调用工具 {action['name']}{ui}{twice}")
-        if cap.get('confirm'):
-            lines.append(f"  二次确认：{cap['confirm']['reason']}")
+            lines.append(f"  可调用工具 {action.get('name', '?')}{ui}{twice}")
+        confirm = cap.get('confirm')
+        if isinstance(confirm, dict):
+            lines.append(f"  二次确认：{confirm.get('reason', '')}")
     return '\n'.join(lines)

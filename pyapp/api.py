@@ -180,6 +180,10 @@ class API:
     def listCapabilities(self):
         return capabilities.list_capabilities()
 
+    def capabilityMeta(self):
+        '''契约自报家门：版本、能力与工具清单、prompt 体积、上限。'''
+        return capabilities.contract_meta()
+
     # ---- 用户脚本：可观测执行（解释器探针 / 输出 / 超时取消）----
 
     def scriptInterpreters(self):

@@ -197,3 +197,136 @@ def test_chat_plain_reply_has_empty_tool_calls(monkeypatch, configured):
     assert result['ok'] is True
     assert result['content'] == '先贴模板再谈参数'
     assert result['toolCalls'] == []
+
+
+# ---------------------------------------------------------------- 契约不合规就拒绝发请求
+
+
+def test_chat_refuses_when_contract_invalid(monkeypatch, configured):
+    '''契约坏了就别送模型：畸形 schema 静默拖低表现，比报错更难查。'''
+    broken = capabilities.list_capabilities()[0] | {'id': 'Bad-Id'}
+    monkeypatch.setattr(capabilities, 'CAPABILITIES', [broken])
+    result = ai_chat.chat({'messages': [{'role': 'user', 'content': '帮我填 SQL'}]})
+    assert result['ok'] is False
+    assert result['error']['code'] == 'CONTRACT_INVALID'
+    assert '能力契约不合规' in result['error']['message']
+
+
+def test_chat_ok_when_contract_valid(monkeypatch, configured):
+    monkeypatch.setattr(ai_chat.requests, 'post', lambda *a, **kw: _Response(200, {
+        'model': 'deepseek-chat', 'choices': [{'message': {'content': '好'}}],
+    }))
+    assert ai_chat.chat({'messages': [{'role': 'user', 'content': '在吗'}]})['ok'] is True
+
+
+def test_system_prompt_carries_capabilities_and_rules(monkeypatch):
+    assert 'sqlfill_collect' in ai_chat.SYSTEM_PROMPT
+    assert 'json2csv_convert' in ai_chat.SYSTEM_PROMPT
+    # 规矩：不许臆造工具、不许假装执行
+    assert '不要臆造工具名' in ai_chat.SYSTEM_PROMPT
+    assert '不要假装成功' in ai_chat.SYSTEM_PROMPT
+
+
+def test_tool_declarations_count_matches_actions():
+    assert len(capabilities.tool_declarations()) == len(capabilities.action_names())
+
+
+def test_tool_declaration_names_unique():
+    names = [item['function']['name'] for item in capabilities.tool_declarations()]
+    assert len(names) == len(set(names))
+
+
+# ---------------------------------------------------------------- 消息结构边界
+
+
+def test_content_over_limit_rejected():
+    payload = {'messages': [{'role': 'user', 'content': 'x' * (ai_chat.MAX_CONTENT_CHARS + 1)}]}
+    with pytest.raises(ai_chat.ChatError):
+        ai_chat._validate_messages(payload)
+
+
+def test_total_chars_limit_rejected():
+    chunk = 'y' * (ai_chat.MAX_CONTENT_CHARS - 10)
+    payload = {'messages': [{'role': 'user', 'content': chunk}] * 9}
+    with pytest.raises(ai_chat.ChatError):
+        ai_chat._validate_messages(payload)
+
+
+def test_messages_must_be_list():
+    with pytest.raises(ai_chat.ChatError):
+        ai_chat._validate_messages({'messages': 'nope'})
+    with pytest.raises(ai_chat.ChatError):
+        ai_chat._validate_messages([])
+
+
+def test_non_object_message_rejected():
+    with pytest.raises(ai_chat.ChatError):
+        ai_chat._validate_messages({'messages': ['hi']})
+
+
+def test_unknown_role_rejected():
+    with pytest.raises(ai_chat.ChatError):
+        ai_chat._validate_messages({'messages': [{'role': 'system', 'content': 'x'}]})
+
+
+def test_assistant_tool_calls_are_cleaned():
+    payload = {'messages': [{
+        'role': 'assistant',
+        'content': '',
+        'tool_calls': [
+            {'id': '', 'function': {'name': 'n', 'arguments': '{}'}},
+            {'id': 'ok', 'function': {'name': 'sqlfill_collect', 'arguments': {'mode': 'mybatis', 'sql': 'select 1'}}},
+        ],
+    }]}
+    messages = ai_chat._validate_messages(payload)
+    calls = messages[0]['tool_calls']
+    assert len(calls) == 1
+    assert calls[0]['id'] == 'ok'
+    assert json.loads(calls[0]['function']['arguments']) == {'mode': 'mybatis', 'sql': 'select 1'}
+
+
+def test_empty_choices_is_bad_response(monkeypatch, configured):
+    monkeypatch.setattr(ai_chat.requests, 'post', lambda *a, **kw: _Response(200, {'choices': []}))
+    result = ai_chat.chat({'messages': [{'role': 'user', 'content': '在吗'}]})
+    assert result['ok'] is False
+    assert result['error']['code'] == 'BAD_RESPONSE'
+
+
+def test_http_error_is_mapped(monkeypatch, configured):
+    monkeypatch.setattr(ai_chat.requests, 'post', lambda *a, **kw: _Response(401, {'error': {'message': 'bad key'}}))
+    result = ai_chat.chat({'messages': [{'role': 'user', 'content': '在吗'}]})
+    assert result['ok'] is False
+    assert result['error']['code'] == 'HTTP_401'
+    assert 'bad key' in result['error']['message']
+
+
+def test_timeout_is_mapped(monkeypatch, configured):
+    import requests
+
+    def boom(*args, **kwargs):
+        raise requests.Timeout()
+
+    monkeypatch.setattr(ai_chat.requests, 'post', boom)
+    result = ai_chat.chat({'messages': [{'role': 'user', 'content': '在吗'}]})
+    assert result['error']['code'] == 'TIMEOUT'
+
+
+def test_network_error_is_mapped(monkeypatch, configured):
+    import requests
+
+    def boom(*args, **kwargs):
+        raise requests.ConnectionError('down')
+
+    monkeypatch.setattr(ai_chat.requests, 'post', boom)
+    result = ai_chat.chat({'messages': [{'role': 'user', 'content': '在吗'}]})
+    assert result['error']['code'] == 'NETWORK'
+
+
+def test_no_key_reports_config_error(monkeypatch, tmp_path):
+    monkeypatch.setattr(ai_settings, 'DB_PATH', str(tmp_path / 'empty.sqlite3'))
+    monkeypatch.setattr(ai_settings, 'KEY_PATH', str(tmp_path / 'empty.key'))
+    monkeypatch.delenv('DEEPSEEK_API_KEY', raising=False)
+    monkeypatch.delenv('PYFLOW_DEEPSEEK_KEY', raising=False)
+    result = ai_chat.chat({'messages': [{'role': 'user', 'content': '在吗'}]})
+    assert result['ok'] is False
+    assert result['error']['code'] == 'NO_KEY'

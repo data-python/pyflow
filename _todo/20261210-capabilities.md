@@ -133,6 +133,40 @@
 `tests/e2e/assistant-chat.spec.js`（+1 真浏览器无弹框用例）。
 `tests/python/test_capabilities.py` 的漂移守卫改为扫描 `src/core/*Actions.js`，新增能力时自动纳入核对。
 
+## 已落地（第六步：契约自检与边界用例）
+
+契约从「写在文档里的约定」变成「运行时能自证」：`capabilities.py` 加 `validate()` 与 `contract_meta()`，
+`ai_chat.chat()` 每次请求前先自检，不合规直接回 `CONTRACT_INVALID`，不把畸形 schema 送进模型。
+
+- `CONTRACT_VERSION = '20261210-1'`；`LIMITS`：单工具描述 400 字、能力清单 prompt 2000 字、工具 12 个、必填参数 6 个。
+- `validate(caps=None)`：逐条规则自检（id/step/action 命名、action 前缀与 step 归属、`requiresUi` 与 `confirm` 的双向一致、
+  参数 schema、枚举去重、各种上限、prompt 体积），返回问题列表（字符串），空列表即合规。
+- 校验器对坏样本免疫：缺 `note`/`readOnly`、`steps` 写成字符串、`confirm` 写成字符串都照常报问题而不是自己抛异常
+  （这是本轮真被测试打出来的 bug，见下）。
+- `contract_meta()`：版本、能力/工具清单、prompt 体积、上限；经 `api.capabilityMeta()` 暴露给桌面端排查。
+- `SYSTEM_PROMPT` 增第 5 条：只使用清单里列出的工具，清单里没有就用文字说明做不到，不臆造工具名。
+- `describe_for_model()` 委托 `_describe(caps)`：校验坏样本时也能按「传进来的那份」算 prompt 体积，不维护第二份实现。
+
+测试增量：
+
+- `tests/python/test_capabilities_contract.py`（35）：每条规则一个坏样本，另覆盖版本形状、`tool_declarations` 与注册表
+  一一对应（参数 schema 原样引用）、`describe_for_model` 覆盖每个能力/step/action 与二次确认提示、校验器抗崩。
+- `tests/python/test_ai_tools.py`（32）：契约不合规拒发、合规放行、`SYSTEM_PROMPT` 含能力与规矩、工具数与重名、
+  content/总字数超限、消息结构、`tool_calls` 收口、`BAD_RESPONSE`、HTTP 401、`TIMEOUT`、`NETWORK`、`NO_KEY`。
+- `tests/unit/capability-agent.test.js`（20）：一轮两个工具、arguments 已是对象、失败无 message 的默认文案、
+  空回复正常收尾、handler 返回非对象、handler 无 content、tool 事件形状。
+- `tests/unit/sqlfill-actions.test.js`（26）：空白 SQL、弹框返回 `undefined`、空执行结果、结果超长截断、
+  `purpose` 截到 200 字、number 类型不拼引号。
+- `tests/unit/json2csv-actions.test.js`（10）：CSV 超 2400 字截断、语法错误、空数组、无列、`json` 传对象。
+- `tests/unit/capability-runtime.test.js`（7）：真实注册表无重名且 action 全有实现、空运行时一律 `UNKNOWN_TOOL`。
+- `tests/e2e/assistant-chat.spec.js`（5）：新增「模型调未注册工具只标失败、对话不中断，还能继续追问」。
+
+全量：Python 283 passed | 4 skipped（真机用例未开）；前端 590 passed | 1 skipped；`tests/e2e/assistant-chat.spec.js` 5 passed。
+
+本轮修掉的真问题：`validate()` 遇到坏样本时会在 `_describe()` 里先崩（直接下标取 `readOnly`、把 `steps: 'nope'` 当可迭代），
+自检器自己挂掉比契约坏了更难查。现已对缺字段、错类型的 `steps`/`actions`/`confirm` 全部免疫，并由
+`test_validation_never_crashes_on_broken_samples` 兜住。
+
 ## 能力接入规范（强制）
 
 分层职责，越界就在评审里打回：
