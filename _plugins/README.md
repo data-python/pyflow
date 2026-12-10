@@ -100,3 +100,22 @@ pnpm dev                         # 壳，3000
 
 打开壳里的「插件」页，选插件即可。改插件代码刷新即可见，不用重启壳 —— 这正是
 不走安装包的意义。
+
+想拿线上清单调试：`VITE_PLUGIN_INDEX=https://data-python.github.io/pyflow-plugins/index.json pnpm dev`。
+
+## 发布
+
+```bash
+node _plugins/publish.mjs        # 构建 + 强推 gh-pages
+```
+
+站点：https://data-python.github.io/pyflow-plugins/
+
+产物布局和 build.mjs 一致，`index.json` 里的 `base` 是完整 URL，壳拼 `base + id + '/'`
+得到插件地址。改插件只需跑这一条命令，用户重开就是新版，**不用重新打包壳**。
+
+两个注意：
+
+1. 推完等 Pages 构建（首次 1–3 分钟）再访问。构建期访问会把 404 喂进 CDN 缓存，
+   源站好了裸路径还是 404 —— docs-pyflow 踩过这个坑。
+2. `publish.mjs` 是强推。这是产物库，历史没价值；而且删掉的插件必须跟着消失。

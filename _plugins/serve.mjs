@@ -9,7 +9,7 @@
  * 所以 demo-json2csv 的地址是 http://localhost:5180/demo-json2csv/
  */
 import { createServer } from 'node:http'
-import { readFile, stat } from 'node:fs/promises'
+import { readdir, readFile, stat } from 'node:fs/promises'
 import { extname, join, normalize, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -42,10 +42,37 @@ async function resolveFile(urlPath) {
   return file?.isFile() ? target : null
 }
 
-createServer(async (req, res) => {
-  const file = await resolveFile(req.url || '/')
+/**
+ * 动态索引：和 build.mjs 生成的 index.json 同结构，只是 base 指向本地。
+ * 这样宿主页代码只有一套，dev 和线上走同一个解析逻辑。
+ */
+async function buildIndex() {
+  const dirs = await readdir(ROOT, { withFileTypes: true })
+  const plugins = []
 
-  // 跨域是这条路的常态，不是例外：主应用和插件永远不同源
+  for (const d of dirs) {
+    if (!d.isDirectory() || d.name.startsWith('.') || d.name === 'sdk') continue
+    const manifest = await readFile(join(ROOT, d.name, 'manifest.json'), 'utf8')
+      .then(JSON.parse)
+      .catch(() => null)
+    if (!manifest?.id) continue
+    plugins.push({
+      id: manifest.id,
+      name: manifest.name,
+      version: manifest.version || '0.0.0',
+      description: manifest.description || '',
+      trust: manifest.trust || 'community',
+      capabilities: manifest.capabilities || [],
+      minShell: manifest.minShell || '',
+    })
+  }
+
+  return { version: 1, base: `http://localhost:${PORT}/`, plugins }
+}
+
+createServer(async (req, res) => {
+  // 跨域是这条路的常态，不是例外：主应用和插件永远不同源。
+  // 必须写在所有分支之前 —— index.json 那条也要带，否则壳连清单都拉不到。
   res.setHeader('Access-Control-Allow-Origin', '*')
   res.setHeader('Access-Control-Allow-Headers', '*')
   res.setHeader('Cache-Control', 'no-store')
@@ -54,6 +81,15 @@ createServer(async (req, res) => {
     res.writeHead(204).end()
     return
   }
+
+  if ((req.url || '').split('?')[0] === '/index.json') {
+    const body = JSON.stringify(await buildIndex(), null, 2)
+    res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8' })
+    res.end(body)
+    return
+  }
+
+  const file = await resolveFile(req.url || '/')
 
   if (!file) {
     res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' }).end('404')
