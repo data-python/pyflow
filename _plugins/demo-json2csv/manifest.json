@@ -1,0 +1,10 @@
+{
+  "id": "demo-json2csv",
+  "name": "JSON 转 CSV",
+  "version": "0.1.0",
+  "description": "把 JSON 数组转成 CSV。转换在插件内完成，写盘问壳要能力。",
+  "url": "http://localhost:5180/demo-json2csv/",
+  "trust": "official",
+  "capabilities": ["fs.saveFile", "fs.writeFile"],
+  "minShell": "20261210"
+}

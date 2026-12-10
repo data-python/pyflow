@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>JSON 转 CSV · PyFlow 插件</title>
+    <style>
+      /* 插件自己的样式。Wujie 下这层 CSS 会进 shadowRoot，不会漏到主应用 */
+      :root {
+        --bg: #ffffff;
+        --fg: #1d2129;
+        --muted: #86909c;
+        --line: #e5e6eb;
+        --accent: #165dff;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #17171a;
+          --fg: #e5e6eb;
+          --muted: #86909c;
+          --line: #2e2e32;
+        }
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        padding: 16px;
+        background: var(--bg);
+        color: var(--fg);
+        font: 14px/1.6 -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+      }
+      h1 {
+        margin: 0 0 4px;
+        font-size: 16px;
+        font-weight: 600;
+      }
+      .hint {
+        margin: 0 0 12px;
+        color: var(--muted);
+        font-size: 12px;
+      }
+      textarea {
+        width: 100%;
+        height: 160px;
+        padding: 10px;
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        background: transparent;
+        color: inherit;
+        font: 12px/1.5 ui-monospace, Consolas, monospace;
+        resize: vertical;
+      }
+      .row {
+        display: flex;
+        gap: 8px;
+        align-items: center;
+        margin-top: 12px;
+      }
+      button {
+        padding: 6px 14px;
+        border: 0;
+        border-radius: 6px;
+        background: var(--accent);
+        color: #fff;
+        font-size: 13px;
+        cursor: pointer;
+      }
+      button:disabled {
+        opacity: 0.5;
+        cursor: not-allowed;
+      }
+      button.ghost {
+        background: transparent;
+        color: var(--fg);
+        border: 1px solid var(--line);
+      }
+      .status {
+        margin-left: auto;
+        color: var(--muted);
+        font-size: 12px;
+      }
+      pre {
+        margin: 12px 0 0;
+        padding: 10px;
+        max-height: 180px;
+        overflow: auto;
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        font: 12px/1.5 ui-monospace, Consolas, monospace;
+        white-space: pre;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>JSON 转 CSV</h1>
+    <p class="hint">
+      转换全在插件里做（这就是"能搬出去"的那类）。只有最后写盘要问壳要能力，
+      因为浏览器拿不到真实文件路径。
+    </p>
+
+    <textarea id="src" spellcheck="false">[
+  { "name": "张三", "age": 28, "city": "北京" },
+  { "name": "李四", "age": 31, "city": "杭州" }
+]</textarea>
+
+    <div class="row">
+      <button id="run">转换</button>
+      <button id="save" class="ghost" disabled>保存到本机</button>
+      <span class="status" id="status"></span>
+    </div>
+
+    <pre id="out"></pre>
+
+    <script type="module" src="./main.js"></script>
+  </body>
+</html>

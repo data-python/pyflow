@@ -4,7 +4,9 @@ import { describe, expect, it } from 'vitest'
 
 const pagesDir = path.join(process.cwd(), 'src/pages')
 const vueFiles = fs.readdirSync(pagesDir).filter((name) => name.endsWith('.vue'))
-const exempt = new Set(['index.vue', '404.vue'])
+// 框架入口不参与功能页编号：首页、404，以及插件宿主页（它装的是远程插件，
+// 本身不是功能页，插件也不进 pages 目录）
+const exempt = new Set(['index.vue', '404.vue', 'PluginHost.vue'])
 const numberedPages = vueFiles.filter((name) => !exempt.has(name))
 const readme = fs.readFileSync(path.join(pagesDir, 'README.md'), 'utf8')
 
