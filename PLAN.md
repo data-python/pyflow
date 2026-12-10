@@ -334,8 +334,8 @@ pyapp/
 | MCP stdio 服务（Python 官方 SDK） | 已有 |
 | 三平台打包 + CI 冒烟 | 已有 |
 | 文档站（data-python/docs-pyflow） | 已有 |
-| `core/` / `samples/` 分层 | 未做，本文第七节 |
-| 菜单精简 + 收藏 | 未做（`menu.js` 有 `show` 字段，未启用） |
+| `core/` / `samples/` 分层 | 第一批已做（契约+samples 搬迁+MCP 解耦），`api.py` 拆类未做 |
+| 菜单精简 + 收藏 | 已做：`src/store/favorites.js` 过滤，功能库勾选，首页快捷入口 |
 | Wujie 微前端容器（`wujie` 依赖都还没装） | 未做，本文第三节与 P1 |
 | 裸 iframe 容器（社区插件用） | 未做 |
 | 远程插件市场（`pyflow-plugins` 仓库 + Pages） | 已建，1 个示例插件在线 |

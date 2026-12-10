@@ -24,7 +24,7 @@ describe('功能页文件编号', () => {
   })
 
   it('README 里的 Python 场景模块都真实存在', () => {
-    const pyRoots = ['pyapp', 'pyapp/utils']
+    const pyRoots = ['pyapp', 'pyapp/utils', 'pyapp/samples']
     const pyFiles = new Set(
       pyRoots.flatMap((dir) =>
         fs.readdirSync(path.join(process.cwd(), dir)).filter((name) => name.endsWith('.py')),

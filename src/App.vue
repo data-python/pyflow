@@ -5,7 +5,7 @@
 
       <Row v-if="!collapsed" class="logo">
         <Col :span="8">
-        <Button type="text">导航定制</Button>
+        <Button type="text" @click="libraryOpen = true">功能库</Button>
         </Col>
         <Col :span="8">
         <Button type="text" @click="toggleDark">{{ !isDark ? "腹黑模式" : "停止腹黑" }}</Button>
@@ -38,12 +38,14 @@
     </LayoutSider>
 
     <LayoutContent>
-      <router-view :key="routeKey"></router-view>
+      <router-view :key="routeKey" @open-library="libraryOpen = true"></router-view>
     </LayoutContent>
 
     <FloatingDrawer ref="assistantDrawer" title="PyFlow 助手" button-label="打开助手">
       <AssistantChat @settings="openSettings" />
     </FloatingDrawer>
+
+    <FeatureLibrary v-model:open="libraryOpen" :menu="menu" />
   </Layout>
 
 </template>
@@ -54,7 +56,9 @@ import { useRoute, useRouter } from 'vue-router';
 import { IconMoon, IconSun } from '@arco-design/web-vue/es/icon';
 
 import SideItem from "./components/SideItem.vue";
+import FeatureLibrary from "./components/FeatureLibrary.vue";
 import FloatingDrawer from "./components/FloatingDrawer.vue";
+import { filterMenu, useFavorites } from "./store/favorites";
 import AssistantChat from "./components/AssistantChat.vue";
 // Notification.info({ content: `You select ${key}`, showIcon: true });
 import menu from "./menu";
@@ -74,7 +78,12 @@ onBeforeUnmount(() => window.removeEventListener('pyflow:home-changed', onHomeCh
 
 const isDark = ref(false)
 const collapsed = ref(false)
-const menuList = ref(menu)
+const libraryOpen = ref(false)
+
+// 侧栏只显示收藏的项。没收藏的还在功能库里，随时能加回来 ——
+// 48 个页面平铺才是"看起来像个大杂烩"的原因。
+const { favorites } = useFavorites()
+const menuList = computed(() => filterMenu(menu, favorites.value))
 const assistantDrawer = ref(null)
 
 const onClickMenuItem = (key) => {
