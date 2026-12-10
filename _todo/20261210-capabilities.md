@@ -1,0 +1,134 @@
+# 能力契约（Capability Contract）
+
+目标：把「示例能力」抽象成可扩展、可靠的契约，让 AI 助手知道自己有哪些能力可用，并能闭环调用
+（对话框贴 mybatis 代码 → 模型识别能力 → 前端弹窗收集参数 → 用户确认 → 执行脚本 → 返回数据）。
+数据库写操作必须二次确认。
+
+## 契约字段（新增能力必须逐项填写）
+
+单个能力 `{ id, title, trigger, summary, steps, confirm }`：
+
+- `id`：唯一短 id，小写，一经发布不改。
+- `title`：中文名，给用户看。
+- `trigger`：触发时机，模型据此判断「什么时候该建议用这个能力」。
+- `summary`：一句话说明这个能力做什么。
+- `steps`：有序步骤。每步 `{ id, name, readOnly, note, confirm? }`：
+  - `readOnly=true` 表示不碰库、不执行副作用；
+  - `readOnly=false` 表示会执行；`confirm=true` 表示执行前要二次确认（尤其写库）。
+- `confirm`：需要用户二次确认的动作及原因，如 `{ dbWrite: true, reason }`。
+
+唯一事实来源：`pyapp/capabilities.py`。
+- 桌面助手通过 `ai_chat.SYSTEM_PROMPT` 注入 `describe_for_model()` 的清单，让模型「知道」能力。
+- 前端通过 `window.pywebview.api.listCapabilities()` 拿结构化清单，供后续渲染收集参数弹框。
+- 测试：`tests/python/test_capabilities.py`（schema 合法、id 唯一、sqlfill 步骤与二次确认语义）。
+
+## 已落地（第一步：让模型知道能力）
+
+- `pyapp/capabilities.py`：能力注册表 + `list_capabilities()` + `describe_for_model()`，先注册 `sqlfill`。
+- `pyapp/ai_chat.py`：`SYSTEM_PROMPT` 追加能力清单。
+- `pyapp/api.py`：暴露 `listCapabilities()`。
+- 测试通过。
+
+## 已落地（第二步：收集参数弹框协议）
+
+协议分两层，均为纯函数、无 DOM、可测试：
+
+- `src/core/collect.js`：通用协议骨架。
+  - `FIELD_TYPES`（text/textarea/number/boolean/select/date/datetime/password，能力可扩展新类型）。
+  - `SECTION_KINDS`（fields/conditions/loops 三种布局）。
+  - `validateSchema(schema)`：schema 结构校验。
+  - `coerceValue(field, raw)`：标量值按类型收口。
+  - schema 形状：`{ sections: [{ id, title, kind, fields? , nodes? }] }`。
+- `src/core/sqlfill.js#collect(input)`：scan 结果转收集 schema + 默认 answer。
+  - 返回 `{ ok, dynamic, mode, sql, schema, defaults, errors }`。
+  - `defaults` 形如 `{ values, decisions, rows }`，与 `render()` 入参对齐，可直接回喂。
+  - 参数区用 `sqlparam` 复合字段（类型下拉 + 值输入）；条件区 if 用开关、choose 用分支下拉；循环区多行多字段编辑。
+- `src/components/CollectDialog.vue`：数据驱动渲染 schema，用户填写后 `confirm` 回传 answer。
+  - 复用 Arco 组件；未知渲染类型回退 text；无 schema 显示空提示。
+
+测试：`tests/unit/collect.test.js`（13）、`tests/unit/sqlfill-collect.test.js`（8）、`tests/unit/collect-dialog.test.js`（6）。
+
+## 已落地（第三步：执行回路）
+
+链路：用户贴模板 → 模型发 `sqlfill_collect` → 桌面端弹收集框 → 用户确认 → 本地渲染 → tool 结果回模型 → 模型收尾。
+
+- `pyapp/capabilities.py`：新增 `actions`（模型可调用的工具）与 `tool_declarations()`、`action_names()`。
+  - action 与 step 分开：step 是语义，action 才是入口；`requiresUi=true` 表示要桌面端弹窗。
+- `pyapp/ai_chat.py`：
+  - 请求体带 `tools` + `tool_choice=auto`；
+  - 消息支持 `assistant.tool_calls` 与 `role=tool` + `tool_call_id`；
+  - 响应回 `toolCalls`，只做转发不执行能力；
+  - 上限调整：消息 40 条、总字 32000、超时 90s、单次最多 4 个 tool_calls。
+- `src/core/capabilityAgent.js`：`runCapabilityLoop()`（模型↔工具多轮，默认 4 轮）+ `createDispatcher()`。
+  - 工具失败/取消/未知一律收口成结构化 tool 结果回模型，不抛异常中断；
+  - 超长 tool 结果截断到 3000 字。
+- `src/core/sqlfillActions.js`：`createSqlfillHandlers({ askCollect })`，键名与 `capabilities.actions` 对齐。
+  - 扫描失败不弹框；无参数或无弹框实现时直接按默认值渲染；
+  - 用户取消返回 `declined=true`；渲染结果超过 2400 字截断并标 `sqlTruncated`。
+- `src/components/AssistantChat.vue`：接入回路，工具步骤单独成行显示，收集弹框挂在助手抽屉里。
+
+测试：
+- `tests/python/test_ai_tools.py`（16）：工具声明形状、消息结构、tool_calls 收口、请求体带 tools、纯文本回复。
+- `tests/unit/capability-agent.test.js`（13）：单轮/多轮、非法 JSON、declined、请求失败、轮数上限、分派器。
+- `tests/unit/sqlfill-actions.test.js`（10）：参数校验、扫描失败、确认/取消、无 UI、rows、截断、漏填。
+- `tests/unit/assistant-chat-tools.test.js`（3）：弹框出现→确认→tool 消息→最终回复；取消；第二轮 history 形状。
+- `tests/e2e/assistant-chat.spec.js`：新增一条真浏览器用例，走完「发消息 → 弹收集框 → 填参 → 确认 → tool 行 → 最终回复」。
+
+真浏览器暴露并修掉的两个问题（单测看不到）：
+- 弹框输入框被挤成 0 宽：字段布局从 grid 改成可换行 flex，标签 1 份、控件 3 份，窄了自动折行。
+- 弹框被助手抽屉压住点不到：Arco 弹框默认 z-index 1001，助手抽屉是 2002；给本弹框单独抬到 3000（`.arco-modal-container.pyflow-collect-modal`）。
+
+全量：Python 226 passed；前端 514 passed | 1 skipped；E2E 53 passed；`vite build` 通过。
+
+## 已落地（第四步：数据库执行 + 二次确认）
+
+链路：模型发 `sqlfill_exec({sql, purpose})` → 桌面端弹执行框（选连接 / 直接填）→ 用户点执行
+→ 若后端返回 `needConfirm`（非查询语句）→ 弹框内出现红色确认条 → 用户点「确认并提交」
+→ 后端带 `confirmWrite:true` 真正执行（立即提交、不可回滚）→ 用户关掉弹框 → 结果回给模型。
+
+- `pyapp/capabilities.py`：新增 action `sqlfill_exec`（`sql` 必填、`purpose` 可选，`requiresUi=true`）。
+  `describe_for_model()` 会按 step 的 `confirm` 自动追加「非查询语句还要用户二次确认」。
+- `src/components/ExecDialog.vue`：紧凑执行弹框。
+  - 连接下拉（读 `mysqlProfiles`）+ 就地手填（主机/端口/用户/密码/库），选中配置时密码留空即沿用已保存密码；
+  - SQL 预览 + 查询/非查询提示 + `purpose` 展示（让用户知道这次执行在干什么）；
+  - 二次确认在前端不自己重发：`needConfirm` 只置 `pendingConfirm`，必须用户点「确认并提交」才发第二次；
+  - 结果表、影响行数、截断提示；关掉弹框才 `settle({result, connection})`，没执行就关 = `null`。
+- `src/core/sqlfillActions.js`：新增 `sqlfill_exec` handler。
+  - 无 sql → `INVALID_INPUT`；没弹框实现（浏览器预览）→ `NO_UI`，明确说没执行；
+  - 用户取消 → `declined=true` + `DECLINED`；弹框抛错 → `UI_ERROR`；
+  - 后端仍回 `needConfirm` → `NEED_CONFIRM`（防弹框实现漏了确认流程）；
+  - 回给模型的是摘要：列名、最多 10 条样本行、`rowCount`/`rowsOmitted`/`affectedRows`/`elapsedMs`，
+    超 2600 字继续减行，避免把上下文打爆。
+- `src/components/AssistantChat.vue`：`askExec` 用 Promise 挂起（`等待你确认执行…`），挂载 `ExecDialog`，卸载时兜底 settle。
+
+测试：
+- `tests/python/test_capabilities.py`（10）：新增 action 声明/参数形状/`requiresUi`、`tool_declarations` 形状、
+  描述含二次确认；另加两个漂移守卫：前端 `SQLFILL_ACTIONS` 与契约逐字对齐、每个 action 在前端都有同名 handler。
+- `tests/unit/sqlfill-actions.test.js`（20）：新增 exec 10 条——入参校验、无 UI、取消、UI 抛错、查询摘要、
+  样本行截断、超长减行、`NEED_CONFIRM` 兜底、写语句 `applied`、后端失败。
+- `tests/unit/exec-dialog.test.js`（9）：无桌面端提示、查询单次调用、写语句两段确认（`confirmWrite` 形状）、
+  「再想想」不执行、未执行关掉 = null、失败可重试、选配置带 `profileId`、`purpose` 展示、空 SQL 禁用。
+- `tests/unit/assistant-chat-tools.test.js`（5）：新增 exec 成功闭环与未执行取消。
+- `tests/e2e/assistant-chat.spec.js`：新增第三条真浏览器用例，验证「弹执行框 → 首次只拿 needConfirm →
+  点确认才 `confirmWrite:true` → 关掉 → tool 行 `sqlfill_exec · 已完成` → 最终文案」。
+
+全量：Python 229 passed；前端 535 passed | 1 skipped；E2E 54 passed；`vite build` 通过。
+
+## 新增一个能力要改哪些地方（扩展清单）
+
+1. `pyapp/capabilities.py`：给能力加 `actions` 条目（`name` / `step` / `requiresUi` / `description` / `parameters`）。
+   只加这里，模型立刻就知道有新工具——`SYSTEM_PROMPT` 和 `tools` 都是从这份注册表生成的。
+2. 前端实现同名 handler：放在 `src/core/<能力>Actions.js`，键名与 action 一致，并把 action 名收进该文件的常量数组
+   （`test_capabilities.py` 的漂移守卫会读源码核对，名字打错立刻红）。
+3. 需要用户输入的，写一个弹框组件（参考 `CollectDialog.vue` / `ExecDialog.vue`）：
+   弹框自己有 `data-testid`，并把最终结果通过 `settle` 回传给 handler。
+   Arco 弹框默认 z-index 1001，助手抽屉是 2002，弹框必须单独抬到 3000。
+4. 有副作用的步骤在 `steps` 里标 `readOnly=false` + `confirm=True`；前端绝不能「第一次失败就自动重发确认」。
+5. 每个能力至少三件套测试：schema/声明、handler 语义、界面或 E2E 一条完整链路。
+
+## 未做
+
+1. **真机验证**：桌面端跑一遍完整链路（真实 DeepSeek key + 真实 MySQL）。目前执行链路在 E2E 里是 mock 后端。
+2. **MCP 对齐（可选）**：`mcp/sqlfill/server.js` 的工具描述复用契约元数据，消除两处手写漂移。
+   本轮按「不一定用 MCP、只要契约靠谱」的口径未做，契约自身足以支撑弹窗式收集 + 执行。
+

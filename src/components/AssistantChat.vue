@@ -21,7 +21,7 @@
 
       <div v-if="loading" class="assistant-chat__row is-assistant">
         <div class="assistant-chat__avatar">AI</div>
-        <div class="assistant-chat__bubble assistant-chat__typing">正在思考…</div>
+        <div class="assistant-chat__bubble assistant-chat__typing">{{ phase || '正在思考…' }}</div>
       </div>
     </div>
 
@@ -48,25 +48,55 @@
         </button>
       </div>
     </form>
+
+    <CollectDialog
+      :visible="collectState.visible"
+      :schema="collectState.schema"
+      :defaults="collectState.defaults"
+      :title="collectState.title"
+      @update:visible="onCollectVisible"
+      @confirm="onCollectConfirm"
+    />
+
+    <ExecDialog
+      :visible="execState.visible"
+      :sql="execState.sql"
+      :purpose="execState.purpose"
+      @update:visible="onExecVisible"
+      @settle="settleExec"
+    />
   </div>
 </template>
 
 <script setup>
-import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import CollectDialog from './CollectDialog.vue'
+import ExecDialog from './ExecDialog.vue'
+import { createDispatcher, runCapabilityLoop } from '../core/capabilityAgent.js'
+import { createSqlfillHandlers } from '../core/sqlfillActions.js'
 
-const WELCOME = '你好，我是 PyFlow 助手。可以问我问题，也可以让我帮你整理操作步骤或调用工具。'
+const WELCOME = '你好，我是 PyFlow 助手。可以问我问题，也可以把 MyBatis 模板贴给我，我帮你收集参数、生成并执行 SQL。'
 
 const emit = defineEmits(['settings'])
 
 const messages = ref([{ role: 'assistant', content: WELCOME }])
+// wire 是发给后端的原始消息（含 tool_calls / tool 结果），与展示用的 messages 分开维护。
+let wire = []
 const draft = ref('')
 const loading = ref(false)
+const phase = ref('')
 const error = ref('')
 const available = ref(false)
 const configured = ref(true)
 const checking = ref(true)
 const configError = ref('')
 const messagesRef = ref(null)
+
+const collectState = reactive({ visible: false, schema: null, defaults: null, title: '收集参数' })
+let collectResolve = null
+
+const execState = reactive({ visible: false, sql: '', purpose: '' })
+let execResolve = null
 
 const canChat = computed(() => available.value && configured.value)
 
@@ -122,10 +152,78 @@ onMounted(async () => {
 
 onBeforeUnmount(() => {
   window.removeEventListener('pyflow:ai-config-changed', onConfigChanged)
+  settleCollect(null)
+  settleExec(null)
 })
 
 const openSettings = () => {
   emit('settings')
+}
+
+// ---- 收集弹框：能力要参数时把 Promise 挂起，用户确认或取消后收口 ----
+const askCollect = (payload) =>
+  new Promise((resolve) => {
+    if (collectResolve) settleCollect(null)
+    collectResolve = resolve
+    collectState.schema = payload.schema
+    collectState.defaults = payload.defaults
+    collectState.title = payload.mode === 'beetlsql' ? '收集参数 · BeetlSQL' : '收集参数 · MyBatis'
+    collectState.visible = true
+    phase.value = '等待你填写参数…'
+    scrollToBottom()
+  })
+
+const settleCollect = (answer) => {
+  const resolve = collectResolve
+  collectResolve = null
+  collectState.visible = false
+  phase.value = ''
+  if (resolve) resolve(answer)
+}
+
+const onCollectVisible = (visible) => {
+  if (!visible) settleCollect(null)
+}
+
+const onCollectConfirm = (answer) => {
+  settleCollect(answer)
+}
+
+// ---- 执行弹框：用户选连接、点执行、写语句再确认，关掉弹框才算收口 ----
+const askExec = (payload) =>
+  new Promise((resolve) => {
+    if (execResolve) settleExec(null)
+    execResolve = resolve
+    execState.sql = String(payload?.sql || '')
+    execState.purpose = String(payload?.purpose || '')
+    execState.visible = true
+    phase.value = '等待你确认执行…'
+    scrollToBottom()
+  })
+
+const settleExec = (outcome) => {
+  const resolve = execResolve
+  execResolve = null
+  execState.visible = false
+  phase.value = ''
+  if (resolve) resolve(outcome)
+}
+
+const onExecVisible = (visible) => {
+  if (!visible) settleExec(null)
+}
+
+// ---- 工具事件：把每一步做成一行可读的记录 ----
+const onToolEvent = (event) => {
+  if (event.type === 'assistant') {
+    messages.value.push({ role: 'assistant', content: event.text })
+    return
+  }
+  if (event.type !== 'tool') return
+  const status = event.declined ? '已取消' : event.ok ? '已完成' : '失败'
+  messages.value.push({ role: 'tool', content: `${event.name} · ${status}` })
+  phase.value = ''
+  scrollToBottom()
 }
 
 const send = async () => {
@@ -139,24 +237,30 @@ const send = async () => {
   }
 
   messages.value.push({ role: 'user', content: text })
+  wire.push({ role: 'user', content: text })
   draft.value = ''
   error.value = ''
   loading.value = true
+  phase.value = ''
   await scrollToBottom()
 
   try {
-    const result = await api.aiChat({
-      messages: messages.value.map(({ role, content }) => ({ role, content })),
+    const handlers = createSqlfillHandlers({ askCollect, askExec })
+    const result = await runCapabilityLoop({
+      callModel: (history) => api.aiChat({ messages: history }),
+      dispatch: createDispatcher(handlers),
+      messages: wire,
+      onEvent: onToolEvent,
     })
-    if (!result?.ok) {
-      throw new Error(result?.error?.message || 'DeepSeek 请求失败')
-    }
-    messages.value.push({ role: 'assistant', content: result.content })
+    wire.splice(0, wire.length, ...(result.messages || []))
+    if (!result.ok) throw new Error(result.error || 'DeepSeek 请求失败')
+    if (result.content) messages.value.push({ role: 'assistant', content: result.content })
   } catch (e) {
     error.value = e?.message || String(e)
     if (!draft.value) draft.value = text
   } finally {
     loading.value = false
+    phase.value = ''
     await scrollToBottom()
   }
 }
@@ -243,6 +347,12 @@ const send = async () => {
   background: var(--color-fill-3);
 }
 
+.assistant-chat__row.is-tool .assistant-chat__avatar {
+  color: var(--color-text-2);
+  background: var(--color-fill-2);
+  border: 1px solid var(--color-border-2);
+}
+
 .assistant-chat__bubble {
   max-width: calc(100% - 42px);
   padding: 10px 12px;
@@ -259,6 +369,15 @@ const send = async () => {
   background: rgb(var(--primary-6, 22, 93, 255));
   color: #fff;
   border-radius: 10px 2px 10px 10px;
+}
+
+.assistant-chat__row.is-tool .assistant-chat__bubble {
+  padding: 5px 10px;
+  color: var(--color-text-2);
+  font-size: 12px;
+  font-family: 'JetBrains Mono', Consolas, monospace;
+  background: transparent;
+  border: 1px dashed var(--color-border-2);
 }
 
 .assistant-chat__typing {

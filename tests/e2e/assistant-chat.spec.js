@@ -31,3 +31,124 @@ test('抽屉里的对话通过 Python 代理收发消息', async ({ page }) => {
   await expect(dialog.getByText('代理回复：你好')).toBeVisible()
   await expect(dialog.getByText('尚未配置 DeepSeek API key')).toBeHidden()
 })
+
+test('模型发起能力调用时弹出收集框，确认后把结果回给模型', async ({ page }) => {
+  await page.addInitScript(() => {
+    const sql = 'SELECT id, user_name FROM sys_user WHERE tenant_id = #{tenantId,jdbcType=BIGINT}'
+    let turn = 0
+    window.pywebview = {
+      api: {
+        aiStatus: async () => ({ ok: true, configured: true }),
+        aiChat: async () => {
+          turn += 1
+          if (turn === 1) {
+            return {
+              ok: true,
+              content: '',
+              toolCalls: [{
+                id: 'call_1',
+                type: 'function',
+                function: { name: 'sqlfill_collect', arguments: JSON.stringify({ mode: 'mybatis', sql }) },
+              }],
+            }
+          }
+          return { ok: true, content: 'SQL 已生成，可以直接复制。' }
+        },
+      },
+    }
+  })
+
+  await page.goto('/')
+  await page.getByRole('button', { name: '打开助手' }).click()
+  const dialog = page.getByRole('dialog')
+  await expect(dialog).toBeVisible()
+
+  await dialog.getByPlaceholder('输入问题，Enter 发送，Shift+Enter 换行').fill('帮我填这个模板')
+  await dialog.getByRole('button', { name: '发送' }).click()
+
+  // 收集弹框出现，参数按 field.id 渲染
+  await expect(page.getByTestId('collect-confirm')).toBeVisible({ timeout: 10_000 })
+  await expect(page.getByTestId('field-tenantId')).toBeVisible()
+  await page.locator('input[aria-label="tenantId"]').fill('1001')
+
+  await page.getByTestId('collect-confirm').click()
+
+  await expect(dialog.getByText('sqlfill_collect · 已完成')).toBeVisible()
+  await expect(dialog.getByText('SQL 已生成，可以直接复制。')).toBeVisible()
+})
+
+test('模型发起执行调用：弹框里二次确认后才执行，结果回给模型', async ({ page }) => {
+  await page.addInitScript(() => {
+    let turn = 0
+    window.__execCalls = []
+    window.pywebview = {
+      api: {
+        aiStatus: async () => ({ ok: true, configured: true }),
+        mysqlProfiles: async () => ({
+          ok: true,
+          profiles: [{ id: 'p1', name: '本地库', host: 'db.local', port: 3306, user: 'root', database: 'demo', hasPassword: true }],
+        }),
+        mysqlExec: async (payload) => {
+          window.__execCalls.push({ confirmWrite: Boolean(payload.confirmWrite), sql: payload.sql })
+          if (!payload.confirmWrite) {
+            return { ok: false, needConfirm: true, kind: 'write', keyword: 'delete', errorCode: 'NEED_CONFIRM' }
+          }
+          return {
+            ok: true, kind: 'write', keyword: 'delete', applied: true,
+            columns: [], rows: [], rowCount: 0, affectedRows: 2,
+            truncated: false, maxRows: 500, elapsedMs: 7,
+          }
+        },
+        aiChat: async () => {
+          turn += 1
+          if (turn === 1) {
+            return {
+              ok: true,
+              content: '',
+              toolCalls: [{
+                id: 'call_exec',
+                type: 'function',
+                function: {
+                  name: 'sqlfill_exec',
+                  arguments: JSON.stringify({ sql: 'DELETE FROM sys_user WHERE id = 1', purpose: '删掉这个测试用户' }),
+                },
+              }],
+            }
+          }
+          return { ok: true, content: '已删除 2 行，提交完成。' }
+        },
+      },
+    }
+  })
+
+  await page.goto('/')
+  await page.getByRole('button', { name: '打开助手' }).click()
+  const dialog = page.getByRole('dialog')
+  await expect(dialog).toBeVisible()
+
+  await dialog.getByPlaceholder('输入问题，Enter 发送，Shift+Enter 换行').fill('帮我把这条删了并执行')
+  await dialog.getByRole('button', { name: '发送' }).click()
+
+  // 执行弹框出现：SQL、目的、写语句提示
+  await expect(page.getByTestId('exec-run')).toBeVisible({ timeout: 10_000 })
+  await expect(page.getByTestId('exec-purpose')).toContainText('删掉这个测试用户')
+  await expect(page.getByTestId('exec-kind')).toContainText('需二次确认')
+
+  // 第一次点击只拿 needConfirm，不执行
+  await page.getByTestId('exec-run').click()
+  await expect(page.getByTestId('exec-confirm-bar')).toBeVisible()
+  expect(await page.evaluate(() => window.__execCalls.length)).toBe(1)
+
+  // 二次确认后才真的落库（这里没有真实 MySQL，按 mock 语义验证调用形状）
+  await page.getByTestId('exec-confirm').click()
+  await expect(page.getByTestId('exec-result')).toContainText('已提交')
+  const calls = await page.evaluate(() => window.__execCalls)
+  expect(calls).toHaveLength(2)
+  expect(calls[1].confirmWrite).toBe(true)
+  expect(calls[1].sql).toContain('DELETE FROM sys_user')
+
+  // 关掉弹框才算收口，结果回给模型
+  await page.getByTestId('exec-cancel').click()
+  await expect(dialog.getByText('sqlfill_exec · 已完成')).toBeVisible()
+  await expect(dialog.getByText('已删除 2 行，提交完成。')).toBeVisible()
+})

@@ -1,0 +1,107 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+'''能力契约结构与 model 清单描述的回归测试。'''
+
+import capabilities
+
+
+def test_capabilities_non_empty():
+    caps = capabilities.list_capabilities()
+    assert isinstance(caps, list)
+    assert caps, '能力清单不能为空'
+
+
+def test_capability_schema_fields():
+    for cap in capabilities.list_capabilities():
+        for field in ('id', 'title', 'trigger', 'summary', 'steps'):
+            assert field in cap, f'能力 {cap.get("id")} 缺少字段 {field}'
+        assert cap['steps'], f'能力 {cap["id"]} 必须有 steps'
+        for step in cap['steps']:
+            assert 'id' in step and 'readOnly' in step and 'note' in step
+
+
+def test_capability_ids_unique():
+    ids = [cap['id'] for cap in capabilities.list_capabilities()]
+    assert len(ids) == len(set(ids)), f'能力 id 必须唯一：{ids}'
+
+
+def test_sqlfill_registered():
+    by_id = {cap['id']: cap for cap in capabilities.list_capabilities()}
+    assert 'sqlfill' in by_id
+    sqlfill = by_id['sqlfill']
+    step_ids = [step['id'] for step in sqlfill['steps']]
+    assert step_ids == ['scan', 'render', 'execute']
+    # 执行步骤必须非只读，且写库要二次确认
+    execute = sqlfill['steps'][-1]
+    assert execute['readOnly'] is False
+    assert execute.get('confirm') is True
+    assert sqlfill.get('confirm', {}).get('dbWrite') is True
+
+
+def test_describe_for_model_mentions_ids():
+    text = capabilities.describe_for_model()
+    for cap in capabilities.list_capabilities():
+        assert f"[{cap['id']}]" in text
+        assert cap['trigger'] in text
+
+
+def test_sqlfill_actions_declared():
+    '''两个入口必须都暴露给模型，且参数形状稳定。'''
+    by_id = {cap['id']: cap for cap in capabilities.list_capabilities()}
+    actions = {item['name']: item for item in by_id['sqlfill']['actions']}
+
+    assert set(actions) == {'sqlfill_collect', 'sqlfill_exec'}
+    assert capabilities.action_names() == ['sqlfill_collect', 'sqlfill_exec']
+    assert actions['sqlfill_collect']['parameters']['required'] == ['mode', 'sql']
+    assert actions['sqlfill_exec']['parameters']['required'] == ['sql']
+    # 执行是写库路径，必须由桌面端弹窗承接，不能模型直接落库
+    assert actions['sqlfill_exec']['requiresUi'] is True
+    assert actions['sqlfill_exec']['step'] == 'execute'
+    assert actions['sqlfill_collect']['step'] == 'scan'
+
+
+def test_tool_declarations_shape():
+    tools = capabilities.tool_declarations()
+    assert [item['function']['name'] for item in tools] == capabilities.action_names()
+    for item in tools:
+        assert item['type'] == 'function'
+        function = item['function']
+        assert function['description'].strip()
+        assert function['parameters']['type'] == 'object'
+        assert isinstance(function['parameters']['properties'], dict)
+        for name in function['parameters']['required']:
+            assert name in function['parameters']['properties']
+
+
+def test_describe_marks_second_confirm():
+    '''模型看到的能力清单里必须写明“非查询语句要二次确认”，否则它会以为一次点击就落库。'''
+    text = capabilities.describe_for_model()
+    assert 'sqlfill_exec' in text
+    assert '非查询语句还要用户二次确认' in text
+    assert '二次确认：' in text
+
+
+
+def test_frontend_action_list_matches_contract():
+    '''前后端各写一遍键名最容易漂移：这里直接读前端源码核对，漂了就红。'''
+    import re
+    from pathlib import Path
+
+    source = Path(__file__).resolve().parents[2] / 'src' / 'core' / 'sqlfillActions.js'
+    text = source.read_text(encoding='utf-8')
+    match = re.search(r'SQLFILL_ACTIONS\s*=\s*\[(.*?)\]', text, re.S)
+    assert match, '前端必须保留 SQLFILL_ACTIONS 常量'
+    names = re.findall(r"['\"]([a-z_]+)['\"]", match.group(1))
+
+    assert names == capabilities.action_names(), f'前端 {names} 与契约 {capabilities.action_names()} 不一致'
+
+
+def test_every_action_is_implemented_as_handler():
+    '''契约里声明的每个 action，前端 handler 里都得有同名函数，否则模型一调就是 UNKNOWN_TOOL。'''
+    import re
+    from pathlib import Path
+
+    source = Path(__file__).resolve().parents[2] / 'src' / 'core' / 'sqlfillActions.js'
+    text = source.read_text(encoding='utf-8')
+    for name in capabilities.action_names():
+        assert re.search(rf'async\s+{name}\s*\(', text), f'前端缺少 handler：{name}'

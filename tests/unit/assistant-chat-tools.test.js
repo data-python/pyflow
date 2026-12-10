@@ -1,0 +1,214 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { flushPromises, mount } from '@vue/test-utils'
+import ArcoVue from '@arco-design/web-vue'
+import AssistantChat from '../../src/components/AssistantChat.vue'
+import CollectDialog from '../../src/components/CollectDialog.vue'
+import { MYBATIS_SAMPLES } from '../../src/pages/sqlSamples.js'
+
+const wrappers = []
+const mountChat = () => {
+  const wrapper = mount(AssistantChat, {
+    attachTo: document.body,
+    global: { plugins: [[ArcoVue, { componentPrefix: '' }]] },
+  })
+  wrappers.push(wrapper)
+  return wrapper
+}
+
+const toolCall = (id, name, args) => ({
+  id,
+  type: 'function',
+  function: { name, arguments: JSON.stringify(args) },
+})
+
+const button = (text) => Array.from(document.querySelectorAll('button')).find((item) => item.textContent.includes(text))
+
+const settle = async () => {
+  for (let i = 0; i < 6; i += 1) await flushPromises()
+}
+
+afterEach(() => {
+  wrappers.splice(0).forEach((wrapper) => wrapper.unmount())
+  delete window.pywebview
+  vi.restoreAllMocks()
+})
+
+describe('AssistantChat 能力回路', () => {
+  it('模型发起 sqlfill_collect 时弹出收集框，确认后把渲染结果作为 tool 消息回给模型', async () => {
+    const sql = MYBATIS_SAMPLES.find((item) => item.id === 'query').sql
+    const aiChat = vi.fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        content: '',
+        toolCalls: [toolCall('c1', 'sqlfill_collect', { mode: 'mybatis', sql })],
+      })
+      .mockResolvedValueOnce({ ok: true, content: 'SQL 已生成，可以直接复制。', toolCalls: [] })
+
+    window.pywebview = {
+      api: { aiStatus: vi.fn(async () => ({ ok: true, configured: true })), aiChat },
+    }
+
+    const wrapper = mountChat()
+    await flushPromises()
+
+    await wrapper.get('textarea').setValue('帮我填这个模板')
+    await wrapper.get('form').trigger('submit')
+    await settle()
+
+    // 收集弹框已打开
+    expect(document.querySelector('[data-testid="collect-confirm"]')).toBeTruthy()
+    expect(wrapper.text()).toContain('等待你填写参数')
+
+    button('确认').click()
+    await settle()
+
+    expect(aiChat).toHaveBeenCalledTimes(2)
+    const second = aiChat.mock.calls[1][0].messages
+    const toolMessage = second.at(-1)
+    expect(toolMessage.role).toBe('tool')
+    expect(toolMessage.tool_call_id).toBe('c1')
+    expect(JSON.parse(toolMessage.content).ok).toBe(true)
+    expect(JSON.parse(toolMessage.content).sql).toContain('tenant_id')
+
+    expect(wrapper.text()).toContain('SQL 已生成，可以直接复制。')
+    expect(wrapper.text()).toContain('sqlfill_collect · 已完成')
+    expect(wrapper.findComponent(CollectDialog).props('visible')).toBe(false)
+  })
+
+  it('用户取消收集时回传 declined，模型照常收尾', async () => {
+    const sql = MYBATIS_SAMPLES.find((item) => item.id === 'query').sql
+    const aiChat = vi.fn()
+      .mockResolvedValueOnce({ ok: true, content: '', toolCalls: [toolCall('c1', 'sqlfill_collect', { mode: 'mybatis', sql })] })
+      .mockResolvedValueOnce({ ok: true, content: '好的，需要时再说。', toolCalls: [] })
+
+    window.pywebview = {
+      api: { aiStatus: vi.fn(async () => ({ ok: true, configured: true })), aiChat },
+    }
+
+    const wrapper = mountChat()
+    await flushPromises()
+    await wrapper.get('textarea').setValue('帮我填')
+    await wrapper.get('form').trigger('submit')
+    await settle()
+
+    button('取消').click()
+    await settle()
+
+    const toolMessage = aiChat.mock.calls[1][0].messages.at(-1)
+    expect(toolMessage.role).toBe('tool')
+    expect(JSON.parse(toolMessage.content).code).toBe('DECLINED')
+    expect(wrapper.text()).toContain('sqlfill_collect · 已取消')
+    expect(wrapper.text()).toContain('好的，需要时再说。')
+  })
+
+  it('工具调用之后的第二轮请求带上 assistant.tool_calls 与 tool 结果', async () => {
+    const aiChat = vi.fn()
+      .mockResolvedValueOnce({ ok: true, content: '', toolCalls: [toolCall('c1', 'sqlfill_collect', { mode: 'mybatis', sql: 'SELECT id FROM t WHERE id = #{id}' })] })
+      .mockResolvedValueOnce({ ok: true, content: '完成', toolCalls: [] })
+
+    window.pywebview = {
+      api: { aiStatus: vi.fn(async () => ({ ok: true, configured: true })), aiChat },
+    }
+
+    mountChat()
+    await flushPromises()
+    const chat = wrappers.at(-1)
+    await chat.get('textarea').setValue('走一遍')
+    await chat.get('form').trigger('submit')
+    await settle()
+    button('确认').click()
+    await settle()
+
+    const second = aiChat.mock.calls[1][0].messages
+    expect(second.map((item) => item.role)).toEqual(['user', 'assistant', 'tool'])
+    expect(second[1].tool_calls[0].id).toBe('c1')
+    expect(second[1].content).toBe('')
+  })
+})
+
+describe('AssistantChat 执行回路', () => {
+  it('模型发起 sqlfill_exec 时弹执行框，执行并关闭后把结果作为 tool 消息回给模型', async () => {
+    const aiChat = vi.fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        content: '',
+        toolCalls: [toolCall('c2', 'sqlfill_exec', { sql: 'DELETE FROM sys_user WHERE id = 1', purpose: '清测试数据' })],
+      })
+      .mockResolvedValueOnce({ ok: true, content: '已执行完成。', toolCalls: [] })
+    const mysqlExec = vi.fn()
+      .mockResolvedValueOnce({ ok: false, needConfirm: true, keyword: 'delete' })
+      .mockResolvedValueOnce({ ok: true, kind: 'write', keyword: 'delete', applied: true, columns: [], rows: [], rowCount: 0, affectedRows: 2 })
+
+    window.pywebview = {
+      api: {
+        aiStatus: vi.fn(async () => ({ ok: true, configured: true })),
+        aiChat,
+        mysqlProfiles: vi.fn(async () => ({ ok: true, profiles: [] })),
+        mysqlExec,
+      },
+    }
+
+    const wrapper = mountChat()
+    await flushPromises()
+    await wrapper.get('textarea').setValue('执行这条删除')
+    await wrapper.get('form').trigger('submit')
+    await settle()
+
+    expect(wrapper.text()).toContain('等待你确认执行')
+
+    button('执行').click()
+    await settle()
+    // 写语句先停在二次确认
+    expect(document.querySelector('[data-testid="exec-confirm-bar"]')).toBeTruthy()
+    expect(mysqlExec).toHaveBeenCalledTimes(1)
+
+    button('确认并提交').click()
+    await settle()
+    expect(mysqlExec).toHaveBeenCalledTimes(2)
+    expect(mysqlExec.mock.calls[1][0].confirmWrite).toBe(true)
+
+    button('关闭').click()
+    await settle()
+
+    const toolMessage = aiChat.mock.calls[1][0].messages.at(-1)
+    expect(toolMessage.role).toBe('tool')
+    expect(toolMessage.tool_call_id).toBe('c2')
+    const body = JSON.parse(toolMessage.content)
+    expect(body.ok).toBe(true)
+    expect(body.applied).toBe(true)
+    expect(body.affectedRows).toBe(2)
+
+    expect(wrapper.text()).toContain('sqlfill_exec · 已完成')
+    expect(wrapper.text()).toContain('已执行完成。')
+  })
+
+  it('用户在执行框里没执行就关掉时回传 declined，界面标为已取消', async () => {
+    const aiChat = vi.fn()
+      .mockResolvedValueOnce({ ok: true, content: '', toolCalls: [toolCall('c3', 'sqlfill_exec', { sql: 'SELECT id FROM t' })] })
+      .mockResolvedValueOnce({ ok: true, content: '好，先不执行。', toolCalls: [] })
+    const mysqlExec = vi.fn()
+
+    window.pywebview = {
+      api: {
+        aiStatus: vi.fn(async () => ({ ok: true, configured: true })),
+        aiChat,
+        mysqlProfiles: vi.fn(async () => ({ ok: true, profiles: [] })),
+        mysqlExec,
+      },
+    }
+
+    const wrapper = mountChat()
+    await flushPromises()
+    await wrapper.get('textarea').setValue('查一下')
+    await wrapper.get('form').trigger('submit')
+    await settle()
+
+    button('取消').click()
+    await settle()
+
+    expect(mysqlExec).not.toHaveBeenCalled()
+    const toolMessage = aiChat.mock.calls[1][0].messages.at(-1)
+    expect(JSON.parse(toolMessage.content).code).toBe('DECLINED')
+    expect(wrapper.text()).toContain('sqlfill_exec · 已取消')
+  })
+})

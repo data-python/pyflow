@@ -506,6 +506,100 @@ export function render(input = {}) {
   return result
 }
 
+/**
+ * Build a collect schema for the UI: describe which values / conditions / loops
+ * the user must fill in before rendering. The returned `defaults` is the initial
+ * answer; the caller edits it and passes `{ mode, sql, ...answer }` back to render().
+ * This never executes or opens a database.
+ * @param {{mode: 'mybatis'|'beetlsql', sql: string}} input
+ */
+export function collect(input = {}) {
+  const scanned = scan(input)
+  if (!scanned.ok && scanned.errors.length) {
+    // 扫描不过就无从收集：把错误原样交给调用方展示。
+    return { ok: false, dynamic: scanned.dynamic, mode: input.mode, sql: input.sql, schema: null, defaults: null, errors: scanned.errors }
+  }
+  const params = scanned.params || []
+  const conditions = scanned.conditions || []
+  const loops = scanned.loops || []
+
+  const sections = []
+  if (params.length) {
+    sections.push({
+      id: 'params',
+      title: '参数',
+      kind: 'fields',
+      fields: params.map((param) => ({
+        id: param.name,
+        label: param.name,
+        type: 'sqlparam',
+        valueTypes: [...TYPES],
+        hint: [param.spec || '', param.count > 1 ? `${param.count} 处` : ''].filter(Boolean).join(' · ') || undefined,
+        default: { type: 'string', value: '' },
+      })),
+    })
+  }
+  if (conditions.length) {
+    sections.push({
+      id: 'conditions',
+      title: '条件',
+      kind: 'conditions',
+      nodes: conditions.map((condition) => condition.kind === 'choose'
+        ? {
+            id: condition.key,
+            kind: 'choose',
+            label: 'choose',
+            default: '',
+            branches: [
+              ...(condition.branches || []).map((branch, index) => ({ value: index, label: branch.test })),
+              ...(condition.hasOtherwise ? [{ value: 'otherwise', label: 'otherwise' }] : []),
+            ],
+            hint: `第 ${condition.line} 行`,
+          }
+        : {
+            id: condition.key,
+            kind: 'if',
+            label: condition.test,
+            default: false,
+            hint: `第 ${condition.line} 行`,
+          }),
+    })
+  }
+  if (loops.length) {
+    sections.push({
+      id: 'loops',
+      title: '循环',
+      kind: 'loops',
+      nodes: loops.map((loop) => ({
+        id: loop.key,
+        label: `${loop.item} in ${loop.collection || 'list'}`,
+        fields: loop.fields.map((field) => ({ id: field, label: field === '__self' ? loop.item : field })),
+        minRows: 1,
+        hint: `第 ${loop.line} 行`,
+      })),
+    })
+  }
+
+  const values = {}
+  for (const param of params) values[param.name] = { type: 'string', value: '' }
+  const decisions = {}
+  for (const condition of conditions) if (condition.kind === 'if') decisions[condition.key] = false
+  const rows = {}
+  for (const loop of loops) {
+    rows[loop.key] = [Object.fromEntries(loop.fields.map((field) => [field, { type: 'string', value: '' }]))]
+  }
+
+  return {
+    ok: true,
+    dynamic: scanned.dynamic,
+    mode: input.mode,
+    sql: input.sql,
+    schema: { sections },
+    defaults: { values, decisions, rows },
+    errors: [],
+  }
+}
+
 /** Static capability description for MCP tool metadata and callers. */
 export function describe() {
   return {

@@ -7,26 +7,44 @@ Description: DeepSeek 后端代理
 API key 只留在 Python 进程/设置页写入的本地加密配置里，前端通过 pywebview
 的 aiChat() 调用，不接触 key。请求使用非流式 chat/completions，超时和输入长度
 都设硬上限。
+
+能力调用（function calling）：
+- 工具声明来自 capabilities.tool_declarations()，本模块不做能力实现；
+- 模型发起的调用原样回给前端（toolCalls），由桌面端弹窗收集/确认后执行，
+  再把结果以 role=tool 的消息带回来，本模块只负责转发，不执行任何能力。
 '''
 
+import json
 import time
 
 import requests
 
+import capabilities
 import p11_ai_settings as ai_settings
 
 DEFAULT_BASE = ai_settings.DEFAULT_BASE
 DEFAULT_MODEL = ai_settings.DEFAULT_MODEL
-MAX_MESSAGES = 20
+MAX_MESSAGES = 40
 MAX_CONTENT_CHARS = 4000
-MAX_TOTAL_CHARS = 16000
+MAX_TOTAL_CHARS = 32000
+MAX_TOOL_CALLS = 4
 MAX_TOKENS = 2048
-TIMEOUT_SECONDS = 60
+TIMEOUT_SECONDS = 90
 
 SYSTEM_PROMPT = (
     '你是 PyFlow 桌面端助手。回答要简洁、直接、客观；'
     '不确定的事情直接说不知道，不要编造事实、链接或执行结果。'
-    '不要声称已经执行过用户没有实际执行的操作。'
+    '不要声称已经执行过用户没有实际执行的操作。\n\n'
+    '你可以引导用户使用以下能力；这些能力必须由用户确认后由桌面端执行，'
+    '你不能声称自己已经执行，遇到命中能力的需求时，主动说明你会用哪个能力、'
+    '需要用户提供什么、会经过哪些确认。\n\n'
+    '调用工具的规矩：\n'
+    '1. 参数不齐就先问用户，不要编造参数值或占位符。\n'
+    '2. 只要命中能力就直接发调用，不要只用文字描述你打算怎么做。\n'
+    '3. 工具返回 declined=true 表示用户取消，按用户意愿停止，不要重试。\n'
+    '4. 工具返回 ok=false 时如实说明错误，不要假装成功。\n\n'
+    '当前可用能力：\n'
+    + capabilities.describe_for_model()
 )
 
 
@@ -54,6 +72,37 @@ def clear_settings():
     return ai_settings.clear()
 
 
+def _tool_calls(raw):
+    '''校验并收口模型返回的 tool_calls；不合法整条丢弃，避免把脏数据传给前端。'''
+    if not isinstance(raw, list):
+        return []
+    cleaned = []
+    for item in raw[:MAX_TOOL_CALLS]:
+        if not isinstance(item, dict):
+            continue
+        call_id = str(item.get('id') or '').strip()
+        function = item.get('function')
+        if not call_id or not isinstance(function, dict):
+            continue
+        name = str(function.get('name') or '').strip()
+        if not name:
+            continue
+        arguments = function.get('arguments')
+        if not isinstance(arguments, str):
+            arguments = json.dumps(arguments or {}, ensure_ascii=False)
+        cleaned.append({
+            'id': call_id,
+            'type': 'function',
+            'function': {'name': name, 'arguments': arguments},
+        })
+    return cleaned
+
+
+def _clean_tool_calls(raw):
+    '''前端回传的 assistant.tool_calls 同样要收口，形状与模型返回一致。'''
+    return _tool_calls(raw)
+
+
 def _validate_messages(payload):
     if not isinstance(payload, dict):
         raise ChatError('INVALID_INPUT', '请求体必须是对象')
@@ -70,16 +119,41 @@ def _validate_messages(payload):
             raise ChatError('INVALID_INPUT', f'第 {index + 1} 条消息格式不对')
         role = message.get('role')
         content = message.get('content')
+        label = f'第 {index + 1} 条消息'
+
+        if role == 'tool':
+            tool_call_id = str(message.get('tool_call_id') or '').strip()
+            if not tool_call_id:
+                raise ChatError('INVALID_INPUT', f'{label}缺少 tool_call_id')
+            if not isinstance(content, str):
+                raise ChatError('INVALID_INPUT', f'{label}的 content 必须是字符串')
+            if len(content) > MAX_CONTENT_CHARS:
+                raise ChatError('INVALID_INPUT', f'{label}超过 {MAX_CONTENT_CHARS} 字')
+            total_chars += len(content)
+            cleaned.append({'role': 'tool', 'tool_call_id': tool_call_id, 'content': content})
+            continue
+
         if role not in ('user', 'assistant'):
-            raise ChatError('INVALID_INPUT', f'第 {index + 1} 条消息的 role 不支持')
-        if not isinstance(content, str) or not content.strip():
-            raise ChatError('INVALID_INPUT', f'第 {index + 1} 条消息内容为空')
+            raise ChatError('INVALID_INPUT', f'{label}的 role 不支持')
+
+        calls = _clean_tool_calls(message.get('tool_calls'))
+        if not isinstance(content, str):
+            if calls and content is None:
+                content = ''
+            else:
+                raise ChatError('INVALID_INPUT', f'{label}的 content 必须是字符串')
+        if not content.strip() and not calls:
+            raise ChatError('INVALID_INPUT', f'{label}内容为空')
         if len(content) > MAX_CONTENT_CHARS:
-            raise ChatError('INVALID_INPUT', f'第 {index + 1} 条消息超过 {MAX_CONTENT_CHARS} 字')
+            raise ChatError('INVALID_INPUT', f'{label}超过 {MAX_CONTENT_CHARS} 字')
         total_chars += len(content)
         if total_chars > MAX_TOTAL_CHARS:
             raise ChatError('INVALID_INPUT', '对话内容过长，请缩短后重试')
-        cleaned.append({'role': role, 'content': content})
+
+        item = {'role': role, 'content': content}
+        if calls:
+            item['tool_calls'] = calls
+        cleaned.append(item)
     return cleaned
 
 
@@ -114,6 +188,7 @@ def chat(payload):
     except ChatError as error:
         return {'ok': False, 'error': {'code': error.code, 'message': error.message}}
 
+    tools = capabilities.tool_declarations()
     body = {
         'model': cfg['model'],
         'messages': [{'role': 'system', 'content': SYSTEM_PROMPT}, *messages],
@@ -121,6 +196,9 @@ def chat(payload):
         'max_tokens': MAX_TOKENS,
         'stream': False,
     }
+    if tools:
+        body['tools'] = tools
+        body['tool_choice'] = 'auto'
     endpoint = cfg['base'] + '/chat/completions'
     started = time.monotonic()
 
@@ -167,12 +245,16 @@ def chat(payload):
 
     message = choices[0].get('message') if isinstance(choices[0], dict) else None
     content = message.get('content') if isinstance(message, dict) else None
-    if not isinstance(content, str) or not content.strip():
+    tool_calls = _tool_calls(message.get('tool_calls')) if isinstance(message, dict) else []
+    if not isinstance(content, str):
+        content = ''
+    if not content.strip() and not tool_calls:
         return {'ok': False, 'error': {'code': 'BAD_RESPONSE', 'message': 'DeepSeek 返回了空回复'}}
 
     return {
         'ok': True,
         'content': content,
+        'toolCalls': tool_calls,
         'model': data.get('model') or cfg['model'],
         'usage': data.get('usage') if isinstance(data.get('usage'), dict) else None,
         'durationMs': round((time.monotonic() - started) * 1000),

@@ -27,6 +27,7 @@ from utils.open_path_utils import open_path
 from utils.p93_pdf_outline_utils import gen_pdf_outlines
 from utils.p66_remove_bg_utils import remove_bg
 import ai_chat
+import capabilities
 import p92_excel_merge as excel_merge
 import p22_mysql_exec as mysql_exec
 import p91_rename as rename
@@ -175,6 +176,9 @@ class API:
 
     def aiChat(self, payload=None):
         return ai_chat.chat(payload or {})
+
+    def listCapabilities(self):
+        return capabilities.list_capabilities()
 
     # ---- 用户脚本：可观测执行（解释器探针 / 输出 / 超时取消）----
 
