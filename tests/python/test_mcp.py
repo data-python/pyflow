@@ -380,3 +380,12 @@ def test_stdio_handshake_list_and_call():
                 assert unknown.is_error is True
 
     asyncio.run(run())
+
+def test_selftest_reports_contract_and_tools(capsys):
+    mcp.selftest()
+    payload = json.loads(capsys.readouterr().out.strip())
+    assert payload['ok'] is True
+    assert payload['contractVersion'] == capabilities.CONTRACT_VERSION
+    assert 'sqlfill_exec_confirm' in payload['tools']
+    assert 'rename_plan' in payload['tools']
+    assert isinstance(payload['bridge'], bool)

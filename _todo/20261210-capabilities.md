@@ -607,3 +607,26 @@ PYFLOW_LIVE_AI=1 PYFLOW_LIVE_MYSQL=1 PYFLOW_DEEPSEEK_KEY="$KEY" \
 - 协议级：用官方 `ClientSession` 起子进程走完 initialize / tools/list / tools/call / resources/read
 
 **没做的**：`pyflow --mcp` 只在带控制台的构建里能用。Windows/macOS 正式包是 `console=False`，没有可用 stdout，MCP 目前仍从源码树用 Python 起。要发给终端用户得单独打一个 console 版入口。
+
+## 十八、MCP 专用 console 入口
+
+**问题**：MCP 从 exe 跑不起来。正式包是 `console=False`（Windows 上 `/SUBSYSTEM:WINDOWS`），没有可用的 stdout 句柄，客户端接上 stdio 一行 JSON-RPC 都读不到。`pyflow.exe --mcp` 这条路在 windowed 包里是死路。
+
+**做法**：单独的打包目标 `pyapp/spec/mcp.spec`，入口直接是 `p30_mcp.py`，`console=True`。
+
+- `excludes` 排掉 `webview` / `PySide6` / `Qt` / `PIL` / `numpy` 等，产物 32MB（主程序 43.4MB）
+- 业务侧的 `tinydb` / `paramiko` / `openpyxl` **不排**：`p11_ai_settings`、`p91_rename` 是间接依赖，排错就是运行期 ImportError，省几 MB 不值
+- `hiddenimports` 钉住 `pymysql` / `cryptography` / `p11_ai_settings` / `p22_mysql_exec` / `p91_rename`
+- 把 `mcp/bridge/sqlfill.mjs` + `src/core/sqlfill.js` + `src/pages/sqlFill.js` + `src/pages/sqlDynamic.js` 打进 datas，**目录层级原样保留**（mjs 里写死 `'../../src/core/sqlfill.js'`）
+
+**加了 `--selftest`**：不连客户端，一行 JSON 报工具清单、契约版本、有没有 node、bridge 找不找得到。CI 拿它冒烟，比开窗口稳。
+
+**CI**：
+
+- `build:windows` 串两条 pyinstaller，MCP 用独立的 `build\.tmp-mcp` workpath，避免第二次 `--clean` 清掉第一次的中间产物
+- 原来的 Windows 冒烟用 `Get-ChildItem *.exe | First 1`，现在目录里有两个 exe 会选错，加了 `-notlike '*mcp*'` 过滤
+- 新增 MCP 自检步骤：`--selftest` 输出必须含 `"ok": true` 和 `sqlfill_exec_confirm`
+
+**验证**：本地 Linux 打了同一个 spec，32MB；用官方 `ClientSession` 连这个二进制走完 initialize / tools/list / json2csv / sqlfill_scan（scan 依赖的内嵌 bridge 也通）。
+
+**只做了 Windows**：macOS 的 `.app` 里再塞一个二进制体验很差，Linux 的目录版用户可以走源码树。要做再说。

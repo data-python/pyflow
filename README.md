@@ -84,7 +84,8 @@ pnpm run init
 能力契约可以在不启动桌面的情况下通过 MCP 调用，供 AI 对话框、其他 agent 或脚本复用：
 
 ```bash
-pyenv/bin/python pyapp/p30_mcp.py    # 通用 stdio server，工具清单从契约生成
+pyflow-mcp-20261210.exe              # 装好的包：MCP 专用 console 入口（主程序是 windowed，没有 stdout）
+pyenv/bin/python pyapp/p30_mcp.py    # 源码树：同一个服务
 ```
 
 服务是 Python 写的（`pyapp/p30_mcp.py`），执行、改名、密钥都直接 import 后台引擎，跟桌面端同一份代码，不在 MCP 侧另写一套。唯一例外是动态 SQL 解析：引擎在 `src/pages/sqlDynamic.js`，前端实时渲染绑着它，所以走 `mcp/bridge/sqlfill.mjs` 子进程复用同一份。

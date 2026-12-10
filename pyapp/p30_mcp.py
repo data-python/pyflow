@@ -975,7 +975,29 @@ async def _serve(server):
         await server.run(read, write, server.create_initialization_options())
 
 
+def selftest():
+    '''给打包冒烟用：不连客户端，自报工具清单与依赖状态，stdout 一行 JSON。'''
+    import p00_home
+    tool = CapabilityTool()
+    try:
+        entries = mcp_entries()
+        print(json.dumps({
+            'ok': True,
+            'name': 'pyflow-mcp',
+            'contractVersion': capabilities.CONTRACT_VERSION,
+            'tools': [entry['action']['name'] for entry in entries],
+            'node': bool(_node_bin()),
+            'bridge': bool(_bridge_path()),
+            'home': p00_home.home(),
+        }, ensure_ascii=False))
+    finally:
+        tool.close()
+
+
 def main():
+    if '--selftest' in sys.argv:
+        selftest()
+        return
     tool = CapabilityTool()
     atexit.register(tool.close)
     server = build_server(tool=tool)

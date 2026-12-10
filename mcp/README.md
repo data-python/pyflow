@@ -25,17 +25,38 @@ pyapp/p30_mcp.py               通用 MCP 服务（Python，stdio）：按 chann
 
 ## 运行
 
-```bash
-# 依赖（首次）
-pyenv/bin/pip install -r pyapp/requirements.txt
+装好的包直接用 MCP 专用入口（Windows 是 `pyflow-mcp-<版本>.exe`，和主程序一起发布）：
 
-# 起服务（stdout 只走 JSON-RPC，日志全在 stderr）
-pyenv/bin/python pyapp/p30_mcp.py
+```bash
+pyflow-mcp-20261210.exe --selftest     # 不连客户端，打印工具清单与依赖状态
+pyflow-mcp-20261210.exe                # 正式跑，stdout 走 JSON-RPC
 ```
 
-`pyflow --mcp` 也会进同一个入口，但只在**带控制台**的构建里可用：Windows / macOS 的正式包是 `console=False`，没有可用 stdout，MCP 必须从源码树用 Python 启动。
+源码树：
+
+```bash
+pyenv/bin/pip install -r pyapp/requirements.txt   # 首次
+pyenv/bin/python pyapp/p30_mcp.py                 # 同上，日志全在 stderr
+```
+
+**为什么单独一个入口**：主程序是 windowed 构建（`console=False`），Windows 上等于 `/SUBSYSTEM:WINDOWS`，没有可用的 stdout 句柄——MCP 客户端接上 stdio 也读不到一行 JSON-RPC。所以 MCP 走自己的 console 版目标，`pyapp/spec/mcp.spec` 打，不带 Qt / webview，32MB 左右。
 
 ## 客户端配置
+
+exe：
+
+```json
+{
+  "mcpServers": {
+    "pyflow": {
+      "command": "C:\\Program Files\\pyflow\\pyflow-mcp-20261210.exe",
+      "args": []
+    }
+  }
+}
+```
+
+源码树：
 
 ```json
 {
@@ -48,7 +69,7 @@ pyenv/bin/python pyapp/p30_mcp.py
 }
 ```
 
-Windows 把 `command` 换成 `pyenv\\Scripts\\python.exe` 的绝对路径。动态 SQL 解析另需本机 `node`（`PYFLOW_NODE` 可指定绝对路径）；没有 node 时 `sqlfill_scan` / `sqlfill_render` 返回 `NO_NODE`，其余工具照常。
+动态 SQL 解析另需本机 `node`（`PYFLOW_NODE` 可指定绝对路径）。exe 里已经把 `mcp/bridge/sqlfill.mjs` 和它依赖的三个 `.js` 一起打进包内，所以只缺 node 这一个外部条件；没有 node 时 `sqlfill_scan` / `sqlfill_render` 返回 `NO_NODE`，其余工具照常。
 
 ## 工具与通道
 

@@ -155,7 +155,9 @@ jobs:
         shell: pwsh
         run: |
           # 单文件 exe 的 bootloader 会再 spawn 一个子进程，监听端口挂在子进程上
-          $exe = (Get-ChildItem build -Filter *.exe | Select-Object -First 1).FullName
+          # build 目录里现在有两个 exe：主程序与 MCP 入口。主程序才有监听端口，
+          # 选错了会拿到 MCP 那个，然后一直等不到端口。
+          $exe = (Get-ChildItem build -Filter *.exe | Where-Object { $_.Name -notlike '*mcp*' } | Select-Object -First 1).FullName
           Write-Host "exe=$exe"
           $p = Start-Process -FilePath $exe -PassThru
           Start-Sleep -Seconds 20
@@ -170,6 +172,19 @@ jobs:
           }
           Stop-Process -Id $kids -Force -ErrorAction SilentlyContinue
           Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
+
+      - name: 冒烟（windows，MCP 入口自检）
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          # MCP 入口是 console 版，不能靠开窗口探测；让它自己报工具清单和依赖状态。
+          $mcp = (Get-ChildItem build -Filter '*mcp*.exe' | Select-Object -First 1).FullName
+          Write-Host "mcp=$mcp"
+          if (-not $mcp) { throw '没打出 MCP 入口' }
+          $out = (& $mcp --selftest 2>&1 | Out-String)
+          Write-Host $out
+          if ($out -notmatch '"ok": true') { throw 'MCP 自检失败' }
+          if ($out -notmatch 'sqlfill_exec_confirm') { throw 'MCP 工具清单不完整' }
 
       # 在构建机上直接产出分发件：artifact 上传会丢可执行位和符号链接，
       # 压缩必须在源机上做，不能让下载端重新打。

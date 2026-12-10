@@ -40,7 +40,7 @@
     "pre:macos": "./pyenv/bin/pyinstaller --clean --distpath build --workpath build/.tmp ./pyapp/spec/macos-pre.spec",
     "pre:folder": "shx rm -rf build && vite build && .\\pyenv\\Scripts\\pyinstaller --clean --distpath build --workpath build\\.tmp .\\pyapp\\spec\\windows-folder-pre.spec",
     "build": "shx rm -rf build && vite build && run-script-os",
-    "build:windows": ".\\pyenv\\Scripts\\pyinstaller --clean --distpath build --workpath build\\.tmp .\\pyapp\\spec\\windows.spec",
+    "build:windows": ".\\pyenv\\Scripts\\pyinstaller --clean --distpath build --workpath build\\.tmp .\\pyapp\\spec\\windows.spec && .\\pyenv\\Scripts\\pyinstaller --clean --distpath build --workpath build\\.tmp-mcp .\\pyapp\\spec\\mcp.spec",
     "build:macos": "./pyenv/bin/pyinstaller --clean --distpath build --workpath build/.tmp ./pyapp/spec/macos.spec",
     "build:linux": "./pyenv/bin/pyinstaller --clean --distpath build --workpath build/.tmp ./pyapp/spec/linux.spec",
     "build:folder": "shx rm -rf build && vite build && .\\pyenv\\Scripts\\pyinstaller --clean --distpath build --workpath build\\.tmp .\\pyapp\\spec\\windows-folder.spec",
