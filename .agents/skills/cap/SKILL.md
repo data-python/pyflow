@@ -144,7 +144,7 @@ const askXxx = (payload) => xxxBridge.ask({ sql: String(payload?.sql || '') })
 组件里 `settle(value)` 交结果、`cancel()` 交 null。三条硬要求：
 
 - 弹框必须自己带 `data-testid`，否则测试只能靠文案抓。
-- z-index 要抬到 **3000**：Arco 弹框默认 1001，助手抽屉是 2002，不抬会被抽屉盖住。
+- z-index 要抬到 **3000**，而且必须写在 `.arco-modal-container.<你的 class>` 的**非 scoped 样式**里：`:z-index` 只作用在遮罩上，容器仍是 1001，抽屉的 overlay 会盖住按钮——Playwright 报的「div.el-overlay intercepts pointer events」就是它。
 - `Message.success/error` 的 toast 挂在 body，断言用 `document.body.textContent`，不是 `wrapper.text()`。
 
 执行类弹框再加一道 `createConfirmGate`（`src/core/confirmGate.js`）：`probe()` 先试、后端回 `needConfirm` 就停在 `confirming`、必须用户点 `accept()` 才跑 `commit()`。**不许第一次就带 `confirmWrite: true`，不许失败自动重发确认。**
@@ -220,7 +220,8 @@ MCP 侧动过就补 `tests/python/test_mcp.py`：工具清单、确认单状态�
 | `requiresUi: true` 又加了 `mcp` | `validate()` 报依赖桌面弹框不能暴露 MCP | 拆成两个动作：桌面弹框版 + MCP 显式确认版 |
 | 结果整表倒给模型 | 上下文被打爆 | 定字符/行数上限，超了截断并给 `xxxTruncated` / `rowsOmitted` |
 | 组件里自己写 resolve | 两个 await 互等，弹框关不掉 | 一律走 `createDialogBridge` |
-| 弹框被抽屉盖住 | 看不见输入框 | 组件根节点 z-index 抬到 3000 |
+| 弹框被抽屉盖住 | 看不见输入框 / e2e 报 overlay 拦截点击 | `.arco-modal-container.<class> { z-index: 3000 !important }` 写进非 scoped `<style>`；`:z-index` 只抬遮罩，不管用 |
+| Arco `Progress` 传了百分数 | 显示「10000%」，还多一行自带文字 | `percent` 要 0~1 的比值；自己已渲染文案就加 `:show-text="false"` |
 | 没有弹框却执行了 | 模型以为跑过了 | 回 `NO_UI`，明说没做 |
 | 落盘路径写死 `~/.pyflow` | 切配置目录后两边读不同的库 | 走 `pyapp/p00_home.py` 的 `path()` |
 | 新增 Python 接口 | 前端调不到 | `pyapp/api.py` 里加同名方法即可，pywebview 自动暴露；命名与前端调用保持一致 |
@@ -237,3 +238,5 @@ MCP 侧动过就补 `tests/python/test_mcp.py`：工具清单、确认单状态�
 - 收集弹框：`src/core/sqlfillActions.js` + `src/components/CollectDialog.vue`
 - 执行确认：`src/core/sqlfillActions.js` 的 `sqlfill_exec` + `src/components/ExecDialog.vue` + `createConfirmGate`
 - MCP 显式确认：`pyapp/p30_mcp.py` 的 `sqlfill_exec_confirm` + `ConfirmStore` + `ConfirmServer`（本地 `http.server`）
+- 产出文件 + 两阶段确认（最贴近新增能力）：`src/core/excelmergeActions.js` + `src/components/ExcelMergeDialog.vue` + `excelmerge_merge_confirm`；只产一张图的小号版本是 `handwrite`
+- 只读、不需要弹框：`src/core/pdfoutlineActions.js` + `pdfoutline_read`（双通道，最短的对照片）

@@ -1,7 +1,6 @@
 <template>
   <Modal
     :visible="visible"
-    :z-index="3000"
     :mask-closable="false"
     :closable="!busy"
     :footer="false"
@@ -41,7 +40,7 @@
         </div>
 
         <div v-if="job" class="merge-job" data-testid="excelmerge-job">
-          <Progress :percent="jobPercent" :status="jobStatus" size="small" />
+          <Progress :percent="jobPercent" :status="jobStatus" :show-text="false" size="small" />
           <span>{{ jobText }}</span>
         </div>
 
@@ -94,9 +93,10 @@ let pollTimer = null
 const getApi = () => window.pywebview?.api
 const hasApi = computed(() => typeof getApi()?.excelMerge === 'function')
 
+// Arco 的 percent 是 0~1 的比值，不是百分数：传 33.3 会渲染成 3330%
 const jobPercent = computed(() => {
   if (!job.value || !job.value.total) return 0
-  return Math.min(100, Math.round(((job.value.processed || 0) / job.value.total) * 100))
+  return Math.min(1, (job.value.processed || 0) / job.value.total)
 })
 
 const jobStatus = computed(() => {
@@ -217,6 +217,14 @@ const runMerge = async () => {
   }
 }
 </script>
+
+<style>
+/* 助手抽屉是 z-index 2002 的浮层：Arco 把 z-index 加在 mask 上，容器还在 1001，
+   抽屉的 overlay 会盖住弹框按钮（e2e 里点不到就是这个原因）。抬容器而不是 mask。 */
+.arco-modal-container.pyflow-excelmerge-modal {
+  z-index: 3000 !important;
+}
+</style>
 
 <style scoped>
 .merge-body {

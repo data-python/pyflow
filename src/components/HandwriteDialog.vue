@@ -1,7 +1,6 @@
 <template>
   <Modal
     :visible="visible"
-    :z-index="3000"
     :mask-closable="false"
     :closable="!busy"
     :footer="false"
@@ -159,6 +158,14 @@ const openResult = () => {
   if (resultPath.value) getApi()?.openPath?.(resultPath.value)
 }
 </script>
+
+<style>
+/* 助手抽屉是 z-index 2002 的浮层：Arco 把 z-index 加在 mask 上，容器还在 1001，
+   抽屉的 overlay 会盖住弹框按钮（e2e 里点不到就是这个原因）。抬容器而不是 mask。 */
+.arco-modal-container.pyflow-handwrite-modal {
+  z-index: 3000 !important;
+}
+</style>
 
 <style scoped>
 .hw-body {
