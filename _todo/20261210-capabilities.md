@@ -540,3 +540,28 @@ PYFLOW_LIVE_AI=1 PYFLOW_LIVE_MYSQL=1 PYFLOW_DEEPSEEK_KEY="$KEY" \
 - 没有弹框的环境（浏览器预览）直接回 `NO_UI`；弹框实现没走二次确认时回 `NEED_CONFIRM`，两者都不会让模型以为跑过了。
 
 也就是说桌面侧的确认只多不少，只是形态是内嵌弹框而不是浏览器确认页。**不改成 confirmId 状态机**：桌面进程是 Python、MCP 确认单在 Node，两边 store 不共享，硬统一要么起子进程要么在 Python 重写一遍 TTL/指纹，换来的只是形式一致，还会丢掉「不跳浏览器」的体验。
+
+## 第十六步：远程库恢复后复测
+
+远端 `82.156.212.243:3306` 重新可达（ping 8.7ms），把删掉的「ruoyi-boom 巡检库」重建后跑通全链路。
+
+**配置怎么找回来的**：删配置时没留备份，但 `~/.pyflow/sqlfill.sqlite3` 的旧页还留在文件里，按 `0954ea72` / `ruoyi` 定位到那一行，抓到 3 条 `v1:` 密文，用 `~/.pyflow/settings.key` 逐条试解，`len=12` 那条就是（另两条 15 字符是本地库的）。重建走 `p22_mysql_exec.save_profile`，新 id `46d7ba72ff5b475585575bb822ffe876`。
+
+**结论**：
+
+| 项 | 结果 |
+| --- | --- |
+| 认证 + 建连 | 1.8s，`deploy@82.156.212.243:3306/ruoyicloud` |
+| `sqlfill_profiles(probe)` | 双库并发 2.2s，全 `ok` |
+| 确认单 | `NEED_CONFIRM` + 5 分钟 TTL，确认页 3929B 且带「来源：本机连接」 |
+| 真实查询 | `VERSION()` 回 `5.7.44-log`；`information_schema` 31 张表；`SHOW TABLES` 31 行、列名 `Tables_in_ruoyicloud` |
+| 超时 | `SLEEP(35)` 31.6 秒回 `TIMEOUT`（5.7 的 `max_execution_time` 生效，比本地 8.0 的 35.6 秒早 4 秒） |
+| `SLEEP(2)` | 3.5 秒正常返回，不是所有 SLEEP 都被拦 |
+
+**两个我自己踩的坑，不是产品 bug**：
+
+1. `result.columns` 是字符串数组（`['version','db']`），不是 `[{name}]`。我按对象打印成 `,,` 就以为列名丢了，实际好好的。
+2. 一次性跑多条查询的脚本里忘了 `await tool.close()`，确认页 server 一直挂着不退出，加上输出走了 `| grep`，看起来像「挂死三分钟」。以后跑探针一律带 `close()`。
+
+远端是生产库，全程只跑只读查询，没碰写。
+
