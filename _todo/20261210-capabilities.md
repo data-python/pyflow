@@ -206,6 +206,9 @@
 口径：MCP 只读，不连库、不执行 SQL；写操作仍只在桌面端经弹窗二次确认。其他 agent 拿到 scan/render 后，
 执行与否由它自己的环境决定。
 
+全量：Python 297 passed | 4 skipped（真机开开关后 4 passed）；前端 606 passed | 1 skipped；E2E 5 passed；
+`vite build` 通过；`scripts/export-capabilities.py --check` 一致。
+
 ## 能力接入规范（强制）
 
 分层职责，越界就在评审里打回：
