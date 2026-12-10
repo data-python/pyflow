@@ -33,6 +33,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import capabilities
 import p22_mysql_exec as mysqlexec
 import p91_rename as rename_engine
+import p92_excel_merge as excel_merge
 
 try:
     from mcp.server import Server
@@ -134,6 +135,8 @@ class ConfirmStore:
                 'purpose': fields.get('purpose') or '',
                 'profileLabel': fields.get('profileLabel') or '',
                 'probe': fields.get('probe'),
+                'title': fields.get('title') or '',
+                'lines': fields.get('lines') or [],
                 'status': 'pending',
                 'createdAt': now,
                 'expiresAt': now + self.ttl_ms,
@@ -246,7 +249,40 @@ def _kind_label(kind):
     return '写操作' if kind == 'write' else '查询'
 
 
+def _render_generic_confirm_page(record):
+    '''非 SQL 的写操作（如 Excel 汇总）：只列摘要行，不展示语句。'''
+    expires = time.strftime('%Y-%m-%d %H:%M:%S', time.gmtime((record.get('expiresAt') or 0) / 1000))
+    rows = ''.join(
+        f'  <dt>{escape_html(str(item.get("label") or ""))}</dt><dd>{escape_html(str(item.get("value") or ""))}</dd>'
+        for item in (record.get('lines') or [])
+    )
+    detail = record.get('sql') or ''
+    shown = detail if len(detail) <= 4000 else f'{detail[:4000]}\n…（已截断，共 {len(detail)} 字符）'
+    body = f'''
+<div class="brand"><b>PYFLOW · MCP</b><span class="badge write">写操作</span></div>
+<h1>{escape_html(record.get('title'))}</h1>
+<p class="sub">MCP 客户端发起了这次写操作。请在看清目标后决定。</p>
+<dl>
+{rows}
+  <dt>确认单</dt><dd><code>{escape_html(record.get('id'))}</code></dd>
+</dl>
+<h2>明细</h2>
+<pre>{escape_html(shown)}</pre>
+<div class="warn">批准后会立即写文件，无法在 PyFlow 里回滚。</div>
+<form method="post" action="/c/{escape_html(record.get('id'))}">
+  <input type="hidden" name="token" value="{escape_html(record.get('token'))}">
+  <div class="actions">
+    <button class="primary" type="submit" name="decision" value="approve">批准并执行</button>
+    <button class="deny" type="submit" name="decision" value="deny">拒绝</button>
+  </div>
+</form>
+<p class="foot">一次性链接，有效期至 {escape_html(expires)} UTC。</p>'''
+    return _layout(str(record.get('title') or '确认写操作'), body)
+
+
 def render_confirm_page(record):
+    if record.get('title'):
+        return _render_generic_confirm_page(record)
     sql_text = str(record.get('sql') or '')
     shown = sql_text
     if len(sql_text) > 8000:
@@ -828,6 +864,8 @@ class CapabilityTool:
             'sqlfill_exec_confirm': self.sqlfill_exec_confirm,
             'json2csv_convert': self.json2csv_convert,
             'rename_plan': self.rename_plan,
+            'excelmerge_preview': self.excelmerge_preview,
+            'excelmerge_merge_confirm': self.excelmerge_merge_confirm,
         }
         handler = table.get(name)
         if handler is None:
@@ -869,6 +907,128 @@ class CapabilityTool:
             'entriesOmitted': max(0, len(entries) - len(kept)),
             # planId 只在本次进程内有效，拿回桌面端用不了，所以不回，避免模型误用
             'next': '预览只在 MCP 侧有效；真要改名请让用户在桌面端重新预览并确认',
+        }
+
+    # ---- Excel 汇总
+
+    def excelmerge_preview(self, args):
+        '''只读预检：回表头/行数/问题，planId 只在 MCP 进程内有效。'''
+        files = args.get('files')
+        if not isinstance(files, list) or not files:
+            return {'ok': False, 'code': 'INVALID_INPUT', 'message': 'files 必须是非空数组'}
+        paths = [str(item) for item in files if str(item).strip()]
+        sheets = args.get('sheets') if isinstance(args.get('sheets'), dict) else {}
+        outcome = excel_merge.preview({'files': paths, 'sheets': sheets})
+        if not outcome.get('ok'):
+            problems = outcome.get('problems') or []
+            return {
+                'ok': False,
+                'code': outcome.get('error', {}).get('kind', 'PREVIEW_FAILED') if isinstance(outcome.get('error'), dict) else 'PREVIEW_FAILED',
+                'message': '预检没通过，先修掉 problems 再合并',
+                'problems': problems[:10],
+                'problemsOmitted': max(0, len(problems) - 10),
+                'files': outcome.get('files') or [],
+            }
+        briefs = [{'path': item.get('path'), 'sheet': item.get('sheet'),
+                   'columns': item.get('columns'), 'rows': item.get('rows')}
+                  for item in (outcome.get('files') or [])[:20]]
+        return {
+            'ok': True,
+            'planId': outcome.get('planId'),
+            'columns': outcome.get('columns') or [],
+            'totalRows': outcome.get('totalRows') or 0,
+            'files': briefs,
+            'filesOmitted': max(0, len(outcome.get('files') or []) - len(briefs)),
+            'next': '预检通过；要落盘请调 excelmerge_merge_confirm（会先出确认页）',
+        }
+
+    def excelmerge_merge_confirm(self, args):
+        '''两阶段：第一轮建确认单，批准后带 confirmId 才真正写文件。'''
+        plan_id = str(args.get('planId') or '').strip()
+        output = str(args.get('output') or '').strip()
+        if not plan_id:
+            return {'ok': False, 'code': 'INVALID_INPUT', 'message': 'planId 不能为空，先调 excelmerge_preview'}
+        if not output:
+            return {'ok': False, 'code': 'INVALID_INPUT', 'message': 'output 不能为空，要给一个还不存在的 .xlsx 绝对路径'}
+        if not output.lower().endswith('.xlsx'):
+            return {'ok': False, 'code': 'INVALID_OUTPUT', 'message': 'output 必须以 .xlsx 结尾'}
+
+        plan = excel_merge.inspect({'planId': plan_id})
+        if not plan.get('ok'):
+            return {'ok': False, 'code': 'PLAN_EXPIRED',
+                    'message': (plan.get('error') or {}).get('message') or '计划不存在或已过期，请重新预检'}
+
+        fingerprint = json.dumps({'planId': plan_id, 'output': output}, sort_keys=True, ensure_ascii=False)
+        target = {'output': output}
+        purpose = str(args.get('purpose') or '').strip()[:200]
+        confirm_id = str(args.get('confirmId') or '').strip()
+
+        if not confirm_id:
+            lines = [
+                {'label': '输出', 'value': output},
+                {'label': '输入', 'value': f"{len(plan.get('files') or [])} 个文件，合计 {plan.get('totalRows')} 行"},
+                {'label': '列', 'value': ' · '.join([str(item) for item in (plan.get('columns') or [])][:12])},
+                {'label': '用途', 'value': purpose or '未填写'},
+            ]
+            created = self.store.create(sql=fingerprint, target=target, kind='write',
+                                        title='确认汇总 Excel', lines=lines, purpose=purpose)
+            if not created['ok']:
+                return {'ok': False, 'code': 'CONFIRM_LIMIT', 'message': '待确认的写操作太多了，先处理已有的再发起'}
+            record = created['record']
+            return {
+                'ok': False,
+                'code': 'NEED_CONFIRM',
+                'message': '已生成确认页，请用户批准后再带 confirmId 调用',
+                'confirmId': record['id'],
+                'confirmUrl': self.confirm_server.url_for(record),
+                'output': output,
+                'totalRows': plan.get('totalRows') or 0,
+                'expiresInSec': round(self.store.ttl_ms / 1000),
+            }
+
+        consumed = self.store.consume(confirm_id, fingerprint, target)
+        if not consumed['ok']:
+            messages = {
+                'not_found': ('CONFIRM_NOT_FOUND', '确认单不存在'),
+                'bad_token': ('CONFIRM_NOT_FOUND', '确认单不存在'),
+                'expired': ('CONFIRM_EXPIRED', '确认单已过期，重新发起一次'),
+                'pending': ('CONFIRM_PENDING', '确认单还没批准，请先在确认页点批准'),
+                'denied': ('CONFIRM_DENIED', '用户拒绝了这次汇总'),
+                'used': ('CONFIRM_USED', '这张确认单已经用过了'),
+                'mismatch': ('CONFIRM_MISMATCH', '计划或输出路径与确认单不一致，确认单已作废'),
+            }
+            code, message = messages.get(consumed['reason'], ('CONFIRM_NOT_FOUND', '确认单不可用'))
+            return {'ok': False, 'code': code, 'message': message, 'confirmId': confirm_id}
+
+        started = excel_merge.start({'planId': plan_id, 'output': output})
+        if not started.get('ok'):
+            return {'ok': False, 'code': 'MERGE_FAILED',
+                    'message': (started.get('error') or {}).get('message') or '启动汇总失败',
+                    'confirmId': confirm_id}
+
+        job_id = started.get('jobId')
+        deadline = time.time() + 120
+        state = 'running'
+        snapshot = {}
+        while time.time() < deadline:
+            snapshot = excel_merge.status(job_id)
+            state = snapshot.get('state') or 'failed'
+            if state != 'running':
+                break
+            time.sleep(0.3)
+        if state == 'running':
+            return {'ok': False, 'code': 'STILL_RUNNING',
+                    'message': '汇总还在跑，稍后用同一 confirmId 重试会重新要确认；建议让用户在桌面端看进度',
+                    'jobId': job_id, 'totalRows': started.get('totalRows') or 0}
+        if state != 'done':
+            return {'ok': False, 'code': 'MERGE_FAILED',
+                    'message': snapshot.get('error') or f'汇总{state}', 'confirmId': confirm_id}
+        return {
+            'ok': True,
+            'output': snapshot.get('output') or output,
+            'rows': snapshot.get('processedRows') or 0,
+            'columns': len(plan.get('columns') or []),
+            'confirmId': confirm_id,
         }
 
     def close(self):

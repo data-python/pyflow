@@ -41,6 +41,7 @@ a = Analysis(
         'p11_ai_settings',
         'p22_mysql_exec',
         'p91_rename',
+        'p92_excel_merge',
     ],
     hookspath=[],
     hooksconfig={},

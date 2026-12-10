@@ -76,6 +76,18 @@
       @update:visible="renameBridge.onVisible"
       @settle="renameBridge.settle"
     />
+
+    <ExcelMergeDialog
+      :visible="excelBridge.state.visible"
+      :plan-id="excelBridge.state.planId"
+      :output="excelBridge.state.output"
+      :purpose="excelBridge.state.purpose"
+      :columns="excelBridge.state.columns"
+      :total-rows="excelBridge.state.totalRows"
+      :files="excelBridge.state.files"
+      @update:visible="excelBridge.onVisible"
+      @settle="excelBridge.settle"
+    />
   </div>
 </template>
 
@@ -83,6 +95,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import CollectDialog from './CollectDialog.vue'
 import ExecDialog from './ExecDialog.vue'
+import ExcelMergeDialog from './ExcelMergeDialog.vue'
 import RenameDialog from './RenameDialog.vue'
 import { createDialogBridge } from '../core/dialogBridge.js'
 import { runCapabilityLoop } from '../core/capabilityAgent.js'
@@ -142,6 +155,21 @@ const askRename = (payload) => renameBridge.ask({
   template: String(payload?.template || ''),
   purpose: String(payload?.purpose || ''),
   planId: String(payload?.planId || ''),
+})
+
+const excelBridge = createDialogBridge({
+  state: { planId: '', output: '', purpose: '', columns: [], totalRows: 0, files: 0 },
+  onOpen: () => { phase.value = '等待你确认汇总…'; scrollToBottom() },
+  onClose: () => { phase.value = '' },
+})
+
+const askExcelMerge = (payload) => excelBridge.ask({
+  planId: String(payload?.planId || ''),
+  output: String(payload?.output || ''),
+  purpose: String(payload?.purpose || ''),
+  columns: Array.isArray(payload?.columns) ? payload.columns.map((item) => String(item)) : [],
+  totalRows: Number(payload?.totalRows || 0),
+  files: Number(payload?.files || 0),
 })
 
 const canChat = computed(() => available.value && configured.value)
@@ -206,6 +234,7 @@ const onHomeChanged = () => {
   collectBridge.cancel()
   execBridge.cancel()
   renameBridge.cancel()
+  excelBridge.cancel()
   refreshStatus().catch((e) => {
     configError.value = e?.message || String(e)
   })
@@ -236,6 +265,7 @@ onBeforeUnmount(() => {
   collectBridge.cancel()
   execBridge.cancel()
   renameBridge.cancel()
+  excelBridge.cancel()
 })
 
 const openSettings = () => {
@@ -274,7 +304,7 @@ const send = async () => {
   await scrollToBottom()
 
   try {
-    const runtime = buildRuntime({ askCollect, askExec, askRename })
+    const runtime = buildRuntime({ askCollect, askExec, askRename, askExcelMerge })
     const result = await runCapabilityLoop({
       callModel: (history) => api.aiChat({ messages: history }),
       dispatch: runtime.dispatch,

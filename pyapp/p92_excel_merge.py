@@ -434,6 +434,23 @@ def start(payload):
     return {'ok': True, 'jobId': job_id, 'totalRows': plan['totalRows']}
 
 
+def inspect(payload):
+    '''回读一个已存在的计划：弹窗和 MCP 都得先看清要合什么，再谈落盘。'''
+    plan_id = payload.get('planId')
+    with _lock:
+        plan = _plans.get(plan_id)
+    if not plan:
+        return {'ok': False, 'error': {'kind': 'plan', 'message': '计划不存在或已过期，请重新预检'}}
+    return {
+        'ok': True,
+        'planId': plan_id,
+        'columns': plan['columns'],
+        'totalRows': plan['totalRows'],
+        'files': [{'path': info['path'], 'sheet': info['sheet'], 'rows': len(info['rows'])}
+                  for info in plan['files']],
+    }
+
+
 def status(job_id):
     with _lock:
         job = _jobs.get(job_id)
@@ -456,7 +473,7 @@ def cancel(job_id):
 def dispatch(action, payload):
     '''前端统一传对象；status/cancel 只吃 jobId，这里拆开，别把整包当 id 传下去'''
     payload = payload or {}
-    handlers = {'preview': preview, 'start': start,
+    handlers = {'preview': preview, 'inspect': inspect, 'start': start,
                 'status': lambda p: status(p.get('jobId') if isinstance(p, dict) else p),
                 'cancel': lambda p: cancel(p.get('jobId') if isinstance(p, dict) else p)}
     handler = handlers.get(action)

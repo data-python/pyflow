@@ -20,6 +20,8 @@
 
 拒绝的比接受的多：表头必须逐项一致（不补列）、公式格、错误值、合并单元格、隐藏行列——任意一项出现就整批拒绝，不做部分成功。宁可让你先改源文件，也不产出一张看起来对、实际错位的表。
 
+助手和 MCP 都能调这个引擎：桌面端是 `excelmerge_preview` → 汇总弹窗（选输出、看进度）→ `excelmerge_merge`；MCP 通道是 `excelmerge_preview` → 确认页 → `excelmerge_merge_confirm`。预检只读，`planId` 存在进程内存里，过期就重新预检。
+
 ## 9-3 生成 PDF 目录大纲
 
 后端在 `p93_pdf_outline_utils.py`。读出 PDF 的章节结构，生成可跳转的大纲。

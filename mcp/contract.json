@@ -445,6 +445,127 @@
           }
         }
       ]
+    },
+    {
+      "id": "excelmerge",
+      "title": "同表头 XLSX 汇总",
+      "trigger": "用户要把多个表头一致的 .xlsx 纵向合并成一份，或想先确认这些文件能不能合、有没有脏数据",
+      "summary": "预检多份 XLSX 的表头/工作表/行数与定位到坐标的问题，一致时汇总成新文件，并在原列后追加来源文件、工作表与行号",
+      "steps": [
+        {
+          "id": "preview",
+          "name": "预检",
+          "readOnly": true,
+          "note": "只读：读表头与数据行做校验，不写文件、不覆盖、不联网"
+        },
+        {
+          "id": "merge",
+          "name": "汇总",
+          "readOnly": false,
+          "confirm": true,
+          "note": "写新的 .xlsx，绝不覆盖输入文件；源文件在预检后被改过则整批作废"
+        }
+      ],
+      "confirm": {
+        "fileWrite": true,
+        "reason": "会按用户选定的路径写出一个新的 .xlsx 文件"
+      },
+      "actions": [
+        {
+          "name": "excelmerge_preview",
+          "step": "preview",
+          "requiresUi": false,
+          "channels": [
+            "desktop",
+            "mcp"
+          ],
+          "description": "预检多份 .xlsx：返回每份文件的表头、行数、选中的工作表和定位到坐标的问题，全部一致时给出 planId。只读，不写文件。用户要把同表头的多个 Excel 合成一份、或不确定能不能合时先调它。文件要给绝对路径，最多 50 个，一批一次传完；不要自己补列、改表头或猜工作表名。",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "files": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": ".xlsx 绝对路径数组，顺序即合并顺序，第一个文件的表头作为基准"
+              },
+              "sheets": {
+                "type": "object",
+                "description": "可选：{文件绝对路径: 工作表名}；不传时用每个文件的第一个可见工作表"
+              }
+            },
+            "required": [
+              "files"
+            ]
+          }
+        },
+        {
+          "name": "excelmerge_merge",
+          "step": "merge",
+          "requiresUi": true,
+          "confirmation": "ui",
+          "channels": [
+            "desktop"
+          ],
+          "description": "在桌面端弹窗里选输出位置并确认后，把预检通过的 planId 汇总成新 .xlsx，原列后追加来源文件、工作表、行号，绝不覆盖输入文件。必须先用 excelmerge_preview 拿到 planId；用户在弹窗取消时返回 declined=true。输出文件已存在、扩展名不是 .xlsx、或源文件在预检后被改过，都会直接失败。",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "planId": {
+                "type": "string",
+                "description": "excelmerge_preview 返回的 planId，只在本次桌面会话内有效"
+              },
+              "output": {
+                "type": "string",
+                "description": "可选：建议的输出 .xlsx 绝对路径，用户可在弹窗里改"
+              },
+              "purpose": {
+                "type": "string",
+                "description": "可选：一句话说明这次汇总的目的，展示在弹窗里"
+              }
+            },
+            "required": [
+              "planId"
+            ]
+          }
+        },
+        {
+          "name": "excelmerge_merge_confirm",
+          "step": "merge",
+          "requiresUi": false,
+          "confirmation": "explicit",
+          "channels": [
+            "mcp"
+          ],
+          "description": "同 excelmerge_merge，但走 MCP 无界面通道：第一次不带 confirmId 会生成确认页，返回 NEED_CONFIRM 与 confirmUrl；用户批准后带同一个 confirmId 再调一次才真正写文件。planId 只在 MCP 进程内有效，不要拿桌面端的 planId 来用。输出必须是还不存在的 .xlsx 绝对路径。",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "planId": {
+                "type": "string",
+                "description": "excelmerge_preview 在 MCP 侧返回的 planId"
+              },
+              "output": {
+                "type": "string",
+                "description": "输出 .xlsx 绝对路径，必须不存在"
+              },
+              "purpose": {
+                "type": "string",
+                "description": "可选：一句话说明这次汇总的目的，展示在确认页上"
+              },
+              "confirmId": {
+                "type": "string",
+                "description": "第一轮返回的确认单 ID；批准后再带它调用"
+              }
+            },
+            "required": [
+              "planId",
+              "output"
+            ]
+          }
+        }
+      ]
     }
   ]
 }

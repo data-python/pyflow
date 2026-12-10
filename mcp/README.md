@@ -100,9 +100,18 @@ macOS（`.app` 里的主二进制，**要带 `--mcp`**）：
 | `desktop` | 桌面助手（DeepSeek function calling） | 只给 `channels` 含 `desktop` 的动作 |
 | `mcp` | 本服务、其他 agent | 只给 `channels` 含 `mcp` 的动作 |
 
-当前 mcp 通道 6 个工具：`sqlfill_scan`、`sqlfill_render`、`sqlfill_profiles`、`sqlfill_exec_confirm`、`rename_plan`、`json2csv_convert`。
+当前 mcp 通道 8 个工具：`sqlfill_scan`、`sqlfill_render`、`sqlfill_profiles`、`sqlfill_exec_confirm`、`rename_plan`、`json2csv_convert`、`excelmerge_preview`、`excelmerge_merge_confirm`。
 
 硬规则（`capabilities.validate()` 强制）：`requiresUi=true` 的动作不能进 `mcp` 通道——MCP 没有弹窗，不能假装能收集参数或二次确认。所以 `rename_collect` / `rename_apply` 只在桌面端；`rename_plan` 是给 MCP 的只读预览，返回对照表但**不回 planId**，因为 plan 存在进程内存里，跨进程用不了。
+
+## Excel 汇总
+
+同一表头的多个 `.xlsx` 合成一张（`pyapp/p92_excel_merge.py`，桌面端对应 92 号页面），MCP 侧两步：
+
+1. `excelmerge_preview`：只读预检，回 `planId`、合并后的列、总行数、每个文件的表头/行数，以及表头不一致、重复列、公式文本这类问题。
+2. `excelmerge_merge_confirm`：第一次调用不带 `confirmId`，建确认单并回 `NEED_CONFIRM` + `confirmUrl`；用户在确认页点批准后，带同一个 `confirmId` 再调才真正写文件，回输出路径与写入行数。
+
+`planId` 存在 MCP 进程内存里，和 `rename_plan` 同源限制：换进程就用不了，重新预检即可。确认单绑 `planId + output` 指纹，换输出路径会判 `mismatch` 并把确认单作废，避免「批的是 A 却写成 B」。非 SQL 的写操作走通用确认页（确认单带 `title`/`lines` 时渲染），不再借用 SQL 模板。
 
 ## 执行确认
 
