@@ -501,3 +501,20 @@ PYFLOW_LIVE_AI=1 PYFLOW_LIVE_MYSQL=1 PYFLOW_DEEPSEEK_KEY="$KEY" \
 2. **本机连接表里留了一条真实连接**（「ruoyi-boom 巡检库」，密码 AES-256-GCM 加密存 `~/.pyflow/sqlfill.sqlite3`）。
    这台是云主机上的测试环境，如不希望留存，在 SQL 填充页删掉即可。
 
+## 第十三步：桌面切目录，MCP 自动跟随（指针文件）
+
+问题：桌面端能切配置目录了，但 MCP 是独立进程，只认自己的 `PYFLOW_HOME`，切完不跟着走就两边读不同的库。
+
+做法：`~/.pyflow-current` 单行绝对路径。
+
+- `pyapp/p00_home.py`：`pointer_path()` / `read_pointer()` / `write_pointer()`；`set_home(value, persist=False)`、`reset(persist=False)`、`from_argv` 一律 `persist=True`，`switch()` 也写；`describe()` 多返回 `pointerPath` / `pointer`。
+- `persist` 默认 False 是给测试用的：`tests/python/conftest.py` 的 autouse fixture 每次 `set_home(tmp_path)`，默认写盘会把真实 `~/.pyflow-current` 指到已删的临时目录。
+- 复位时即使 `persist=False` 也清指针——否则 MCP 还停在上一套目录。
+- `mcp/pyflow/exec/profiles.js`：`pyflowHome(base = homedir())`，`PYFLOW_HOME` > 指针 > `~/.pyflow`；`base` 可注入，测试不靠改 `process.env.HOME`（vitest 下 `os.homedir()` 读不到被替换的 env）。
+- 设置页「配置目录」卡片多一行显示 MCP 指针状态，文案从「要把 PYFLOW_HOME 指过去」改成「MCP 会自动跟过来，PYFLOW_HOME 只作临时覆盖」。
+
+验证（真机）：切到 `/tmp/pyflow-home-b` → MCP 无环境变量读到 `MCP home: /tmp/pyflow-home-b`、`sqlfill_profiles` 回 0 条；复位 → 指针文件消失，MCP 回 `/home/user/.pyflow`、读到 2 条。
+
+测试：`test_home.py` 15 条（新增 5 条指针）、`mcp-profiles.test.js` 17 条（新增 4 条）、`settings-page.test.js` 6 条（新增 1 条）。
+
+代价（已知）：指针是全局单值，同时跑多套配置会互相覆盖。要并行就在 `PYFLOW_HOME` 里显式指定，环境变量优先于指针。

@@ -1,10 +1,10 @@
 import { createCipheriv, randomBytes } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
-import { listProfiles, readMasterKey, resolveProfile } from '../../mcp/pyflow/exec/profiles.js'
+import { listProfiles, pyflowHome, readMasterKey, resolveProfile } from '../../mcp/pyflow/exec/profiles.js'
 
 const KEY = Buffer.alloc(32, 7)
 const AAD = 'pyflow.ai.settings.v1'
@@ -163,5 +163,59 @@ describe('本机连接复用：解析 profile', () => {
     expect(result.profiles[0]).toMatchObject({ id: 'p1', name: '本地验证库', host: '127.0.0.1' })
     expect(JSON.stringify(result)).not.toContain('secret-pass')
     expect(JSON.stringify(result)).not.toContain('v1:')
+  })
+})
+
+describe('配置目录指针', () => {
+  const makeBase = () => {
+    const base = mkdtempSync(path.join(tmpdir(), 'pyflow-pointer-'))
+    homes.push(base)
+    return base
+  }
+  const withoutEnv = (fn) => {
+    const previous = process.env.PYFLOW_HOME
+    delete process.env.PYFLOW_HOME
+    try {
+      return fn()
+    } finally {
+      if (previous !== undefined) process.env.PYFLOW_HOME = previous
+    }
+  }
+
+  it('没有指针时用 ~/.pyflow', () => {
+    withoutEnv(() => {
+      const base = makeBase()
+      expect(pyflowHome(base)).toBe(path.join(base, '.pyflow'))
+    })
+  })
+
+  it('读桌面写的指针，跟着切目录', () => {
+    withoutEnv(() => {
+      const base = makeBase()
+      const target = path.join(base, 'alt')
+      writeFileSync(path.join(base, '.pyflow-current'), `${target}\n`)
+      expect(pyflowHome(base)).toBe(target)
+    })
+  })
+
+  it('PYFLOW_HOME 优先于指针', () => {
+    const base = makeBase()
+    writeFileSync(path.join(base, '.pyflow-current'), path.join(base, 'alt'))
+    const previous = process.env.PYFLOW_HOME
+    process.env.PYFLOW_HOME = path.join(base, 'env-home')
+    try {
+      expect(pyflowHome(base)).toBe(path.join(base, 'env-home'))
+    } finally {
+      if (previous === undefined) delete process.env.PYFLOW_HOME
+      else process.env.PYFLOW_HOME = previous
+    }
+  })
+
+  it('指针是相对路径时当没有', () => {
+    withoutEnv(() => {
+      const base = makeBase()
+      writeFileSync(path.join(base, '.pyflow-current'), 'relative/x\n')
+      expect(pyflowHome(base)).toBe(path.join(base, '.pyflow'))
+    })
   })
 })

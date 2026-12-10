@@ -15,8 +15,26 @@ const TABLE = 'mysql_conns'
 // node:sqlite 是 Node 内置模块，用 createRequire 拿，避免被 Vite/Vitest 当依赖内联
 const nativeRequire = createRequire(import.meta.url)
 
-export function pyflowHome() {
-  return process.env.PYFLOW_HOME || path.join(homedir(), '.pyflow')
+// 桌面切换配置目录时写这个指针（位置本身不随 home 变），MCP 靠它跟过去
+const POINTER_FILE = '.pyflow-current'
+const MAX_POINTER_CHARS = 4096
+
+
+function readPointer(base) {
+  try {
+    const raw = readFileSync(path.join(base, POINTER_FILE), 'utf8').slice(0, MAX_POINTER_CHARS).trim()
+    if (!raw || !path.isAbsolute(raw)) return ''
+    return raw
+  } catch {
+    return ''
+  }
+}
+
+
+export function pyflowHome(base = homedir()) {
+  const env = process.env.PYFLOW_HOME
+  if (env) return env
+  return readPointer(base) || path.join(base, '.pyflow')
 }
 
 function unreadable(message) {

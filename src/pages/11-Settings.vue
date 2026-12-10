@@ -73,7 +73,7 @@
 
       <div class="settings-note">
         <p>AI key、MySQL 连接、SQL 页签、重命名日志都在这个目录下，换目录就是换一整套配置。</p>
-        <p>MCP 读的是同一份数据：切换后要把它那边的 PYFLOW_HOME 指到同一路径再启动，否则两边各看各的库。</p>
+        <p>MCP 和桌面读同一份数据：切换会写一个指针文件，MCP 重启后自动跟过来；要临时覆盖再用 PYFLOW_HOME。</p>
       </div>
 
       <div class="home-row">
@@ -83,6 +83,9 @@
       </div>
       <div class="field-hint">
         当前 {{ homeInfo.path }}；默认 {{ homeInfo.defaultPath }}<template v-if="homeInfo.envPath">，环境变量 {{ homeInfo.envPath }}</template>
+      </div>
+      <div class="field-hint">
+        MCP 指针 {{ homeInfo.pointer || '未写入，走默认位置' }}<template v-if="homeInfo.pointerPath">（{{ homeInfo.pointerPath }}）</template>
       </div>
     </Card>
   </div>
@@ -112,7 +115,7 @@ const checking = ref(true)
 const saving = ref(false)
 const clearing = ref(false)
 
-const homeInfo = reactive({ path: '', source: 'default', defaultPath: '', envPath: '', writable: true })
+const homeInfo = reactive({ path: '', source: 'default', defaultPath: '', envPath: '', pointerPath: '', pointer: '', writable: true })
 const homeForm = reactive({ path: '' })
 const homeSaving = ref(false)
 
@@ -130,6 +133,8 @@ const applyHome = (data) => {
   homeInfo.source = data.source || 'default'
   homeInfo.defaultPath = data.defaultPath || ''
   homeInfo.envPath = data.envPath || ''
+  homeInfo.pointerPath = data.pointerPath || ''
+  homeInfo.pointer = data.pointer || ''
   homeInfo.writable = data.writable !== false
   homeForm.path = homeInfo.path
 }

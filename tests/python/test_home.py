@@ -99,3 +99,49 @@ def test_argv_home_forms():
     assert p00_home.from_argv(['main.py', '--dev', '--home', '/tmp/h2']) == '/tmp/h2'
     p00_home.reset()
     assert p00_home.from_argv(['main.py', '--home']) == ''
+
+
+def test_pointer_only_written_when_persisting(tmp_path, monkeypatch):
+    monkeypatch.setenv('HOME', str(tmp_path))
+    p00_home.set_home(str(tmp_path / 'a'))
+    assert p00_home.read_pointer() == ''
+    assert not os.path.exists(p00_home.pointer_path())
+
+    p00_home.set_home(str(tmp_path / 'b'), persist=True)
+    assert p00_home.read_pointer() == str(tmp_path / 'b')
+    assert os.path.exists(p00_home.pointer_path())
+
+
+def test_reset_clears_pointer(tmp_path, monkeypatch):
+    monkeypatch.setenv('HOME', str(tmp_path))
+    p00_home.set_home(str(tmp_path / 'a'), persist=True)
+    assert p00_home.read_pointer()
+    p00_home.reset()
+    assert p00_home.read_pointer() == ''
+    assert not os.path.exists(p00_home.pointer_path())
+
+
+def test_pointer_ignores_relative_and_empty(tmp_path, monkeypatch):
+    monkeypatch.setenv('HOME', str(tmp_path))
+    target = p00_home.pointer_path()
+    os.makedirs(os.path.dirname(target), exist_ok=True)
+    for content in ('relative/x\n', '\n', ''):
+        with open(target, 'w', encoding='utf-8') as handle:
+            handle.write(content)
+        assert p00_home.read_pointer() == ''
+
+
+def test_describe_reports_pointer(tmp_path, monkeypatch):
+    monkeypatch.setenv('HOME', str(tmp_path))
+    p00_home.set_home(str(tmp_path / 'a'), persist=True)
+    info = p00_home.describe()
+    assert info['pointer'] == str(tmp_path / 'a')
+    assert info['pointerPath'] == p00_home.pointer_path()
+    p00_home.reset(persist=True)
+
+
+def test_argv_persists_pointer(tmp_path, monkeypatch):
+    monkeypatch.setenv('HOME', str(tmp_path))
+    assert p00_home.from_argv(['main.py', f'--home={tmp_path / "c"}']) == str(tmp_path / 'c')
+    assert p00_home.read_pointer() == str(tmp_path / 'c')
+    p00_home.reset(persist=True)

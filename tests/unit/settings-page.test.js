@@ -150,6 +150,33 @@ describe('Settings 页面', () => {
     expect(wrapper.text()).toContain('本进程切换')
   })
 
+  it('配置目录：显示 MCP 指针，没写时说明走默认', async () => {
+    window.pywebview = {
+      api: {
+        aiConfigStatus: vi.fn(async () => ({ ok: true, configured: false, keySource: 'none' })),
+        aiConfigSave: vi.fn(),
+        aiConfigClear: vi.fn(),
+        homeInfo: vi.fn(async () => ({
+          ok: true,
+          path: '/home/u/alt',
+          source: 'runtime',
+          defaultPath: '/home/u/.pyflow',
+          envPath: '',
+          pointerPath: '/home/u/.pyflow-current',
+          pointer: '/home/u/alt',
+          writable: true,
+        })),
+        homeSet: vi.fn(),
+        homeReset: vi.fn(),
+      },
+    }
+
+    const wrapper = mountSettings()
+    await flushPromises()
+    expect(wrapper.text()).toContain('/home/u/.pyflow-current')
+    expect(wrapper.text()).toContain('/home/u/alt')
+  })
+
   it('配置目录：切换失败时提示，不动当前路径', async () => {
     window.pywebview = {
       api: {
