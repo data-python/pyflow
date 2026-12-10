@@ -342,4 +342,4 @@ pyapp/
 | 远程插件市场（`pyflow-plugins` 仓库 + Pages） | 已建，2 个插件在线（`demo-json2csv`、`json-merge`），五路径实测 200 |
 | 远程索引（`index.json` 拉清单） | 已做，搜索接入未做 |
 | 裁剪器 / 工具生成器 | 未做 |
-| 文档站内容对齐新定位 | 未做，`docs-pyflow` 的 `introduction.md` 还是早期口径 |
+| 文档站内容对齐新定位 | 已做。首页/介绍/架构改成"造工具的底座"口径，新增 `guide/plugins.md`（manifest、能力表、拒绝码、最小插件、两条硬规矩、未就绪项），发布脚本 `docs-pyflow/publish.mjs` |
