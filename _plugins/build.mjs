@@ -113,6 +113,64 @@ async function main() {
 
   await writeFile(join(OUT, 'index.json'), `${JSON.stringify(index, null, 2)}\n`, 'utf8')
 
+  /**
+   * 站点首页。这不是给壳用的（壳只读 index.json），是给人看的：
+   * 打开 Pages 地址至少能确认站是活的，还能点进单个插件。
+   * 用内联样式，不引任何依赖 —— 这一页不该是另一个需要维护的构建产物。
+   */
+  const cards = index.plugins
+    .map(
+      (p) => `      <a class="card" href="./${p.id}/">
+        <span class="name">${p.name}</span>
+        <span class="meta">${p.id} · v${p.version} · ${p.trust === 'official' ? '官方' : '社区'}</span>
+        <span class="desc">${p.description || ''}</span>
+      </a>`,
+    )
+    .join('\n')
+
+  await writeFile(
+    join(OUT, 'index.html'),
+    `<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PyFlow 插件站</title>
+<style>
+  :root { color-scheme: light dark; }
+  body {
+    margin: 0; padding: 40px 24px; max-width: 720px; margin-inline: auto;
+    font: 14px/1.7 -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+    color: #1d2129; background: #fff;
+  }
+  @media (prefers-color-scheme: dark) { body { color: #e5e6eb; background: #17171a; } }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  .lead { color: #86909c; font-size: 13px; margin: 0 0 24px; }
+  .card {
+    display: block; padding: 14px 16px; margin-bottom: 10px;
+    border: 1px solid #e5e6eb; border-radius: 8px;
+    text-decoration: none; color: inherit;
+  }
+  @media (prefers-color-scheme: dark) { .card { border-color: #2e2e32; } }
+  .card:hover { border-color: #165dff; }
+  .name { display: block; font-weight: 600; }
+  .meta { display: block; color: #86909c; font-size: 12px; }
+  .desc { display: block; color: #86909c; font-size: 12px; margin-top: 4px; }
+  code { font-family: ui-monospace, Consolas, monospace; }
+</style>
+</head>
+<body>
+  <h1>PyFlow 插件站</h1>
+  <p class="lead">
+    壳从这里拉 <a href="./index.json">index.json</a> 拿插件清单。改插件只需重新发布这一站，不用重新打包壳。
+  </p>
+${cards}
+</body>
+</html>
+`,
+    'utf8',
+  )
+
   // Pages 默认跑 Jekyll，下划线开头的文件会被吞掉；.nojekyll 直接关掉
   await writeFile(join(OUT, '.nojekyll'), '', 'utf8')
 
