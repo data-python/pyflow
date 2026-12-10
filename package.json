@@ -45,19 +45,14 @@
     "build:linux": "./pyenv/bin/pyinstaller --clean --distpath build --workpath build/.tmp ./pyapp/spec/linux.spec",
     "build:folder": "shx rm -rf build && vite build && .\\pyenv\\Scripts\\pyinstaller --clean --distpath build --workpath build\\.tmp .\\pyapp\\spec\\windows-folder.spec",
     "ui:libs": "node scripts/ui-scan.mjs",
-    "mcp:pyflow": "node mcp/pyflow/server.js",
-    "mcp:sqlfill": "node mcp/sqlfill/server.js",
-    "mcp:sqlfill:pilot": "node mcp/sqlfill/pilot-deepseek.js"
+    "mcp": "python3 pyapp/p30_mcp.py"
   },
   "dependencies": {
-    "@modelcontextprotocol/sdk": "1.32.2",
     "ali-oss": "6.23.0",
     "element-plus-x": "1.1.11",
     "moment": "2.31.0",
     "monaco-editor": "0.58.0",
-    "mysql2": "3.15.2",
     "nanoid": "6.0.2",
-    "openai": "7.71.0",
     "v-viewer": "5.0.0",
     "vditor": "4.0.1",
     "viewerjs": "1.15.2",

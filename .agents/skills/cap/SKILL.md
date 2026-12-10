@@ -151,22 +151,22 @@ const askXxx = (payload) => xxxBridge.ask({ sql: String(payload?.sql || '') })
 
 ## 6. 挂 MCP（只在动作声明了 mcp 通道时）
 
-`mcp/pyflow/handlers.js` 加同名方法：
+MCP 服务是 Python（`pyapp/p30_mcp.py`），工具清单直接从 `capabilities.py` 生成，**不用注册、不用写 schema**。只要在能力里给 action 加上 `'channels': ['mcp']`，它下次启动就出现在 `tools/list` 里。
 
-```js
-async xxx_run(args = {}) {
-  const result = await someExecTool.xxx_run(args)
-  return result                        // 已经是对象就直传
-},
+需要做的是实现：在 `CapabilityTool.dispatch` 的 `table` 里加一行，指向一个直接 import 后台引擎的方法。
+
+```python
+def xxx_run(self, args):
+    if not args.get('path'):
+        return {'ok': False, 'code': 'INVALID_INPUT', 'message': 'path 不能为空'}
+    return p9x_engine.run({'path': args['path']})   # 引擎返回什么就回什么，别包一层
 ```
 
-如果复用桌面的 handler，它返回的是 JSON 字符串，要转：
+三条纪律：
 
-```js
-const parsed = JSON.parse(result.content)
-```
-
-`mcp/pyflow/server.js` 不用改——工具清单从 `contract.json` 的 `channels` 自动生成，`annotations` 从 step 的 `readOnly` 推。
+- **不在 MCP 侧重写引擎**。能 `import` 就 `import`；前端独有的（浏览器实时渲染那类）走 `mcp/bridge/` 的子进程桥，仓库里始终只有一份实现。
+- 写操作必须两阶段：第一次返回 `NEED_CONFIRM` + `confirmUrl`（`ConfirmServer` 起本地页），带 `confirmId` 二次调用才执行。参考 `sqlfill_exec_confirm`。
+- 只读动作可以一步到位（如 `rename_plan`），但别回跨进程用不了的句柄（比如内存里的 planId），否则模型会拿它去别处执行然后失败。
 
 ## 7. 自检
 
@@ -188,7 +188,7 @@ npx vite build
 2. handler 语义：`tests/unit/<id>-actions.test.js`，覆盖入参非法、无弹框 `NO_UI`、用户取消 `DECLINED`、正常返回截断标记。
 3. 完整链路：组件级测弹框开关与结果回传，或 Playwright 一条真人流程。
 
-MCP 侧动过就补 `tests/unit/mcp-pyflow.test.js` 的工具清单断言。
+MCP 侧动过就补 `tests/python/test_mcp.py`：工具清单、确认单状态机、页面渲染，改执行路径的加一条 stdio 端到端。
 
 ## 硬门槛（validate 会拦，别等 CI 才知）
 
@@ -218,4 +218,4 @@ MCP 侧动过就补 `tests/unit/mcp-pyflow.test.js` 的工具清单断言。
 - 纯计算：`src/core/json2csvActions.js`（49 行，最短）
 - 收集弹框：`src/core/sqlfillActions.js` + `src/components/CollectDialog.vue`
 - 执行确认：`src/core/sqlfillActions.js` 的 `sqlfill_exec` + `src/components/ExecDialog.vue` + `createConfirmGate`
-- MCP 显式确认：`mcp/pyflow/exec/index.js` 的 `sqlfill_exec_confirm` + `store.js` + `page.js` + `server.js`
+- MCP 显式确认：`pyapp/p30_mcp.py` 的 `sqlfill_exec_confirm` + `ConfirmStore` + `ConfirmServer`（本地 `http.server`）

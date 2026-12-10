@@ -565,3 +565,45 @@ PYFLOW_LIVE_AI=1 PYFLOW_LIVE_MYSQL=1 PYFLOW_DEEPSEEK_KEY="$KEY" \
 
 远端是生产库，全程只跑只读查询，没碰写。
 
+
+## 十七、MCP 从 Node 整体切到 Python
+
+**起因**：用户问「Python 就没有 MCP 框架吗，必须用 Node 进程」。上一条我答错了——MCP 是协议，官方同时出 TypeScript 和 Python SDK，`pip install mcp` 现在默认 2.x（`FastMCP` 在 2.x 改名 `MCPServer`）。这个仓库用 Node 是历史选择，不是约束。
+
+**切之前先量了一遍，发现不能粗暴全切**：
+
+| 层 | 实现 | 规模 | 能不能搬 |
+| --- | --- | --- | --- |
+| 动态 SQL 解析 | `src/pages/sqlDynamic.js` + `sqlFill.js` | 1327 行 | 不能：`SqlFillPanel.vue` 用 `computed` 每次输入同步重算，是浏览器实时渲染器 |
+| MySQL 执行 | `pyapp/p22_mysql_exec.py` | 已有 | 本来就在 Python |
+| 执行（Node 侧） | `mcp/pyflow/exec/` | 约 900 行 | 是上面那份的重复实现，该删 |
+| 确认页 | `mcp/pyflow/exec/page.js` + `server.js` | 257 行 | Node 独有，要重写 |
+
+所以定的是：**MCP 进程改成 Python，执行/改名/密钥直接 import 引擎；只有解析这一处走 Node 子进程桥**。这样两份解析引擎不会出现，重复的 900 行也能删掉。
+
+**实现**（`pyapp/p30_mcp.py`，约 700 行）：
+
+- 用官方 SDK 的低层 `Server`（不是 `MCPServer`），因为工具 schema 必须原样来自 `capabilities.py`，不能让函数签名反推。
+- `Server(..., on_list_tools=, on_call_tool=, on_list_resources=, on_read_resource=)`，v2 直接收回调，比 v1 的装饰器省事。
+- `ConfirmStore`：内存、绑 SQL + 目标指纹、一次性、5 分钟 TTL、上限 20。
+- `ConfirmServer`：`ThreadingHTTPServer` 绑 `127.0.0.1:0`，只在第一次需要确认页时启动。
+- 确认页 HTML 从 `page.js` 原样移植，CSP、深色模式、写操作警告都在。
+- 执行：`sqlfill_exec_confirm` → `p22_mysql_exec.execute`，**`profile` 要转成 `profileId`**（`_resolve` 只认这个键），`connection` 要摊平到顶层（不是嵌套对象）。
+- 摘要把 `columns: [{name}]` 转成字符串数组，和原 Node 返回格式对齐。
+- `json2csv_convert` 直接在 Python 重写（83 行 JS，逻辑简单），顺带修了一个移植 bug：表头 join 写死了逗号，`;` 分隔符不生效。
+
+**新给 MCP 的工具**：`rename_plan`（只读预览）。Python 直接 import `p91_rename.plan`，不用重写模板引擎——上轮就是因为 Node 调不到 Python 才撤掉的。返回值刻意**不回 planId**：plan 存在进程内存，跨进程用不了，回了模型会拿它去桌面执行然后失败。mcp 通道从 5 个工具变 6 个。
+
+**删除**：`mcp/pyflow/`（8 个文件 1392 行）、`mcp/sqlfill/`（3 个文件）、6 个 JS 测试文件；`package.json` 去掉 `mysql2`、`@modelcontextprotocol/sdk`、`openai` 三个依赖（只剩 bridge 用的 `node`）。
+
+**顺手捡到的收益**：Windows DPAPI 不再需要在 Node 里调 PowerShell 了——`p22_mysql_exec._seal/_open` 走的是 `p11_ai_settings` 的 ctypes 实现，跟桌面端同一份，上一轮那 251 行 `profiles.js` 连同它的 PowerShell 子进程一起删掉。
+
+**验证**：
+
+- Python `349 passed | 4 skipped`（新增 `tests/python/test_mcp.py` 33 条）
+- 前端 `37 files / 615 passed`（原 44/694，删的是 MCP 那批）
+- 契约快照一致，`vite build` 通过
+- 真机：确认页 GET 3926B 含 SQL → POST 批准 → 带 `confirmId` 执行回 `8.0.46`；拒绝回 `CONFIRM_DENIED`；重放回 `CONFIRM_USED`
+- 协议级：用官方 `ClientSession` 起子进程走完 initialize / tools/list / tools/call / resources/read
+
+**没做的**：`pyflow --mcp` 只在带控制台的构建里能用。Windows/macOS 正式包是 `console=False`，没有可用 stdout，MCP 目前仍从源码树用 Python 起。要发给终端用户得单独打一个 console 版入口。

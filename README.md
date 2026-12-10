@@ -84,12 +84,12 @@ pnpm run init
 能力契约可以在不启动桌面的情况下通过 MCP 调用，供 AI 对话框、其他 agent 或脚本复用：
 
 ```bash
-pnpm mcp:pyflow         # 通用 stdio server：sqlfill_scan / sqlfill_render / json2csv_convert
-pnpm mcp:sqlfill        # 兼容入口：只含 sqlfill 两个工具
-pnpm mcp:sqlfill:pilot  # DeepSeek 试点，需要 DEEPSEEK_API_KEY
+pyenv/bin/python pyapp/p30_mcp.py    # 通用 stdio server，工具清单从契约生成
 ```
 
-工具清单与参数 schema 从 `pyapp/capabilities.py` 导出（`mcp/contract.json`），服务端不手写第二份；工具只读，不连库、不执行 SQL、不读文件。通道规则、错误码、客户端配置与扩展步骤见 [mcp/README.md](mcp/README.md)。
+服务是 Python 写的（`pyapp/p30_mcp.py`），执行、改名、密钥都直接 import 后台引擎，跟桌面端同一份代码，不在 MCP 侧另写一套。唯一例外是动态 SQL 解析：引擎在 `src/pages/sqlDynamic.js`，前端实时渲染绑着它，所以走 `mcp/bridge/sqlfill.mjs` 子进程复用同一份。
+
+执行类工具两阶段确认：先返回本地确认页地址，用户在浏览器批准后带 `confirmId` 再调才真正执行。通道规则、客户端配置见 [mcp/README.md](mcp/README.md)。
 
 # 测试 @test
 

@@ -11,13 +11,20 @@ import os
 import sys
 import time
 
-import webview
-from webview.dom import DOMEventHandler
-
 import p00_home
 
 # 必须在 import api 之前：tinydb 这类模块一导入就会按当前根目录建文件
 p00_home.from_argv(sys.argv)
+
+# MCP 服务走 stdio，不能拉 GUI：必须在 import webview / api 之前分流，
+# 否则客户端刚连上就先弹一个窗口，stdout 也会被 GUI 日志污染。
+if '--mcp' in sys.argv:
+    import p30_mcp
+    p30_mcp.main()
+    sys.exit(0)
+
+import webview
+from webview.dom import DOMEventHandler
 
 from api import API
 from config import Config

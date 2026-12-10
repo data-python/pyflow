@@ -295,6 +295,50 @@ CAPABILITIES = [
                 },
             },
             {
+                'name': 'rename_plan',
+                'step': 'preview',
+                'requiresUi': False,
+                'channels': ['mcp'],
+                'description': (
+                    '只读预览：按模板给一批文件算新名字并检查冲突，不碰磁盘。'
+                    '返回新旧名对照（最多 20 条）与冲突错误，供用户确认方案是否可行。'
+                    '真正的改名只能由用户在桌面端确认执行，MCP 侧永远不落盘。'
+                    '模板支持 {name} {seq} {seq:3} {date} {date:YYYY-MM} {parent}。'
+                ),
+                'parameters': {
+                    'type': 'object',
+                    'properties': {
+                        'paths': {
+                            'type': 'array',
+                            'items': {'type': 'string'},
+                            'description': '要改名的文件绝对路径列表',
+                        },
+                        'template': {
+                            'type': 'string',
+                            'description': '可选：命名模板，支持 {name} {seq} {seq:3} {date} {date:YYYY-MM} {parent}',
+                        },
+                        'seqStart': {
+                            'type': 'integer',
+                            'description': '可选：序号起点，默认 1',
+                        },
+                        'seqStep': {
+                            'type': 'integer',
+                            'description': '可选：序号步长，默认 1',
+                        },
+                        'trim': {
+                            'type': 'boolean',
+                            'description': '可选：是否去掉文件名首尾空格，默认 true',
+                        },
+                        'case': {
+                            'type': 'string',
+                            'enum': ['none', 'lower', 'upper'],
+                            'description': '可选：大小写处理，默认 none',
+                        },
+                    },
+                    'required': ['paths'],
+                },
+            },
+            {
                 'name': 'rename_apply',
                 'step': 'execute',
                 'requiresUi': True,
