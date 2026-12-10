@@ -240,6 +240,152 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  # 分层验证：把 samples/ 整个删掉，还能不能打包、能不能起来。
+  #
+  # 这条本机验不了 —— 打 Qt6 需要 libxcb-cursor.so.0，开发容器里没有，
+  # 一定失败在 PyInstaller 那一步，所以只能放 CI。
+  #
+  # 验的是三件事：
+  #   1. 删掉后 API 还剩 57 个方法（core 的那些），降级是走 try/except 的
+  #   2. PyInstaller 不会因为 hiddenimports 里写着 samples.api_sample 而失败
+  #   3. 产物起得来，且日志里没有 samples 相关的导入错误
+  no-samples:
+    name: 无 samples 仍可打包启动
+    runs-on: ubuntu-22.04
+    timeout-minutes: 35
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: pnpm
+
+      - uses: actions/setup-python@v5
+        id: py
+        with:
+          python-version: '3.14'
+          cache: pip
+          cache-dependency-path: |
+            pyapp/requirements.txt
+            pyapp/requirements-handright.txt
+
+      - name: 安装前端依赖
+        run: pnpm install --frozen-lockfile
+
+      - name: 建 pyenv 并安装 Python 依赖
+        run: node scripts/init-python.mjs
+        env:
+          PYFLOW_PYTHON: ${{ steps.py.outputs.python-path }}
+
+      - name: 安装 Linux 运行库（Qt6 xcb 插件依赖）
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libxcb-cursor0
+
+      - name: 删掉示例层并检查降级
+        shell: bash
+        run: |
+          set -euo pipefail
+          mv pyapp/samples /tmp/removed-samples
+          test ! -d pyapp/samples
+          echo "已移除。剩下："
+          ls pyapp/core
+
+          ./pyenv/bin/python - <<'PY'
+          import sys
+          # api.py 内部是顶层导入（from core.api_core import ApiCore），
+          # 所以根是 pyapp/ 而不是仓库根 —— 这里必须照着它来，
+          # 否则在 CI 里会先因为找不到 core 而失败，看起来像降级有问题。
+          sys.path.insert(0, 'pyapp')
+          from api import API
+
+          names = [n for n in dir(API) if not n.startswith('_') and callable(getattr(API, n))]
+          print(f'API 方法数：{len(names)}')
+
+          # 89 是 core 57 + sample 32。删掉示例后应该只剩 core 那批。
+          if not 50 <= len(names) <= 70:
+              print('方法数不对，降级没生效或拆错了')
+              sys.exit(1)
+
+          # 抽查几个只可能在 core 里的方法
+          for must in ('makeDir', 'writeFile', 'openFolder', 'listCapabilities'):
+              if must not in names:
+                  print(f'core 方法缺失：{must}')
+                  sys.exit(1)
+          print('降级正常')
+          PY
+
+      - name: 打包
+        run: pnpm run build
+
+      - name: 确认产物里没有 samples
+        shell: bash
+        run: |
+          set -euo pipefail
+          # 只找目录名正好是 samples 的。不用 *samples* 通配 —— PyInstaller 产物里
+          # 别的库可能带同名目录，匹配宽了会误报。
+          # 纯 Python 模块默认进 PYZ 包，这里查不到属正常；查得到说明真的被打进去了。
+          if find build -type d -name 'samples' | head -5 | grep -q .; then
+            echo "产物里还有 samples 目录："
+            find build -type d -name 'samples' | head -10
+            exit 1
+          fi
+          echo "干净"
+
+      - name: 启动冒烟
+        shell: bash
+        run: |
+          set +e
+
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb libnss3 libxkbcommon-x11-0 libgbm1 \
+            libxdamage1 libxcomposite1 libxrandr2 libxtst6 libcups2 libegl1 libopengl0 \
+            libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-render-util0 \
+            libxcb-shape0 libxcb-xinerama0 libxcb-xkb1 libasound2 libxcb-cursor0
+
+          APP=$(find build -maxdepth 2 -type f -name 'pyflow-*' -perm -u+x | head -1)
+          echo "app=$APP"
+          if [ -z "$APP" ]; then echo "没找到可执行文件"; exit 1; fi
+
+          xvfb-run -a -s "-screen 0 1440x900x24" "$APP" > /tmp/app.log 2>&1 &
+          sleep 10
+
+          PORT=""
+          for i in $(seq 1 45); do
+            PORT=$(ss -ltnp 2>/dev/null | grep 'pyflow-' | sed -E 's/.*:([0-9]+) .*/\1/' | head -1)
+            if [ -n "$PORT" ]; then break; fi
+            sleep 2
+          done
+          echo "port=$PORT"
+
+          fail=0
+          if [ -z "$PORT" ]; then
+            echo "应用没起来"
+            fail=1
+          else
+            code=$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$PORT/index.html")
+            echo "index.html -> $code"
+            if [ "$code" != "200" ]; then fail=1; fi
+          fi
+
+          # 降级走的是 try/except，正常不该在日志里留下导入错误
+          if grep -qE "No module named '?(pyapp\.)?samples" /tmp/app.log; then
+            echo "日志里有 samples 导入失败："
+            grep -nE "samples" /tmp/app.log | head -10
+            fail=1
+          fi
+
+          if [ "$fail" != "0" ]; then
+            echo "=== app.log ==="
+            tail -50 /tmp/app.log
+          fi
+          pkill -f "build/pyflow-.*/pyflow-" 2>/dev/null || true
+          exit $fail
+
   release:
     name: release (${{ github.ref_name }})
     needs: build
