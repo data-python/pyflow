@@ -18,6 +18,15 @@ const PRIMITIVES = {
   'fs.pickFiles': () => api().openFiles(),
   'fs.openPath': (args) => api().openPath(args.path),
   'fs.saveFile': (args) => api().saveFile(args.defaultName ?? '', args.fileTypes ?? null),
+  // 读文本给插件用。判断放在读完以后，是因为 readContent 没有"先问大小"的入口；
+  // 二进制大文件不走这条路 —— 插件要处理那种文件就让壳去做，别把内存搬来搬去。
+  'fs.readFile': async (args) => {
+    const text = await api().readContent(args.path)
+    if (typeof text === 'string' && text.length > 2 * 1024 * 1024) {
+      throw new Error('文件超过 2MB，插件侧不适合整块读入')
+    }
+    return text
+  },
   // 写文本。设上限是因为内容要跨一层消息通道，几十兆的表格会把窗口卡死；
   // 大文件应该由插件给出源路径，走 fs.* 让壳自己读，而不是把内容搬过来。
   'fs.writeFile': (args) => {

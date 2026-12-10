@@ -1,0 +1,114 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>JSON 合并 · PyFlow 插件</title>
+    <style>
+      :root {
+        --bg: #fff;
+        --fg: #1d2129;
+        --muted: #86909c;
+        --line: #e5e6eb;
+        --accent: #165dff;
+        --danger: #f53f3f;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #17171a;
+          --fg: #e5e6eb;
+          --muted: #86909c;
+          --line: #2e2e32;
+        }
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        padding: 16px;
+        background: var(--bg);
+        color: var(--fg);
+        font: 14px/1.6 -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+      }
+      h1 { margin: 0 0 4px; font-size: 16px; font-weight: 600; }
+      .hint { margin: 0 0 12px; color: var(--muted); font-size: 12px; }
+      .row { display: flex; gap: 8px; align-items: center; margin-bottom: 12px; }
+      button {
+        padding: 6px 14px;
+        border: 0;
+        border-radius: 6px;
+        background: var(--accent);
+        color: #fff;
+        font-size: 13px;
+        cursor: pointer;
+      }
+      button:disabled { opacity: 0.5; cursor: not-allowed; }
+      button.ghost {
+        background: transparent;
+        color: var(--fg);
+        border: 1px solid var(--line);
+      }
+      .status { margin-left: auto; color: var(--muted); font-size: 12px; }
+      .status.is-error { color: var(--danger); }
+      ul.files { list-style: none; margin: 0 0 12px; padding: 0; }
+      ul.files li {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 7px 10px;
+        margin-bottom: 4px;
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        font-size: 12px;
+      }
+      .file-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .file-count { color: var(--muted); }
+      .file-drop {
+        border: 0;
+        background: transparent;
+        color: var(--muted);
+        font-size: 16px;
+        line-height: 1;
+        cursor: pointer;
+      }
+      pre {
+        margin: 0;
+        padding: 10px;
+        max-height: 240px;
+        overflow: auto;
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        font: 12px/1.5 ui-monospace, Consolas, monospace;
+        white-space: pre;
+      }
+      .empty {
+        padding: 24px 0;
+        text-align: center;
+        color: var(--muted);
+        font-size: 12px;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>JSON 合并</h1>
+    <p class="hint">
+      挑几个 JSON 文件拼成一个数组。读文件和存盘都是壳干的活，插件只拿到路径。
+    </p>
+
+    <div class="row">
+      <button id="pick">选 JSON 文件</button>
+      <button id="clear" class="ghost" disabled>清空</button>
+      <span class="status" id="status">未选文件</span>
+    </div>
+
+    <ul class="files" id="list"></ul>
+    <div class="empty" id="empty">还没选文件</div>
+
+    <pre id="preview" hidden></pre>
+
+    <div class="row" style="margin-top: 12px">
+      <button id="save" disabled>合并并保存</button>
+    </div>
+
+    <script type="module" src="./main.js"></script>
+  </body>
+</html>
