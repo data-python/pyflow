@@ -182,3 +182,43 @@ describe('通用 MCP stdio 入口', () => {
     }
   })
 })
+
+describe('MCP 工具边界：桌面专用与 CSV 截断', () => {
+  it('sqlfill_exec 属于桌面通道，MCP 调用回 UNKNOWN_TOOL', async () => {
+    const { server, client } = await connect()
+    const result = await client.callTool({ name: 'sqlfill_exec', arguments: { sql: 'SELECT 1' } })
+    expect(result.isError).toBe(true)
+    expect(textOf(result).code).toBe('UNKNOWN_TOOL')
+    await client.close()
+    await server.close()
+  })
+
+  it('json2csv_convert 超 2400 字只回前段并标 csvTruncated', async () => {
+    const { server, client } = await connect()
+    const rows = Array.from({ length: 80 }, (_, index) => ({ id: index, name: `名字-${index}`, tag: 'x'.repeat(20) }))
+    const payload = textOf(await client.callTool({ name: 'json2csv_convert', arguments: { json: JSON.stringify(rows) } }))
+
+    expect(payload.ok).toBe(true)
+    expect(payload.csvChars).toBeGreaterThan(2400)
+    expect(payload.csvTruncated).toBe(true)
+    expect(payload.csv.endsWith('…')).toBe(true)
+    expect(payload.csv).toHaveLength(2401)
+    expect(payload.total).toBe(80)
+    await client.close()
+    await server.close()
+  })
+
+  it('json2csv_convert 支持自定义分隔符', async () => {
+    const { server, client } = await connect()
+    const payload = textOf(await client.callTool({
+      name: 'json2csv_convert',
+      arguments: { json: '[{"a":1,"b":2},{"a":3,"b":4}]', delimiter: '\t' },
+    }))
+
+    expect(payload.ok).toBe(true)
+    expect(payload.delimiter).toBe('\t')
+    expect(payload.csv).toBe('a\tb\r\n1\t2\r\n3\t4')
+    await client.close()
+    await server.close()
+  })
+})

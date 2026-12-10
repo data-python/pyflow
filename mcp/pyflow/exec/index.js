@@ -65,6 +65,33 @@ function execOnce(conn, sql) {
   })
 }
 
+// 认证失败等 fatal 状态下 mysql2 的 end 回调不会回来，不兜底就会把工具调用挂死。
+function closeQuietly(conn, timeoutMs = 1000) {
+  return new Promise((resolve) => {
+    let done = false
+    let timer = null
+    const finish = () => {
+      if (done) return
+      done = true
+      if (timer) clearTimeout(timer)
+      resolve()
+    }
+    timer = setTimeout(() => {
+      try {
+        conn.destroy()
+      } catch {
+        // 已经断开就什么也不做
+      }
+      finish()
+    }, timeoutMs)
+    try {
+      conn.end(finish)
+    } catch {
+      finish()
+    }
+  })
+}
+
 async function applySessionLimit(conn) {
   try {
     await execOnce(conn, SESSION_LIMIT_SQL)
@@ -119,7 +146,7 @@ export async function defaultRun({ connection, sql, kind }) {
     const message = code === 'TIMEOUT' ? `查询超过 ${QUERY_TIMEOUT_MS / 1000} 秒，已被终止` : raw
     return fail(code, message)
   } finally {
-    if (conn) await new Promise((resolve) => conn.end(() => resolve()))
+    if (conn) await closeQuietly(conn)
   }
 }
 
@@ -211,7 +238,12 @@ function summarize(result) {
     body = build(take)
   }
   if (JSON.stringify(body).length > SUMMARY_CHARS) {
-    body = { ...body, columns: body.columns.slice(0, 30), rows: [], rowsOmitted: all.length, truncated: true }
+    // 列名本身可能很长，30 个也能超上限，逐级再砍到 10、0
+    body = { ...body, rows: [], rowsOmitted: all.length, truncated: true }
+    for (const limit of [30, 10, 0]) {
+      body = { ...body, columns: body.columns.slice(0, limit) }
+      if (JSON.stringify(body).length <= SUMMARY_CHARS) break
+    }
   }
   return body
 }

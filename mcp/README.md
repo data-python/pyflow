@@ -165,6 +165,8 @@ MCP 层：
 | `TIMEOUT` | 建连或查询超时 |
 | `MYSQL_ERROR` | MySQL 返回的其他错误（表不存在、语法错误等） |
 
+认证失败、连接被拒这类握手期错误会立即返回，不等查询超时；收尾时 `end` 不回来也会在 1 秒内强拆连接，不会让工具调用挂住。
+
 业务层错误沿用引擎：`INVALID_VALUE`（缺参数/值非法）、`UNKNOWN_PARAM`（decisions/rows 引用了不存在的 key）、`UNSUPPORTED_TAG`、`UNSUPPORTED_PLACEHOLDER`、`RENDER_TIMEOUT`。`JSON`/CSV 侧：`INVALID_JSON`、`EMPTY_ARRAY`、`NO_COLUMNS`。
 
 工具结果统一为 `content[0].text` 的 JSON 字符串；`ok:false` 时带 `isError:true`。

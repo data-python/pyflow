@@ -371,3 +371,144 @@ describe('defaultRun 的服务端超时', () => {
     expect(result.code).toBe('TIMEOUT')
   })
 })
+
+describe('MCP 显式确认：README 承诺的边界', () => {
+  it('带不存在的 confirmId 返回 CONFIRM_NOT_FOUND', async () => {
+    const tool = makeTool({ runner: readRunner() })
+    const result = await tool.sqlfill_exec_confirm({ connection, sql: 'SELECT 1', confirmId: 'no-such-id' })
+    expect(result.ok).toBe(false)
+    expect(result.code).toBe('CONFIRM_NOT_FOUND')
+  })
+
+  it('确认页还没批准就带 confirmId 调用返回 CONFIRM_PENDING', async () => {
+    const runner = readRunner()
+    const tool = makeTool({ runner })
+    const first = await tool.sqlfill_exec_confirm({ connection, sql: 'SELECT 1' })
+    expect((await getPage(first.confirmUrl)).status).toBe(200)
+
+    const early = await tool.sqlfill_exec_confirm({ connection, sql: 'SELECT 1', confirmId: first.confirmId })
+    expect(early.code).toBe('CONFIRM_PENDING')
+    expect(runner.run).not.toHaveBeenCalled()
+  })
+
+  it('确认页把超过 8000 字的 SQL 截断展示', async () => {
+    const tool = makeTool({ runner: readRunner() })
+    const sql = `SELECT '${'a'.repeat(9000)}' /* TAIL-MARK */`
+    const first = await tool.sqlfill_exec_confirm({ connection, sql })
+    expect(first.code).toBe('NEED_CONFIRM')
+    const page = await getPage(first.confirmUrl)
+    expect(page.status).toBe(200)
+    expect(page.html).toContain('已截断')
+    expect(page.html).not.toContain('TAIL-MARK')
+    expect(page.html.length).toBeLessThan(20000)
+  })
+
+  it('POST 只接受 approve / deny，缺 decision 回 400', async () => {
+    const tool = makeTool({ runner: readRunner() })
+    const first = await tool.sqlfill_exec_confirm({ connection, sql: 'SELECT 1' })
+    const token = new URL(first.confirmUrl).searchParams.get('token')
+
+    const missing = await fetch(first.confirmUrl, {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ token }),
+    })
+    expect(missing.status).toBe(400)
+
+    const bogus = await fetch(first.confirmUrl, {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ token, decision: 'yes' }),
+    })
+    expect(bogus.status).toBe(400)
+
+    const stillPending = await tool.sqlfill_exec_confirm({ connection, sql: 'SELECT 1', confirmId: first.confirmId })
+    expect(stillPending.code).toBe('CONFIRM_PENDING')
+  })
+
+  it('宽表大格时把结果压到摘要上限，列截 30、样本清空', async () => {
+    const wideRunner = {
+      run: async () => ({
+        ok: true,
+        columns: Array.from({ length: 40 }, (_, index) => `col_${index}`),
+        rows: Array.from({ length: 10 }, () => Array.from({ length: 40 }, () => 'x'.repeat(200))),
+        rowCount: 10,
+        truncated: false,
+        applied: false,
+        affectedRows: 0,
+        changedRows: 0,
+        elapsedMs: 4,
+      }),
+    }
+    const tool = makeTool({ runner: wideRunner })
+    const first = await tool.sqlfill_exec_confirm({ connection, sql: 'SELECT * FROM wide' })
+    await decide(first.confirmUrl, 'approve')
+    const out = await tool.sqlfill_exec_confirm({ connection, sql: 'SELECT * FROM wide', confirmId: first.confirmId })
+
+    expect(out.ok).toBe(true)
+    expect(out.rows).toEqual([])
+    expect(out.truncated).toBe(true)
+    expect(out.rowsOmitted).toBe(10)
+    expect(JSON.stringify(out).length).toBeLessThanOrEqual(2800)
+  })
+
+  it('列名本身就超长时连列名也截到 30 个', async () => {
+    const longNameRunner = {
+      run: async () => ({
+        ok: true,
+        columns: Array.from({ length: 40 }, (_, index) => `col_${index}_${'n'.repeat(100)}`),
+        rows: [],
+        rowCount: 0,
+        truncated: false,
+        applied: false,
+        affectedRows: 0,
+        changedRows: 0,
+        elapsedMs: 2,
+      }),
+    }
+    const tool = makeTool({ runner: longNameRunner })
+    const first = await tool.sqlfill_exec_confirm({ connection, sql: 'SELECT * FROM long_names' })
+    await decide(first.confirmUrl, 'approve')
+    const out = await tool.sqlfill_exec_confirm({
+      connection,
+      sql: 'SELECT * FROM long_names',
+      confirmId: first.confirmId,
+    })
+
+    expect(out.columns.length).toBeLessThanOrEqual(30)
+    expect(out.columns.length).toBeGreaterThan(0)
+    expect(JSON.stringify(out).length).toBeLessThanOrEqual(2800)
+  })
+})
+
+describe('defaultRun 的连接收尾', () => {
+  it('认证失败且 end 不回调时仍返回 AUTH_FAILED，不挂死', async () => {
+    const conn = new EventEmitter()
+    conn.end = () => {}
+    conn.destroy = () => {
+      conn.destroyed = true
+    }
+    conn.query = (arg, cb) => {
+      if (typeof arg === 'string') {
+        const error = new Error("Access denied for user 'u'@'localhost'")
+        error.code = 'ER_ACCESS_DENIED_ERROR'
+        cb(error)
+        return undefined
+      }
+      throw new Error('不该走到流式读取')
+    }
+    mysqlStub.factory = () => conn
+
+    const startedAt = Date.now()
+    const result = await defaultRun({
+      connection: { host: '127.0.0.1', port: 3306, user: 'u', password: 'bad', database: 'd' },
+      sql: 'SELECT 1',
+      kind: 'read',
+    })
+
+    expect(result.ok).toBe(false)
+    expect(result.code).toBe('AUTH_FAILED')
+    expect(Date.now() - startedAt).toBeLessThan(2500)
+    expect(conn.destroyed).toBe(true)
+  })
+})

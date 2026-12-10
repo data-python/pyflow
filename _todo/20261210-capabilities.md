@@ -230,8 +230,9 @@ MCP 客户端没有桌面弹窗，不能直接把 `sqlfill_exec` 的 `ExecDialog
 
 验证：
 
-- `tests/unit/mcp-exec.test.js`（17）：两阶段、拒绝、改 SQL 作废、重放、过期、坏令牌、多语句、坏连接、500 行截断、写结果、runner 失败不泄露密码、确认页转义、待确认上限、并发首次调用只起一个服务、`defaultRun` 先设 `max_execution_time`、旧版本降级、`ER_QUERY_TIMEOUT` 映射 `TIMEOUT`。
-- `tests/unit/mcp-pyflow.test.js`（11）与 `mcp-sqlfill.test.js`（3）继续过；兼容入口工具清单收紧为两个。
+- `tests/unit/mcp-exec.test.js`（24）：两阶段、拒绝、改 SQL 作废、重放、过期、坏令牌、多语句、坏连接、500 行截断、写结果、runner 失败不泄露密码、确认页转义、待确认上限、并发首次调用只起一个服务、`defaultRun` 先设 `max_execution_time`、旧版本降级、`ER_QUERY_TIMEOUT` 映射 `TIMEOUT`、坏 `confirmId` 回 `CONFIRM_NOT_FOUND`、未批准回 `CONFIRM_PENDING`、确认页 8000 字截断、POST 缺 `decision` 回 400、宽表摘要收敛、超长列名逐级砍列、认证失败不挂死。
+- `tests/unit/mcp-pyflow.test.js`（14）：工具清单、scan→render 闭环、json2csv 基础/截断/自定义分隔符、非法 mode、未知工具、资源版本、handler 与契约一致、兼容入口、`sqlfill_exec` 仍回 `UNKNOWN_TOOL`。
+- `tests/unit/mcp-sqlfill.test.js`（3）与 `mcp-sqlfill-stdio.test.js`（1）继续过；兼容入口工具清单收紧为两个。
 - 真机（真实 MySQL 5.7.44）：`SELECT 1` 成功；`information_schema.columns` 命中 500 行上限、样本 10 行；
   `SET @pyflow_probe := 1` 写路径 `applied=true`。
 - 真机（本机 MySQL 8.0.46，`127.0.0.1:3306`，库 `pyflow_probe`，账号 `pyflow`，密码只在本机 env 文件）：
@@ -248,6 +249,14 @@ MCP 客户端没有桌面弹窗，不能直接把 `sqlfill_exec` 的 `ExecDialog
 `SHOW` / `DESC` / `EXPLAIN` 这类不受该变量约束，写语句仍只有客户端止损。
 特例：`SELECT SLEEP(35)` 被中断时 MySQL 返回 `1` 而不是错误，客户端拿到 `ok:true`、耗时 30585ms——这是 MySQL 的 `SLEEP()`
 语义，桌面端 pymysql 同样如此，不是 MCP 独有回归，已写进 README 限制。
+
+补 README 承诺的边界用例时又抓到两个真问题：
+
+1. **摘要收缩不彻底**：列名本身很长时，兜底分支只砍到 30 列仍超 2600 字（实测 3560），
+   现在按 30 / 10 / 0 逐级砍到上限内。
+2. **认证失败会把工具调用挂死**：密码错时 mysql2 的 `conn.end(cb)` 回调永不回来，
+   `defaultRun` 的收尾 `await` 永久挂起（`timeout 25` 直接被 kill）。改用 1 秒超时后 `conn.destroy()` 强拆；
+   真机复验错密码 1471ms 回 `AUTH_FAILED`、关闭端口回 `CONNECT_FAILED`、库不存在回 `AUTH_FAILED`。
 
 element-plus-x 的落点：桌面端聊天里可用 `ElBubble` / `ElBubbleList` 渲染审批卡片，`ElDialogV2` 做触发式确认，
 连接信息表单可用 `ElSubmit` + `ElForm`；但 MCP 确认页刻意不用它——UMD 仍依赖 Vue / Element Plus / VueUse / Tiptap / Formily 等全局，
