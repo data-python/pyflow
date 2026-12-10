@@ -125,3 +125,15 @@ def test_json2csv_registered_as_second_capability():
     assert action['parameters']['required'] == ['json']
     assert 'confirm' not in cap, '纯转换不需要二次确认'
 
+
+
+def test_frontend_registry_matches_contract_capabilities():
+    '''能力注册表是「契约 id → handler 工厂」的唯一映射：两边各自增减都要红。'''
+    import re
+    from pathlib import Path
+
+    text = (Path(__file__).resolve().parents[2] / 'src' / 'core' / 'capabilityRegistry.js').read_text(encoding='utf-8')
+    block = re.search(r'CAPABILITY_FACTORIES\s*=\s*\{(.*?)\n\}', text, re.S)
+    assert block, '找不到 CAPABILITY_FACTORIES'
+    keys = set(re.findall(r'^\s{2}([a-z][a-z0-9]*)\s*:', block.group(1), re.M))
+    assert keys == {cap['id'] for cap in capabilities.list_capabilities()}, f'注册表 {sorted(keys)} 与契约不一致'

@@ -1,0 +1,25 @@
+// 能力注册表：契约里的每个能力 id，在这里映射到自己的 handler 工厂。
+// 新增能力只改「契约 + 本文件」两处，AssistantChat 不需要知道有哪些能力。
+// 契约 ⇄ 注册表的漂移由 tests/python/test_capabilities.py 扫本文件兜住。
+
+import { createCapabilityRuntime } from './capabilityRuntime.js'
+import { createJson2csvHandlers } from './json2csvActions.js'
+import { createSqlfillHandlers } from './sqlfillActions.js'
+
+// ui 是宿主提供的弹框能力（askCollect / askExec），按能力按需取用。
+export const CAPABILITY_FACTORIES = {
+  sqlfill: (ui) => createSqlfillHandlers(ui),
+  json2csv: () => createJson2csvHandlers(),
+}
+
+/**
+ * 按注册表组装能力运行时。多传的 ui 方法由各能力自己决定用不用。
+ * @param {{askCollect?: Function, askExec?: Function}} ui
+ */
+export function buildRuntime(ui = {}) {
+  const sets = {}
+  for (const [id, factory] of Object.entries(CAPABILITY_FACTORIES)) {
+    sets[id] = factory(ui)
+  }
+  return createCapabilityRuntime(sets)
+}

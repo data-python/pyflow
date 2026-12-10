@@ -1,0 +1,33 @@
+import { describe, expect, it, vi } from 'vitest'
+import { buildRuntime, CAPABILITY_FACTORIES } from '../../src/core/capabilityRegistry.js'
+import { JSON2CSV_ACTIONS } from '../../src/core/json2csvActions.js'
+import { SQLFILL_ACTIONS } from '../../src/core/sqlfillActions.js'
+
+describe('能力注册表：契约 id → handler 工厂', () => {
+  it('注册表键与能力 id 对齐，顺序无关', () => {
+    expect(Object.keys(CAPABILITY_FACTORIES).sort()).toEqual(['json2csv', 'sqlfill'])
+  })
+
+  it('组装出的运行时覆盖全部 action，且没有重名', () => {
+    const runtime = buildRuntime()
+    expect(runtime.duplicates).toEqual([])
+    for (const name of [...SQLFILL_ACTIONS, ...JSON2CSV_ACTIONS]) {
+      expect(runtime.handles(name), name).toBe(true)
+    }
+  })
+
+  it('宿主只提供部分 ui 时也能组装（纯转换能力不需要弹框）', async () => {
+    const runtime = buildRuntime({})
+    const result = await runtime.dispatch('json2csv_convert', { json: '[{"a":1}]' })
+    expect(result.ok).toBe(true)
+  })
+
+  it('ui 里的 askCollect 会透传给 sqlfill handler', async () => {
+    const askCollect = vi.fn(async () => null)
+    const runtime = buildRuntime({ askCollect })
+    const sql = 'SELECT id FROM sys_user WHERE tenant_id = #{tenantId,jdbcType=BIGINT}'
+    const result = await runtime.dispatch('sqlfill_collect', { mode: 'mybatis', sql })
+    expect(askCollect).toHaveBeenCalledTimes(1)
+    expect(result.declined).toBe(true)
+  })
+})

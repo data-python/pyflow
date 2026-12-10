@@ -149,6 +149,8 @@
   不能凭空出现；工具参数的字符数也计入总预算（历史里的 SQL 模板往往比回复长）。
   以前这种脏 history 会被 DeepSeek 直接 400，现在提前回可读的 `INVALID_INPUT`。
 - `describe_for_model()` 委托 `_describe(caps)`：校验坏样本时也能按「传进来的那份」算 prompt 体积，不维护第二份实现。
+- 新增 `src/core/capabilityRegistry.js`：能力 id → handler 工厂的唯一映射，`buildRuntime(ui)` 按注册表组装运行时；
+  `AssistantChat.vue` 不再逐个 import 各能力的 handler，加能力只改「契约 + 注册表」两处。
 
 测试增量：
 
@@ -163,6 +165,8 @@
   `purpose` 截到 200 字、number 类型不拼引号。
 - `tests/unit/json2csv-actions.test.js`（10）：CSV 超 2400 字截断、语法错误、空数组、无列、`json` 传对象。
 - `tests/unit/capability-runtime.test.js`（7）：真实注册表无重名且 action 全有实现、空运行时一律 `UNKNOWN_TOOL`。
+- `tests/unit/capability-registry.test.js`（4）：键与能力 id 对齐、组装后 action 全覆盖、只给部分 ui 也能跑、ui 透传。
+- `tests/python/test_capabilities.py`（12）：新增注册表双向守卫（契约有而注册表缺、注册表多出都红）。
 - `tests/e2e/assistant-chat.spec.js`（5）：新增「模型调未注册工具只标失败、对话不中断，还能继续追问」。
 
 全量：Python 290 passed | 4 skipped（真机用例未开）；前端 590 passed | 1 skipped；`tests/e2e/assistant-chat.spec.js` 5 passed。
