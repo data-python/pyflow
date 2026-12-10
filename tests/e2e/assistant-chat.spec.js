@@ -192,3 +192,49 @@ test('纯转换能力不弹窗：模型调 json2csv_convert 直接拿到 CSV', a
   await expect(page.getByTestId('collect-confirm')).toBeHidden()
   await expect(page.getByTestId('exec-run')).toBeHidden()
 })
+
+test('模型调了未注册的工具时只标失败，对话不中断', async ({ page }) => {
+  await page.addInitScript(() => {
+    let turn = 0
+    window.pywebview = {
+      api: {
+        aiStatus: async () => ({ ok: true, configured: true }),
+        aiChat: async ({ messages }) => {
+          turn += 1
+          // 第一轮臆造一个不存在的工具，第二轮起按普通对话回复。
+          if (turn === 1) {
+            return {
+              ok: true,
+              content: '',
+              toolCalls: [{
+                id: 'call_x',
+                type: 'function',
+                function: { name: 'sqlfill_magic', arguments: '{}' },
+              }],
+            }
+          }
+          return { ok: true, content: `第二轮回复：${messages.at(-1).content.slice(0, 40)}` }
+        },
+      },
+    }
+  })
+
+  await page.goto('/')
+  await page.getByRole('button', { name: '打开助手' }).click()
+  const dialog = page.getByRole('dialog')
+  await expect(dialog).toBeVisible()
+
+  await dialog.getByPlaceholder('输入问题，Enter 发送，Shift+Enter 换行').fill('用不存在的工具试试')
+  await dialog.getByRole('button', { name: '发送' }).click()
+
+  // 未注册工具按失败展示，工具名如实显示
+  await expect(dialog.getByText('sqlfill_magic · 失败')).toBeVisible({ timeout: 10_000 })
+
+  // 模型拿到 UNKNOWN_TOOL 后仍能收尾，界面回到可继续输入的状态
+  await expect(dialog.getByText(/第二轮回复：/u)).toBeVisible({ timeout: 10_000 })
+  const input = dialog.getByPlaceholder('输入问题，Enter 发送，Shift+Enter 换行')
+  await expect(input).toBeEnabled()
+  await input.fill('再问一句')
+  await dialog.getByRole('button', { name: '发送' }).click()
+  await expect(dialog.getByText(/第二轮回复：再问一句/u)).toBeVisible({ timeout: 10_000 })
+})

@@ -53,3 +53,33 @@ describe('json2csvActions：无弹框、纯转换', () => {
     expect(body.csv.length).toBe(2401)
   })
 })
+
+describe('json2csvActions：截断与脏输入', () => {
+  it('CSV 超过 2400 字时只回前 2400 字并标 csvTruncated', async () => {
+    const json = JSON.stringify([{ text: 'x'.repeat(3000) }])
+    const body = parse(await createJson2csvHandlers().json2csv_convert({ json }))
+    expect(body.ok).toBe(true)
+    expect(body.csvTruncated).toBe(true)
+    expect(body.csv.length).toBe(2401)
+    expect(body.csvChars).toBeGreaterThan(2400)
+  })
+
+  it('JSON 语法错误时回 ok=false 和 INVALID_JSON，不让异常冒出来', async () => {
+    const body = parse(await createJson2csvHandlers().json2csv_convert({ json: '[{"a":1}' }))
+    expect(body.ok).toBe(false)
+    expect(body.errors[0].code).toBe('INVALID_JSON')
+  })
+
+  it('空数组报 EMPTY_ARRAY，空对象报 NO_COLUMNS', async () => {
+    const empty = parse(await createJson2csvHandlers().json2csv_convert({ json: '[]' }))
+    expect(empty.errors[0].code).toBe('EMPTY_ARRAY')
+
+    const noColumns = parse(await createJson2csvHandlers().json2csv_convert({ json: '[{}]' }))
+    expect(noColumns.errors[0].code).toBe('NO_COLUMNS')
+  })
+
+  it('JSON 不是字符串（传了对象）时按缺参拒绝，不尝试猜测', async () => {
+    const body = parse(await createJson2csvHandlers().json2csv_convert({ json: [{ a: 1 }] }))
+    expect(body.code).toBe('INVALID_INPUT')
+  })
+})

@@ -235,3 +235,52 @@ describe('sqlfillActions：sqlfill_exec', () => {
     expect(body.errorCode).toBe('MYSQL')
   })
 })
+
+describe('sqlfillActions：边界与契约细节', () => {
+  it('sql 只有空白时按 INVALID_INPUT 处理', async () => {
+    const handlers = createSqlfillHandlers({})
+    expect(parse(await handlers.sqlfill_collect({ mode: 'mybatis', sql: '   ' })).code).toBe('INVALID_INPUT')
+    expect(parse(await handlers.sqlfill_exec({ sql: '\n\t ' })).code).toBe('INVALID_INPUT')
+  })
+
+  it('弹框返回 undefined 按用户取消处理（不产出 SQL）', async () => {
+    const handlers = createSqlfillHandlers({ askCollect: async () => undefined })
+    const result = await handlers.sqlfill_collect({ mode: 'mybatis', sql: sample('query').sql })
+    expect(result.declined).toBe(true)
+    expect(parse(result).code).toBe('DECLINED')
+  })
+
+  it('执行弹框返回空对象时不当成成功，error 字段如实带回', async () => {
+    const handlers = createSqlfillHandlers({ askExec: async () => ({}) })
+    const body = parse(await handlers.sqlfill_exec({ sql: 'select 1' }))
+    expect(body.ok).toBe(false)
+    expect(body.error).toBe('执行失败')
+  })
+
+  it('执行结果经分派器回给模型时也受 3000 字截断保护', async () => {
+    const rows = [[1, 'x'.repeat(2500)]]
+    const handlers = createSqlfillHandlers({ askExec: async () => ({ result: { ok: true, columns: [{ name: 'a' }, { name: 'b' }], rows, rowCount: 1 } }) })
+    const result = await createDispatcher(handlers)('sqlfill_exec', { sql: 'select 1' })
+    expect(result.content.length).toBeLessThanOrEqual(3001)
+    expect(JSON.parse(result.content.replace(/…$/u, '')).ok).toBe(true)
+  })
+
+  it('exec 的 purpose 超长时截到 200 字，不把整段贴进弹框', async () => {
+    const askExec = vi.fn(async () => null)
+    const handlers = createSqlfillHandlers({ askExec })
+    await handlers.sqlfill_exec({ sql: 'select 1', purpose: 'p'.repeat(500) })
+    expect(askExec.mock.calls[0][0].purpose.length).toBe(200)
+  })
+
+  it('collect 不把用户填的类型当字符串拼：number 值原样进 SQL', async () => {
+    const handlers = createSqlfillHandlers({
+      askCollect: async () => ({
+        values: { tenantId: { type: 'number', value: '1001' }, status: { type: 'number', value: '1' }, keyword: { type: 'string', value: '张' } },
+        decisions: {}, rows: {},
+      }),
+    })
+    const body = parse(await handlers.sqlfill_collect({ mode: 'mybatis', sql: sample('query').sql }))
+    expect(body.sql).toContain('tenant_id = 1001')
+    expect(body.sql).toContain("CONCAT('%', '张', '%')")
+  })
+})

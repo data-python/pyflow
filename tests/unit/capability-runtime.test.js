@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { createCapabilityRuntime, mergeHandlers } from '../../src/core/capabilityRuntime.js'
+import { createJson2csvHandlers, JSON2CSV_ACTIONS } from '../../src/core/json2csvActions.js'
+import { createSqlfillHandlers, SQLFILL_ACTIONS } from '../../src/core/sqlfillActions.js'
 
 describe('能力运行时：合并与分派', () => {
   it('多组 handler 合并成一张表，并记住每个工具来自哪个能力', () => {
@@ -41,5 +43,25 @@ describe('能力运行时：合并与分派', () => {
     const missing = await runtime.dispatch('not_registered', {})
     expect(missing.ok).toBe(false)
     expect(JSON.parse(missing.content).code).toBe('UNKNOWN_TOOL')
+  })
+})
+
+describe('能力运行时：真实注册表自洽', () => {
+  it('两个真实能力的 action 名全部有实现，且没有重名', () => {
+    const runtime = createCapabilityRuntime({
+      sqlfill: createSqlfillHandlers(),
+      json2csv: createJson2csvHandlers(),
+    })
+    expect(runtime.duplicates).toEqual([])
+    for (const name of [...SQLFILL_ACTIONS, ...JSON2CSV_ACTIONS]) {
+      expect(runtime.handles(name), name).toBe(true)
+    }
+    expect(Object.keys(runtime.handlers).sort()).toEqual([...SQLFILL_ACTIONS, ...JSON2CSV_ACTIONS].sort())
+  })
+
+  it('不传任何能力时也能组装，分派一律 UNKNOWN_TOOL', async () => {
+    const runtime = createCapabilityRuntime()
+    expect(runtime.handles('sqlfill_collect')).toBe(false)
+    expect(JSON.parse((await runtime.dispatch('sqlfill_collect', {})).content).code).toBe('UNKNOWN_TOOL')
   })
 })

@@ -155,3 +155,81 @@ describe('createDispatcher：handler 分派', () => {
     expect(result.content.endsWith('…')).toBe(true)
   })
 })
+
+describe('capabilityAgent：一轮多个工具与脏返回', () => {
+  it('一轮里两个工具调用都执行，按顺序各回一条 tool 消息', async () => {
+    const callModel = vi.fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        content: '',
+        toolCalls: [toolCall('c1', 'first', { a: 1 }), toolCall('c2', 'second', { b: 2 })],
+      })
+      .mockResolvedValueOnce({ ok: true, content: '两个都好了', toolCalls: [] })
+    const dispatch = vi.fn(async (name) => ({ ok: true, content: `{"name":"${name}"}` }))
+
+    const result = await runCapabilityLoop({ callModel, dispatch, messages: [{ role: 'user', content: 'x' }] })
+
+    expect(dispatch).toHaveBeenCalledTimes(2)
+    const toolMessages = result.messages.filter((item) => item.role === 'tool')
+    expect(toolMessages.map((item) => item.tool_call_id)).toEqual(['c1', 'c2'])
+    expect(JSON.parse(toolMessages[1].content).name).toBe('second')
+  })
+
+  it('arguments 已经是对象时也能分派，不要求一定是字符串', async () => {
+    const dispatch = vi.fn(async () => ({ ok: true, content: '{}' }))
+    const callModel = vi.fn()
+      .mockResolvedValueOnce({ ok: true, content: '', toolCalls: [{ id: 'c1', type: 'function', function: { name: 'x', arguments: { a: 1 } } }] })
+      .mockResolvedValueOnce({ ok: true, content: 'done', toolCalls: [] })
+    await runCapabilityLoop({ callModel, dispatch, messages: [{ role: 'user', content: 'x' }] })
+    expect(dispatch).toHaveBeenCalledWith('x', { a: 1 })
+  })
+
+  it('模型请求失败但没有 message 时给默认错误文案', async () => {
+    const result = await runCapabilityLoop({
+      callModel: async () => ({ ok: false }),
+      dispatch: async () => ({ ok: true, content: '' }),
+      messages: [{ role: 'user', content: 'x' }],
+    })
+    expect(result.ok).toBe(false)
+    expect(result.error).toBe('模型请求失败')
+  })
+
+  it('模型空回复也算正常收尾，不报错', async () => {
+    const result = await runCapabilityLoop({
+      callModel: async () => ({ ok: true, content: '', toolCalls: [] }),
+      dispatch: vi.fn(),
+      messages: [{ role: 'user', content: 'x' }],
+    })
+    expect(result.ok).toBe(true)
+    expect(result.content).toBe('')
+  })
+
+  it('handler 返回非对象时按 BAD_HANDLER 收口，不写进 history 的脏数据', async () => {
+    const dispatch = createDispatcher({ weird: async () => '不是对象' })
+    const result = await dispatch('weird', {})
+    expect(result.ok).toBe(false)
+    expect(JSON.parse(result.content).code).toBe('BAD_HANDLER')
+  })
+
+  it('handler 没给 content 时按空串回给模型，不抛异常', async () => {
+    const dispatch = createDispatcher({ quiet: async () => ({ ok: true }) })
+    const result = await dispatch('quiet', {})
+    expect(result.content).toBe('')
+    expect(result.ok).toBe(true)
+  })
+
+  it('tool 事件带 name 与 ok，界面据此渲染工具行', async () => {
+    const events = []
+    const callModel = vi.fn()
+      .mockResolvedValueOnce({ ok: true, content: '', toolCalls: [toolCall('c1', 'demo', {})] })
+      .mockResolvedValueOnce({ ok: true, content: '完成', toolCalls: [] })
+    await runCapabilityLoop({
+      callModel,
+      dispatch: async () => ({ ok: true, content: '{}' }),
+      messages: [{ role: 'user', content: 'x' }],
+      onEvent: (event) => events.push(event),
+    })
+    const tool = events.find((event) => event.type === 'tool')
+    expect(tool).toEqual({ type: 'tool', name: 'demo', ok: true, declined: false })
+  })
+})
