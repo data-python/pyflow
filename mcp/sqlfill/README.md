@@ -5,7 +5,11 @@
 实现已收口到通用服务 [mcp/pyflow/server.js](../pyflow/server.js)，本目录不再维护第二份工具声明：
 
 ```js
-createPyflowServer({ onlyCapabilities: ['sqlfill'], name: 'pyflow-sqlfill' })
+createPyflowServer({
+  onlyCapabilities: ['sqlfill'],
+  onlyActions: ['sqlfill_scan', 'sqlfill_render'],
+  name: 'pyflow-sqlfill',
+})
 ```
 
 ## 运行与配置
@@ -30,4 +34,4 @@ pnpm mcp:sqlfill   # 等价于 node mcp/sqlfill/server.js
 - `sqlfill_scan`：扫描模板，返回参数、条件、循环与稳定 key。
 - `sqlfill_render`：按 `values / decisions / rows` 渲染 SQL，返回 SQL 与假设清单。
 
-参数、出参、错误码、限制与通用服务一致，详见 [mcp/README.md](../README.md)。需要 JSON → CSV 或想一次接入全部能力时，用 `mcp:pyflow`。
+参数、出参、错误码、限制与通用服务一致，详见 [mcp/README.md](../README.md)。需要 JSON → CSV、或要两阶段确认后真实执行 SQL，用 `mcp:pyflow`。

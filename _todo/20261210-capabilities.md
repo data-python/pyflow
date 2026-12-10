@@ -203,11 +203,46 @@
   未知工具 `UNKNOWN_TOOL`、资源读取、handler 覆盖、description 与契约逐字一致、sqlfill 兼容入口。
 - 旧 MCP 用例（8）继续通过：sqlfill 内存/stdio、DeepSeek HTTP 兼容、pilot。
 
-口径：MCP 只读，不连库、不执行 SQL；写操作仍只在桌面端经弹窗二次确认。其他 agent 拿到 scan/render 后，
-执行与否由它自己的环境决定。
+口径（第七步当时）：MCP 只读，不连库、不执行 SQL；写操作仍只在桌面端经弹窗二次确认。第八步已补 MCP 显式确认执行，
+这条历史口径不再代表现状。
 
 全量：Python 297 passed | 4 skipped（真机开开关后 4 passed）；前端 606 passed | 1 skipped；E2E 5 passed；
 `vite build` 通过；`scripts/export-capabilities.py --check` 一致。
+
+## 已落地（第八步：MCP 显式确认执行）
+
+MCP 客户端没有桌面弹窗，不能直接把 `sqlfill_exec` 的 `ExecDialog` 搬过去。做法是把“确认”也写进契约：
+
+- `action.confirmation` 两种值：
+  - `ui`：桌面弹窗，要求 `requiresUi=true`；
+  - `explicit`：MCP 两阶段确认页，要求 `requiresUi=false` 且 `channels` 含 `mcp`。
+  `validate()` 强制：落在 `confirm=true` 的 step 上的动作必须声明；非 confirm step 不得声明；`explicit` 不能是桌面动作。
+- 新增 `sqlfill_exec_confirm`（`channels=['mcp']`、`confirmation='explicit'`）：第一次只建确认单并返回 `NEED_CONFIRM + confirmUrl`，
+  不建数据库连接；用户在 `127.0.0.1` 确认页点批准后，带 `confirmId` 再调一次才执行。
+- 确认单只放内存：TTL 5 分钟、最多 20 个待确认；绑定 SQL + 连接指纹，一次批准只能消费一次；
+  改 SQL/改连接回 `CONFIRM_MISMATCH` 并作废，重复调用回 `CONFIRM_USED`。
+- 执行层 `mcp/pyflow/exec/`：
+  - `sql.js` 移植桌面 `p22_mysql_exec.py` 的分类语义（注释/字符串剥离、READ_KEYWORDS、WITH 看主体）；
+  - `store.js` 内存确认单；`server.js/page.js` 纯 HTML 确认页（`default-src 'none'`、无脚本、无外链、不显示密码）；
+  - `index.js` 连接校验 + 两阶段编排 + `mysql2` 执行；读查询流式读取，满 500 行停止，回模型最多 10 行样本。
+- `handlers.js` 接 `sqlfill_exec_confirm`；`server.js` 在客户端断开时关闭本地确认页服务。
+- 兼容入口 `mcp/sqlfill` 增加 `onlyActions` 白名单，仍然只暴露 `sqlfill_scan` / `sqlfill_render`。
+
+验证：
+
+- `tests/unit/mcp-exec.test.js`（14）：两阶段、拒绝、改 SQL 作废、重放、过期、坏令牌、多语句、坏连接、500 行截断、写结果、runner 失败不泄露密码、确认页转义、待确认上限、并发首次调用只起一个服务。
+- `tests/unit/mcp-pyflow.test.js`（11）与 `mcp-sqlfill.test.js`（3）继续过；兼容入口工具清单收紧为两个。
+- 真机（真实 MySQL 5.7.44）：`SELECT 1` 成功；`information_schema.columns` 命中 500 行上限、样本 10 行；
+  `SET @pyflow_probe := 1` 写路径 `applied=true`。
+- Python 契约 301 passed | 4 skipped；快照 8764 字符；前端全量 621 passed | 1 skipped；E2E 56 passed；
+  `vite build` 通过。
+
+element-plus-x 的落点：桌面端聊天里可用 `ElBubble` / `ElBubbleList` 渲染审批卡片，`ElDialogV2` 做触发式确认，
+连接信息表单可用 `ElSubmit` + `ElForm`；但 MCP 确认页刻意不用它——UMD 仍依赖 Vue / Element Plus / VueUse / Tiptap / Formily 等全局，
+本地安全页保持零脚本、无外链更合适。
+
+安全边界写进 README：确认 URL 会进入调用方 agent 上下文，恶意 agent 理论上可自行打开并点批准；本流程防误操作，不防被注入的 agent。
+需要强隔离时走 MCP URL elicitation（URL 不进入模型上下文）或在独立设备确认。
 
 ## 能力接入规范（强制）
 
@@ -322,7 +357,8 @@ PYFLOW_LIVE_AI=1 PYFLOW_LIVE_MYSQL=1 PYFLOW_DEEPSEEK_KEY="$KEY" \
 
 ## 未做
 
-1. **MCP 写操作**：`sqlfill_exec` 仍只在桌面端，MCP 侧没有连接凭据与人工确认入口；要不要支持由用户自带连接，未讨论。
+1. **MCP 执行确认的强隔离**：当前确认 URL 会进入 agent 上下文，防误操作但不防恶意 agent。
+   下一步可选 MCP URL elicitation（令牌不进模型上下文）或独立设备确认；连接 profile 复用、执行审计落盘也还没做。
 2. **本机连接表里留了一条真实连接**（「ruoyi-boom 巡检库」，密码 AES-256-GCM 加密存 `~/.pyflow/sqlfill.sqlite3`）。
    这台是云主机上的测试环境，如不希望留存，在 SQL 填充页删掉即可。
 

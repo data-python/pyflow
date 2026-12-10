@@ -3,6 +3,7 @@
 
 import { scan, render } from '../../src/core/sqlfill.js'
 import { createJson2csvHandlers } from '../../src/core/json2csvActions.js'
+import { createExecTool } from './exec/index.js'
 
 const MODES = ['mybatis', 'beetlsql']
 
@@ -47,7 +48,7 @@ const publicRender = (result) => ({
 // json2csv 的摘要逻辑复用桌面端 handler，避免两处各写一份截断规则。
 const json2csv = createJson2csvHandlers()
 
-export function createMcpHandlers() {
+export function createMcpHandlers({ execTool = createExecTool() } = {}) {
   return {
     async sqlfill_scan(args = {}) {
       const invalid = checkSqlArgs(args)
@@ -67,6 +68,10 @@ export function createMcpHandlers() {
       } catch (error) {
         return fail('PARSE_ERROR', String(error?.message || error))
       }
+    },
+
+    async sqlfill_exec_confirm(args = {}) {
+      return execTool.sqlfill_exec_confirm(args)
     },
 
     async json2csv_convert(args = {}) {

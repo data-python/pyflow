@@ -1,0 +1,269 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { createExecTool } from '../../mcp/pyflow/exec/index.js'
+import { createConfirmStore } from '../../mcp/pyflow/exec/store.js'
+
+const connection = {
+  host: '127.0.0.1',
+  port: 3306,
+  user: 'deploy',
+  password: 'secret-should-not-leak',
+  database: 'ruoyicloud',
+}
+
+const opened = []
+const makeTool = (options = {}) => {
+  const tool = createExecTool(options)
+  opened.push(tool)
+  return tool
+}
+
+afterEach(async () => {
+  await Promise.all(opened.splice(0).map((tool) => tool.close()))
+})
+
+const tokenOf = (html) => {
+  const match = html.match(/name="token" value="([^"]+)"/)
+  if (!match) throw new Error('页面没有 token')
+  return match[1]
+}
+
+async function getPage(url) {
+  const response = await fetch(url)
+  return { status: response.status, html: await response.text() }
+}
+
+async function decide(url, decision) {
+  const page = await getPage(url)
+  const token = tokenOf(page.html)
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ token, decision }),
+  })
+  return { status: response.status, html: await response.text() }
+}
+
+const readRunner = (rows = [[1, 'ok']]) => ({
+  run: vi.fn(async () => ({
+    ok: true,
+    columns: ['id', 'name'],
+    rows,
+    rowCount: rows.length,
+    truncated: false,
+    applied: false,
+    elapsedMs: 3,
+  })),
+})
+
+const writeRunner = () => ({
+  run: vi.fn(async () => ({
+    ok: true,
+    columns: [],
+    rows: [],
+    rowCount: 0,
+    affectedRows: 1,
+    changedRows: 1,
+    applied: true,
+    elapsedMs: 2,
+  })),
+})
+
+describe('MCP 显式确认：两阶段执行', () => {
+  it('第一次只返回确认页，不执行；批准后带 confirmId 才执行', async () => {
+    const runner = readRunner()
+    const tool = makeTool({ runner })
+    const first = await tool.sqlfill_exec_confirm({ connection, sql: 'SELECT * FROM users', purpose: '巡检' })
+
+    expect(first.ok).toBe(false)
+    expect(first.code).toBe('NEED_CONFIRM')
+    expect(first.confirmId).toMatch(/^[0-9a-f-]{36}$/)
+    expect(first.confirmUrl).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/confirm\//)
+    expect(first.expiresInSec).toBe(300)
+    expect(runner.run).not.toHaveBeenCalled()
+
+    const page = await getPage(first.confirmUrl)
+    expect(page.status).toBe(200)
+    expect(page.html).toContain('确认执行 SQL')
+    expect(page.html).toContain('deploy@127.0.0.1:3306/ruoyicloud')
+    expect(page.html).toContain('SELECT * FROM users')
+    expect(page.html).not.toContain(connection.password)
+    expect(page.html).not.toContain('<script')
+    expect(page.html).toContain("default-src 'none'")
+
+    const approved = await decide(first.confirmUrl, 'approve')
+    expect(approved.status).toBe(200)
+    expect(approved.html).toContain('已批准')
+
+    const second = await tool.sqlfill_exec_confirm({ connection, sql: 'SELECT * FROM users', confirmId: first.confirmId })
+    expect(second.ok).toBe(true)
+    expect(second.kind).toBe('read')
+    expect(second.confirmId).toBe(first.confirmId)
+    expect(second.rows).toEqual([[1, 'ok']])
+    expect(second.rowCount).toBe(1)
+    expect(second.rowsOmitted).toBe(0)
+    expect(runner.run).toHaveBeenCalledTimes(1)
+    expect(runner.run.mock.calls[0][0]).toMatchObject({ sql: 'SELECT * FROM users', kind: 'read' })
+  })
+
+  it('拒绝后不执行，第二次调用返回 DECLINED', async () => {
+    const runner = writeRunner()
+    const tool = makeTool({ runner })
+    const first = await tool.sqlfill_exec_confirm({ connection, sql: 'UPDATE users SET name = 1 WHERE id = 1' })
+    expect(first.kind).toBe('write')
+
+    const denied = await decide(first.confirmUrl, 'deny')
+    expect(denied.html).toContain('已拒绝')
+
+    const second = await tool.sqlfill_exec_confirm({
+      connection,
+      sql: 'UPDATE users SET name = 1 WHERE id = 1',
+      confirmId: first.confirmId,
+    })
+    expect(second.code).toBe('DECLINED')
+    expect(runner.run).not.toHaveBeenCalled()
+  })
+
+  it('SQL 被改过时不执行，确认单作废', async () => {
+    const runner = writeRunner()
+    const tool = makeTool({ runner })
+    const sql = 'UPDATE users SET name = 1'
+    const first = await tool.sqlfill_exec_confirm({ connection, sql })
+    await decide(first.confirmUrl, 'approve')
+
+    const changed = await tool.sqlfill_exec_confirm({ connection, sql: `${sql} WHERE id = 2`, confirmId: first.confirmId })
+    expect(changed.code).toBe('CONFIRM_MISMATCH')
+    expect(runner.run).not.toHaveBeenCalled()
+
+    const replay = await tool.sqlfill_exec_confirm({ connection, sql, confirmId: first.confirmId })
+    expect(replay.code).toBe('CONFIRM_MISMATCH')
+  })
+
+  it('同一确认单不能执行两次', async () => {
+    const tool = makeTool({ runner: readRunner() })
+    const args = { connection, sql: 'SELECT 1' }
+    const first = await tool.sqlfill_exec_confirm(args)
+    await decide(first.confirmUrl, 'approve')
+    const done = await tool.sqlfill_exec_confirm({ ...args, confirmId: first.confirmId })
+    expect(done.ok).toBe(true)
+
+    const again = await tool.sqlfill_exec_confirm({ ...args, confirmId: first.confirmId })
+    expect(again.code).toBe('CONFIRM_USED')
+  })
+
+  it('确认单过期后不能批准也不能执行', async () => {
+    let stamp = 1_000_000
+    const store = createConfirmStore({ ttlMs: 1000, now: () => stamp })
+    const tool = makeTool({ store })
+    const first = await tool.sqlfill_exec_confirm({ connection, sql: 'SELECT 1' })
+    stamp += 2000
+
+    const expiredPage = await getPage(first.confirmUrl)
+    expect(expiredPage.status).toBe(200)
+    expect(expiredPage.html).toContain('已过期')
+    const token = new URL(first.confirmUrl).searchParams.get('token')
+    const expiredPost = await fetch(first.confirmUrl, {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ token, decision: 'approve' }),
+    })
+    expect(expiredPost.status).toBe(409)
+
+    const second = await tool.sqlfill_exec_confirm({ connection, sql: 'SELECT 1', confirmId: first.confirmId })
+    expect(second.code).toBe('CONFIRM_EXPIRED')
+  })
+
+  it('确认页令牌不匹配时 403，且不暴露确认单内容', async () => {
+    const tool = makeTool({ runner: readRunner() })
+    const first = await tool.sqlfill_exec_confirm({ connection, sql: 'SELECT 1' })
+    const bad = first.confirmUrl.replace(/token=[^&]+/, 'token=bad')
+    const page = await getPage(bad)
+    expect(page.status).toBe(403)
+    expect(page.html).toContain('链接无效')
+    expect(page.html).not.toContain('SELECT 1')
+  })
+})
+
+describe('MCP 显式确认：输入与结果边界', () => {
+  it('多语句直接拒绝，不生成确认页', async () => {
+    const tool = makeTool({ runner: readRunner() })
+    const result = await tool.sqlfill_exec_confirm({ connection, sql: 'SELECT 1; DELETE FROM users' })
+    expect(result.code).toBe('MULTI_STATEMENT')
+    expect(result.confirmId).toBeUndefined()
+  })
+
+  it('空 SQL、超长 SQL、坏连接都返回稳定错误码', async () => {
+    const tool = makeTool({ runner: readRunner() })
+    expect((await tool.sqlfill_exec_confirm({ connection, sql: '  ' })).code).toBe('EMPTY_SQL')
+    expect((await tool.sqlfill_exec_confirm({ connection, sql: `SELECT '${'a'.repeat(200001)}'` })).code).toBe('SQL_TOO_LARGE')
+    expect((await tool.sqlfill_exec_confirm({ connection: { host: 'h', port: 70000, user: 'u' }, sql: 'SELECT 1' })).code).toBe('INVALID_CONNECTION')
+    expect((await tool.sqlfill_exec_confirm({ connection: null, sql: 'SELECT 1' })).code).toBe('INVALID_CONNECTION')
+  })
+
+  it('查询结果最多回 10 行样本，其余只报数量', async () => {
+    const rows = Array.from({ length: 500 }, (_, index) => [index, `name-${index}`])
+    const tool = makeTool({ runner: readRunner(rows) })
+    const first = await tool.sqlfill_exec_confirm({ connection, sql: 'SELECT * FROM big_table' })
+    await decide(first.confirmUrl, 'approve')
+    const result = await tool.sqlfill_exec_confirm({ connection, sql: 'SELECT * FROM big_table', confirmId: first.confirmId })
+    expect(result.rows).toHaveLength(10)
+    expect(result.rowCount).toBe(500)
+    expect(result.rowsOmitted).toBe(490)
+    expect(result.truncated).toBe(true)
+  })
+
+  it('写操作返回 affectedRows，并标记 applied', async () => {
+    const runner = writeRunner()
+    const tool = makeTool({ runner })
+    const sql = 'UPDATE users SET name = 2'
+    const first = await tool.sqlfill_exec_confirm({ connection, sql })
+    await decide(first.confirmUrl, 'approve')
+    const result = await tool.sqlfill_exec_confirm({ connection, sql, confirmId: first.confirmId })
+    expect(result).toMatchObject({ ok: true, kind: 'write', affectedRows: 1, changedRows: 1, applied: true, rows: [] })
+  })
+
+  it('runner 失败时返回 MYSQL_ERROR，不泄露密码', async () => {
+    const runner = { run: vi.fn(async () => ({ ok: false, code: 'MYSQL_ERROR', message: 'Table does not exist' })) }
+    const tool = makeTool({ runner })
+    const sql = 'UPDATE missing_table SET a = 1'
+    const first = await tool.sqlfill_exec_confirm({ connection, sql })
+    await decide(first.confirmUrl, 'approve')
+    const result = await tool.sqlfill_exec_confirm({ connection, sql, confirmId: first.confirmId })
+    expect(result.ok).toBe(false)
+    expect(result.code).toBe('MYSQL_ERROR')
+    expect(JSON.stringify(result)).not.toContain(connection.password)
+  })
+
+  it('确认页对 purpose 与 SQL 做 HTML 转义，不执行注入', async () => {
+    const tool = makeTool({ runner: readRunner() })
+    const sql = `SELECT '<script>alert(1)</script>'`
+    const purpose = '<img src=x onerror=alert(2)>'
+    const first = await tool.sqlfill_exec_confirm({ connection, sql, purpose })
+    const page = await getPage(first.confirmUrl)
+    expect(page.html).not.toContain('<script>alert(1)</script>')
+    expect(page.html).not.toContain('<img src=x')
+    expect(page.html).toContain('&lt;script&gt;alert(1)&lt;/script&gt;')
+    expect(page.html).toContain('&lt;img src=x onerror=alert(2)&gt;')
+  })
+
+  it('两个请求同时首次调用时只启动一个确认页服务', async () => {
+    const tool = makeTool({ runner: readRunner() })
+    const [first, second] = await Promise.all([
+      tool.sqlfill_exec_confirm({ connection, sql: 'SELECT 1' }),
+      tool.sqlfill_exec_confirm({ connection, sql: 'SELECT 2' }),
+    ])
+    expect(first.code).toBe('NEED_CONFIRM')
+    expect(second.code).toBe('NEED_CONFIRM')
+    expect(new URL(first.confirmUrl).port).toBe(new URL(second.confirmUrl).port)
+    expect((await getPage(first.confirmUrl)).status).toBe(200)
+    expect((await getPage(second.confirmUrl)).status).toBe(200)
+  })
+
+  it('待确认请求超过上限时返回 TOO_MANY_PENDING', async () => {
+    const store = createConfirmStore({ maxPending: 2 })
+    const tool = makeTool({ runner: readRunner(), store })
+    const args = { connection, sql: 'SELECT 1' }
+    expect((await tool.sqlfill_exec_confirm(args)).code).toBe('NEED_CONFIRM')
+    expect((await tool.sqlfill_exec_confirm(args)).code).toBe('NEED_CONFIRM')
+    expect((await tool.sqlfill_exec_confirm(args)).code).toBe('TOO_MANY_PENDING')
+  })
+})

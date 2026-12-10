@@ -19,8 +19,9 @@ mcp/pyflow/server.js           通用 MCP 服务：按 channels 过滤、注册�
         └──────────────► 任意 MCP 客户端
 ```
 
-- `mcp/sqlfill/server.js` 是兼容入口，只暴露 `sqlfill` 能力，工具仍是 `sqlfill_scan` / `sqlfill_render`。
-- 引擎只有一份：MCP 直接 `import` `src/core/sqlfill.js`、`src/core/json2csvActions.js`，不复制实现。
+- `mcp/sqlfill/server.js` 是兼容入口，只暴露 `sqlfill_scan` / `sqlfill_render`。
+- 引擎只有一份：扫描/渲染/CSV 直接 `import` `src/core/sqlfill.js`、`src/core/json2csvActions.js`；真实执行走 `mcp/pyflow/exec/`，用 `mysql2` 连用户自带的库。
+- 执行确认页是独立的小型 HTTP 服务（只绑 `127.0.0.1`），不依赖 Vue / element-plus-x。
 
 ## 运行
 
@@ -64,6 +65,7 @@ Windows 把 `command` 换成 `node.exe` 的绝对路径，`args` 用仓库绝对
 | --- | --- | --- | --- |
 | `sqlfill_scan` | sqlfill | 是 | 扫描 MyBatis / BeetlSQL 模板，返回参数、条件、循环与稳定 key |
 | `sqlfill_render` | sqlfill | 是 | 按 values / decisions / rows 渲染 SQL，返回 SQL 与假设清单 |
+| `sqlfill_exec_confirm` | sqlfill | 否 | 两阶段显式确认后执行单条 SQL；第一次只返回确认页，不连库 |
 | `json2csv_convert` | json2csv | 是 | JSON 对象数组转 CSV，超长截断并标 `csvTruncated` |
 
 桌面端专用（MCP 不注册，调用会回 `UNKNOWN_TOOL`）：
@@ -75,8 +77,9 @@ Windows 把 `command` 换成 `node.exe` 的绝对路径，`args` 用仓库绝对
 
 工具的参数 schema 直接来自契约；`inputSchema` 就是 action 的 `parameters`。MCP `annotations` 由 step 的 `readOnly` 推导：
 
-- `readOnlyHint: true`、`destructiveHint: false`（三个工具都只读）
-- `openWorldHint: false`（不联网、不读文件、不连库）
+- 扫描/渲染/CSV：`readOnlyHint: true`、`destructiveHint: false`
+- `sqlfill_exec_confirm`：`readOnlyHint: false`、`destructiveHint: true`（可能写库）
+- `openWorldHint: false`：除用户明确给出的 MySQL 与本地确认页外，不访问其他网络资源
 
 ### sqlfill_scan
 
@@ -101,6 +104,32 @@ Windows 把 `command` 换成 `node.exe` 的绝对路径，`args` 用仓库绝对
 
 出参：`{ ok, csv, csvTruncated, csvChars, columns, rowCount, total, truncated, delimiter, errors }`。CSV 超 2400 字只回前 2400 字。
 
+### sqlfill_exec_confirm
+
+真实执行 SQL 的唯一入口，两阶段，任何参数都不能跳过确认。
+
+1. **第一次调用**（不带 `confirmId`）：只建确认单，返回
+   `{ ok:false, code:"NEED_CONFIRM", confirmId, confirmUrl, kind, keyword, target, sqlPreview, expiresInSec }`。
+   这一次不建数据库连接、不执行 SQL。
+2. **用户确认**：在浏览器打开 `confirmUrl`（`127.0.0.1` 随机端口），页面展示目标库、用途、语句类型和完整 SQL（超 8000 字截断），
+   用户点「批准并执行」或「拒绝」。页面不显示密码，也没有脚本和外链。
+3. **第二次调用**：带同一个 `confirmId`。服务端检查确认单必须是 `approved`，且本次 SQL 与连接指纹和确认单一致；
+   通过后立即把确认单标成 `used`，再连库执行。重复调用回 `CONFIRM_USED`，改 SQL/改连接回 `CONFIRM_MISMATCH` 并作废。
+
+入参：`connection`（必填对象：`host`、`port` 1-65535、`user`、`password`、`database`）、`sql`（必填，单条，≤200000 字符）、
+`purpose`（可选，≤200 字）、`confirmId`（第二次调用时必填）。
+
+出参：`{ ok, kind, keyword, confirmId, target, columns, rows, rowCount, rowsOmitted, truncated, affectedRows, changedRows, applied, elapsedMs }`。
+
+- 读查询流式读取，满 500 行就停止并标 `truncated`；回给模型最多 10 行样本、总 JSON 约 2600 字，其余只报数量。
+- 写操作单语句自动提交，`applied:true`、`affectedRows/changedRows` 有值；PyFlow 不做事务回滚。
+- 连接只用于本次调用，不落盘、不写 SQLite、不回显密码；进程退出后内存里的确认单和连接一起消失。
+
+安全边界：确认单是内存态，TTL 5 分钟，最多 20 个待确认；令牌只出现在确认 URL。
+**确认 URL 会进入调用方 agent 的上下文，恶意或被注入的 agent 理论上可以自己打开并点批准。**
+确认页只监听 `127.0.0.1`，所以 **MCP 服务进程和用户浏览器必须在同一台机器**；如果把 MCP 跑在容器或远端，需要自己做端口转发，
+或者改用不依赖本地页面的确认通道。需要强隔离时改用 MCP URL elicitation（URL 不进入模型上下文），或让用户在独立设备上确认。
+
 ## 资源
 
 `resources/list` 暴露一个资源：
@@ -120,6 +149,21 @@ MCP 层：
 | `INVALID_MODE` | `mode` 不是 `mybatis` / `beetlsql` |
 | `EMPTY_SQL` | `sql` 为空 |
 | `PARSE_ERROR` | 模板语法、引号、注释、标签错误 |
+| `INVALID_CONNECTION` | 连接字段缺失、端口越界、类型不对 |
+| `SQL_TOO_LARGE` | SQL 超过 200000 字符 |
+| `MULTI_STATEMENT` | 一次传了多条语句 |
+| `NEED_CONFIRM` | 已生成确认页，等用户批准；不是失败，带 `confirmId` 再调 |
+| `CONFIRM_NOT_FOUND` | 确认单不存在或令牌不匹配 |
+| `CONFIRM_PENDING` | 确认页还没批准 |
+| `CONFIRM_EXPIRED` | 确认单过有效期 |
+| `CONFIRM_USED` | 确认单已执行过 |
+| `CONFIRM_MISMATCH` | SQL 或连接与确认单不一致，确认单作废 |
+| `DECLINED` | 用户拒绝 |
+| `TOO_MANY_PENDING` | 待确认请求超过 20 个 |
+| `AUTH_FAILED` | MySQL 账号/库权限被拒 |
+| `CONNECT_FAILED` | 连不上 MySQL（拒绝连接、DNS、主机不可达） |
+| `TIMEOUT` | 建连或查询超时 |
+| `MYSQL_ERROR` | MySQL 返回的其他错误（表不存在、语法错误等） |
 
 业务层错误沿用引擎：`INVALID_VALUE`（缺参数/值非法）、`UNKNOWN_PARAM`（decisions/rows 引用了不存在的 key）、`UNSUPPORTED_TAG`、`UNSUPPORTED_PLACEHOLDER`、`RENDER_TIMEOUT`。`JSON`/CSV 侧：`INVALID_JSON`、`EMPTY_ARRAY`、`NO_COLUMNS`。
 
@@ -127,14 +171,17 @@ MCP 层：
 
 ## 限制
 
-- 单次 MCP 请求参数最多 1MB；SQL 最多 256KB。
+- 单次 MCP 请求参数最多 1MB；扫描/渲染 SQL 最多 256KB。
 - 单个 `foreach` / `-- @for` 最多 200 行，总行数最多 2000；渲染软超时 5 秒。
-- 不连数据库、不执行 SQL、不读文件、不写 SQLite、不联网。
+- 扫描/渲染/CSV 不连库、不读文件、不写 SQLite。`sqlfill_exec_confirm` 只在用户批准后连用户指定的 MySQL；
+  确认页只监听 `127.0.0.1`，不对外网开放。
+- 执行 SQL 最多 200000 字符；结果最多 500 行，模型样本最多 10 行；查询 30 秒无响应按 `TIMEOUT` 返回。
 
 ## 扩展一个新能力
 
 1. 在 `pyapp/capabilities.py` 注册能力与 actions，给每个 action 写 `channels`；MCP 要用的动作必须 `requiresUi=false`。
-2. 在 `mcp/pyflow/handlers.js` 实现同名 handler，优先复用 `src/core` 的纯函数。
+   有真实副作用的动作落在 `confirm=true` 的 step 上时，必须声明 `confirmation`：桌面弹窗用 `ui`，MCP 两阶段用 `explicit`。
+2. 在 `mcp/pyflow/handlers.js` 实现同名 handler，优先复用 `src/core` 的纯函数；执行类动作走 `mcp/pyflow/exec/`，不要在 handler 里另写连接逻辑。
 3. 运行 `./pyenv/bin/python scripts/export-capabilities.py` 更新 `mcp/contract.json`。
 4. 补三类测试：契约规则（Python）、MCP 工具与 handler（Vitest）、漂移守卫（快照 + 工具清单）。
 

@@ -16,7 +16,7 @@ describe('SQL fill MCP server', () => {
   it('列出只读工具并扫描 SQL', async () => {
     const { server, client } = await connect()
     const tools = await client.listTools()
-    expect(tools.tools.map((tool) => tool.name)).toEqual(expect.arrayContaining(['sqlfill_scan', 'sqlfill_render']))
+    expect(tools.tools.map((tool) => tool.name)).toEqual(['sqlfill_scan', 'sqlfill_render'])
     const result = textOf(await client.callTool({
       name: 'sqlfill_scan',
       arguments: { mode: 'mybatis', sql: 'SELECT * FROM t WHERE id = #{id}' },

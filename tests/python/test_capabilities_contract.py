@@ -75,12 +75,43 @@ def test_readonly_step_cannot_require_confirm():
     assert any('只读步骤，不该要求二次确认' in item for item in problems)
 
 
-def test_confirm_step_requires_ui_action():
+def test_confirm_step_requires_confirmation_declared():
     cap = base_cap()
     cap['steps'] = [{'id': 'run', 'name': '执行', 'readOnly': False, 'confirm': True, 'note': '写库'}]
     cap['confirm'] = {'reason': '不可回滚'}
     cap['actions'][0]['requiresUi'] = False
+    assert any('必须声明 confirmation' in item for item in capabilities.validate([cap]))
+
+
+def test_ui_confirmation_requires_ui_action():
+    cap = base_cap()
+    cap['steps'] = [{'id': 'run', 'name': '执行', 'readOnly': False, 'confirm': True, 'note': '写库'}]
+    cap['confirm'] = {'reason': '不可回滚'}
+    cap['actions'][0]['requiresUi'] = False
+    cap['actions'][0]['confirmation'] = 'ui'
     assert any('requiresUi 必须为 True' in item for item in capabilities.validate([cap]))
+
+
+def test_explicit_confirmation_is_valid_on_mcp():
+    cap = base_cap()
+    cap['steps'] = [{'id': 'run', 'name': '执行', 'readOnly': False, 'confirm': True, 'note': '写库'}]
+    cap['confirm'] = {'reason': '不可回滚'}
+    cap['actions'][0].update({'requiresUi': False, 'confirmation': 'explicit', 'channels': ['mcp']})
+    assert capabilities.validate([cap]) == []
+
+
+def test_explicit_confirmation_must_be_mcp():
+    cap = base_cap()
+    cap['steps'] = [{'id': 'run', 'name': '执行', 'readOnly': False, 'confirm': True, 'note': '写库'}]
+    cap['confirm'] = {'reason': '不可回滚'}
+    cap['actions'][0].update({'requiresUi': False, 'confirmation': 'explicit', 'channels': ['desktop']})
+    assert any('必须声明 mcp 通道' in item for item in capabilities.validate([cap]))
+
+
+def test_confirmation_on_readonly_step_is_rejected():
+    cap = base_cap()
+    cap['actions'][0]['confirmation'] = 'explicit'
+    assert any('不应声明 confirmation' in item for item in capabilities.validate([cap]))
 
 
 def test_confirm_declared_without_confirm_step():
@@ -93,6 +124,7 @@ def test_confirm_step_without_capability_confirm():
     cap = base_cap()
     cap['steps'] = [{'id': 'run', 'name': '执行', 'readOnly': False, 'confirm': True, 'note': '写库'}]
     cap['actions'][0]['requiresUi'] = True
+    cap['actions'][0]['confirmation'] = 'ui'
     assert any('能力没有声明 confirm' in item for item in capabilities.validate([cap]))
 
 
@@ -237,9 +269,11 @@ def test_describe_covers_every_thing_model_needs():
             for action in actions:
                 assert action['name'] in text
                 target = steps[action['step']]
-                if action['requiresUi']:
+                if action.get('confirmation') == 'explicit':
+                    assert 'MCP 显式确认页' in text
+                elif action['requiresUi']:
                     assert '桌面端弹窗收集' in text
-                if target.get('confirm'):
+                if target.get('confirm') and action.get('confirmation') != 'explicit':
                     assert '非查询语句还要用户二次确认' in text
 
 

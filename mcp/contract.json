@@ -69,6 +69,7 @@
           "name": "sqlfill_exec",
           "step": "execute",
           "requiresUi": true,
+          "confirmation": "ui",
           "channels": [
             "desktop"
           ],
@@ -162,6 +163,73 @@
             },
             "required": [
               "mode",
+              "sql"
+            ]
+          }
+        },
+        {
+          "name": "sqlfill_exec_confirm",
+          "step": "execute",
+          "requiresUi": false,
+          "confirmation": "explicit",
+          "channels": [
+            "mcp"
+          ],
+          "description": "两阶段显式确认后执行一条 SQL：第一次调用返回 NEED_CONFIRM 与本地确认页地址，用户在浏览器里看过目标库与 SQL 并点“批准”后，带同一个 confirmId 再调用一次才真正执行。连接由调用方提供（host/port/user/password/database），只用于本次执行、不落盘、不回显密码。一次一条语句；写语句执行后立即提交、无法回滚。",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "connection": {
+                "type": "object",
+                "description": "连接信息：{host, port, user, password, database}，端口默认 3306",
+                "properties": {
+                  "host": {
+                    "type": "string",
+                    "description": "MySQL 主机名或 IP"
+                  },
+                  "port": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 65535,
+                    "description": "端口，默认 3306"
+                  },
+                  "user": {
+                    "type": "string",
+                    "description": "用户名"
+                  },
+                  "password": {
+                    "type": "string",
+                    "maxLength": 512,
+                    "description": "密码，只用于本次执行"
+                  },
+                  "database": {
+                    "type": "string",
+                    "maxLength": 64,
+                    "description": "默认库名，可空"
+                  }
+                },
+                "required": [
+                  "host",
+                  "user"
+                ]
+              },
+              "sql": {
+                "type": "string",
+                "maxLength": 200000,
+                "description": "要执行的一条完整 SQL，多条语句请拆开逐条调用"
+              },
+              "purpose": {
+                "type": "string",
+                "maxLength": 200,
+                "description": "可选：一句话说明执行目的，会展示在确认页上"
+              },
+              "confirmId": {
+                "type": "string",
+                "description": "可选：首次调用不要传；用户批准后，把返回的 confirmId 带回来执行"
+              }
+            },
+            "required": [
+              "connection",
               "sql"
             ]
           }

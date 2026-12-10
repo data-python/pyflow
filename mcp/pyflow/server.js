@@ -13,6 +13,7 @@ import {
   ReadResourceRequestSchema,
 } from '@modelcontextprotocol/sdk/types.js'
 import { createMcpHandlers } from './handlers.js'
+import { createExecTool } from './exec/index.js'
 
 const MAX_PAYLOAD_CHARS = 1024 * 1024
 const RESOURCE_URI = 'pyflow://capabilities'
@@ -29,10 +30,11 @@ const contractPath = () => {
 
 export const loadContract = () => JSON.parse(readFileSync(contractPath(), 'utf8'))
 
-const entriesOf = (contract, onlyCapabilities) => {
+const entriesOf = (contract, onlyCapabilities, onlyActions) => {
   const caps = contract.capabilities.filter((cap) => !onlyCapabilities || onlyCapabilities.includes(cap.id))
   return caps.flatMap((cap) => cap.actions
     .filter((action) => Array.isArray(action.channels) && action.channels.includes('mcp'))
+    .filter((action) => !onlyActions || onlyActions.includes(action.name))
     .map((action) => ({
       cap,
       action,
@@ -61,11 +63,17 @@ const textResult = (payload, isError = false) => ({
 
 /**
  * 组装 MCP 服务，不绑定传输层，便于进程内测试。
- * @param {{contract?: object, onlyCapabilities?: string[] | null, name?: string}} options
+ * @param {{contract?: object, onlyCapabilities?: string[] | null, onlyActions?: string[] | null, name?: string}} options
  */
-export function createPyflowServer({ contract = loadContract(), onlyCapabilities = null, name = 'pyflow-capabilities' } = {}) {
-  const handlers = createMcpHandlers()
-  const entries = entriesOf(contract, onlyCapabilities)
+export function createPyflowServer({
+  contract = loadContract(),
+  onlyCapabilities = null,
+  onlyActions = null,
+  name = 'pyflow-capabilities',
+  execTool = createExecTool(),
+} = {}) {
+  const handlers = createMcpHandlers({ execTool })
+  const entries = entriesOf(contract, onlyCapabilities, onlyActions)
   const byName = new Map(entries.map((entry) => [entry.action.name, entry]))
 
   const server = new Server(
@@ -74,6 +82,11 @@ export function createPyflowServer({ contract = loadContract(), onlyCapabilities
   )
 
   server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: entries.map(toolOf) }))
+
+  // 客户端断开时关掉本地确认页服务，不留下监听端口
+  server.onclose = () => {
+    execTool.close().catch(() => {})
+  }
 
   server.setRequestHandler(CallToolRequestSchema, async (request) => {
     const name = request.params?.name

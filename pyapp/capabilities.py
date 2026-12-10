@@ -75,6 +75,7 @@ CAPABILITIES = [
                 'name': 'sqlfill_exec',
                 'step': 'execute',
                 'requiresUi': True,
+                'confirmation': 'ui',
                 'channels': ['desktop'],
                 'description': (
                     '把一条已经渲染好的 SQL 交给桌面端执行：弹窗让用户选连接并点执行，'
@@ -164,6 +165,51 @@ CAPABILITIES = [
                         },
                     },
                     'required': ['mode', 'sql'],
+                },
+            },
+            {
+                'name': 'sqlfill_exec_confirm',
+                'step': 'execute',
+                'requiresUi': False,
+                'confirmation': 'explicit',
+                'channels': ['mcp'],
+                'description': (
+                    '两阶段显式确认后执行一条 SQL：第一次调用返回 NEED_CONFIRM 与本地确认页地址，'
+                    '用户在浏览器里看过目标库与 SQL 并点“批准”后，带同一个 confirmId 再调用一次才真正执行。'
+                    '连接由调用方提供（host/port/user/password/database），只用于本次执行、不落盘、不回显密码。'
+                    '一次一条语句；写语句执行后立即提交、无法回滚。'
+                ),
+                'parameters': {
+                    'type': 'object',
+                    'properties': {
+                        'connection': {
+                            'type': 'object',
+                            'description': '连接信息：{host, port, user, password, database}，端口默认 3306',
+                            'properties': {
+                                'host': {'type': 'string', 'description': 'MySQL 主机名或 IP'},
+                                'port': {'type': 'integer', 'minimum': 1, 'maximum': 65535, 'description': '端口，默认 3306'},
+                                'user': {'type': 'string', 'description': '用户名'},
+                                'password': {'type': 'string', 'maxLength': 512, 'description': '密码，只用于本次执行'},
+                                'database': {'type': 'string', 'maxLength': 64, 'description': '默认库名，可空'},
+                            },
+                            'required': ['host', 'user'],
+                        },
+                        'sql': {
+                            'type': 'string',
+                            'maxLength': 200000,
+                            'description': '要执行的一条完整 SQL，多条语句请拆开逐条调用',
+                        },
+                        'purpose': {
+                            'type': 'string',
+                            'maxLength': 200,
+                            'description': '可选：一句话说明执行目的，会展示在确认页上',
+                        },
+                        'confirmId': {
+                            'type': 'string',
+                            'description': '可选：首次调用不要传；用户批准后，把返回的 confirmId 带回来执行',
+                        },
+                    },
+                    'required': ['connection', 'sql'],
                 },
             },
         ],
@@ -364,10 +410,20 @@ def validate(caps=None):
             elif len(description) > LIMITS['max_description']:
                 bad(f'action {name} 的 description 超过 {LIMITS["max_description"]} 字')
 
-            # 有二次确认的步骤，必须由桌面端弹窗承接；否则模型可能以为能直接执行
+            # 有二次确认的步骤：确认可以由桌面弹窗承接（ui），也可以由 MCP 显式确认页承接（explicit）。
             target = next((item for item in steps if item.get('id') == step), {})
-            if target.get('confirm') and action.get('requiresUi') is not True:
-                bad(f'action {name} 落在需要二次确认的步骤上，requiresUi 必须为 True')
+            confirmation = action.get('confirmation')
+            if target.get('confirm'):
+                if confirmation not in ('ui', 'explicit'):
+                    bad(f'action {name} 落在需要确认的步骤上，必须声明 confirmation=ui|explicit')
+                elif confirmation == 'ui' and action.get('requiresUi') is not True:
+                    bad(f'action {name} 由桌面弹窗确认，requiresUi 必须为 True')
+                elif confirmation == 'explicit' and action.get('requiresUi') is not False:
+                    bad(f'action {name} 由 MCP 显式确认页承接，requiresUi 必须为 False')
+                elif confirmation == 'explicit' and 'mcp' not in action_channels(action):
+                    bad(f'action {name} 使用显式确认，必须声明 mcp 通道')
+            elif confirmation:
+                bad(f'action {name} 不在需要确认的步骤上，不应声明 confirmation')
 
             params = action.get('parameters')
             if not isinstance(params, dict) or params.get('type') != 'object':
@@ -475,10 +531,13 @@ def _describe(caps, channel='desktop'):
                 suffix = '；需用户确认'
             lines.append(f"  · {step.get('id', '?')}（{step.get('name', '')}）：{step.get('note', '')}{suffix}")
         for action in actions:
-            ui = '（桌面端弹窗收集，用户确认后才继续）' if action.get('requiresUi') else ''
+            if action.get('confirmation') == 'explicit':
+                ui = '（先返回 MCP 显式确认页，用户批准后才执行）'
+            else:
+                ui = '（桌面端弹窗收集，用户确认后才继续）' if action.get('requiresUi') else ''
             target = steps.get(action.get('step')) or {}
             # 写库类调用要提醒模型“会二次确认”，免得它把用户取消当成执行失败反复重试
-            twice = '；非查询语句还要用户二次确认' if target.get('confirm') else ''
+            twice = '；非查询语句还要用户二次确认' if target.get('confirm') and action.get('confirmation') != 'explicit' else ''
             lines.append(f"  可调用工具 {action.get('name', '?')}{ui}{twice}")
         confirm = cap.get('confirm')
         if isinstance(confirm, dict) and any((steps.get(action.get('step')) or {}).get('confirm') for action in actions):

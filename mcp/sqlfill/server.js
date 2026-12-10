@@ -5,7 +5,11 @@ import { pathToFileURL } from 'node:url'
 import { createPyflowServer } from '../pyflow/server.js'
 
 export function createSqlfillServer() {
-  return createPyflowServer({ onlyCapabilities: ['sqlfill'], name: 'pyflow-sqlfill' })
+  return createPyflowServer({
+    onlyCapabilities: ['sqlfill'],
+    onlyActions: ['sqlfill_scan', 'sqlfill_render'],
+    name: 'pyflow-sqlfill',
+  })
 }
 
 export async function startStdio() {

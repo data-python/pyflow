@@ -1,0 +1,266 @@
+// MCP 执行工具：两阶段显式确认。
+// 第一次调用只建确认单并返回确认页地址；用户批准后，带 confirmId 再调一次才真正连库。
+
+import { performance } from 'node:perf_hooks'
+import { cell, classifySql, MAX_ROWS, MAX_SQL_CHARS } from './sql.js'
+import { createConfirmStore } from './store.js'
+import { createConfirmServer } from './server.js'
+
+const MAX_SAMPLE_ROWS = 10
+const SUMMARY_CHARS = 2600
+const QUERY_TIMEOUT_MS = 30000
+
+const fail = (code, message, extra = {}) => ({ ok: false, code, message, ...extra })
+
+export function normalizeConnection(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
+  const host = typeof raw.host === 'string' ? raw.host.trim() : ''
+  if (!host || host.length > 255) return null
+  const port = raw.port === undefined || raw.port === null ? 3306 : Number(raw.port)
+  if (!Number.isInteger(port) || port < 1 || port > 65535) return null
+  const user = typeof raw.user === 'string' ? raw.user.trim() : ''
+  if (!user || user.length > 100) return null
+  const password = typeof raw.password === 'string' ? raw.password : ''
+  if (password.length > 512) return null
+  const database = typeof raw.database === 'string' ? raw.database.trim() : ''
+  if (database.length > 64) return null
+  return { host, port, user, password, database }
+}
+
+export function targetLabel(connection) {
+  const c = connection || {}
+  return `${c.user}@${c.host}:${c.port}${c.database ? `/${c.database}` : ''}`
+}
+
+const CONFIRM_ERRORS = {
+  not_found: ['CONFIRM_NOT_FOUND', '确认单不存在，请重新发起'],
+  bad_token: ['CONFIRM_NOT_FOUND', '确认单不存在，请重新发起'],
+  pending: ['CONFIRM_PENDING', '确认页还没有批准，请让用户先完成确认'],
+  denied: ['DECLINED', '用户拒绝了这次执行'],
+  expired: ['CONFIRM_EXPIRED', '确认单已过期，请重新发起'],
+  used: ['CONFIRM_USED', '确认单已经用过，不能重复执行'],
+  mismatch: ['CONFIRM_MISMATCH', 'SQL 或连接与确认单不一致，本次不执行'],
+  too_many: ['TOO_MANY_PENDING', '待确认的请求太多，请处理已有确认页'],
+}
+
+const MYSQL_ERRORS = {
+  ER_ACCESS_DENIED_ERROR: 'AUTH_FAILED',
+  ER_DBACCESS_DENIED_ERROR: 'AUTH_FAILED',
+  ECONNREFUSED: 'CONNECT_FAILED',
+  ENOTFOUND: 'CONNECT_FAILED',
+  EAI_AGAIN: 'CONNECT_FAILED',
+  EHOSTUNREACH: 'CONNECT_FAILED',
+  ETIMEDOUT: 'TIMEOUT',
+  PROTOCOL_SEQUENCE_TIMEOUT: 'TIMEOUT',
+}
+
+export async function defaultRun({ connection, sql, kind }) {
+  const started = performance.now()
+  let conn = null
+  let connectionError = null
+  try {
+    const { default: mysql } = await import('mysql2')
+    conn = mysql.createConnection({
+      host: connection.host,
+      port: connection.port,
+      user: connection.user,
+      password: connection.password,
+      database: connection.database || undefined,
+      connectTimeout: 5000,
+      multipleStatements: false,
+      rowsAsArray: true,
+      dateStrings: true,
+      supportBigNumbers: true,
+    })
+    // mysql2 的连接级错误是 EventEmitter 的 'error'，不接住会直接把进程打崩；
+    // 同时把它转成拒绝，避免只发 error 事件时 query 的 Promise 永远不落地。
+    conn.on('error', (error) => {
+      connectionError = error
+    })
+    let rejectFatal
+    const fatal = new Promise((_, reject) => {
+      rejectFatal = reject
+    })
+    const onFatal = (error) => rejectFatal(error)
+    conn.once('error', onFatal)
+    try {
+      const outcome = kind === 'read' ? runRead(conn, sql, started) : runWrite(conn, sql, started)
+      return await Promise.race([outcome, fatal])
+    } finally {
+      conn.removeListener('error', onFatal)
+    }
+  } catch (error) {
+    const cause = error || connectionError
+    const code = MYSQL_ERRORS[cause?.code] || 'MYSQL_ERROR'
+    const message = String(cause?.message || cause || 'MySQL 执行失败').slice(0, 300)
+    return fail(code, message)
+  } finally {
+    if (conn) await new Promise((resolve) => conn.end(() => resolve()))
+  }
+}
+
+// 读查询用流式 result 事件，凑满 MAX_ROWS 就销毁查询，避免 SELECT 大表把内存打爆。
+function runRead(conn, sql, started) {
+  return new Promise((resolve, reject) => {
+    const rows = []
+    const columns = []
+    let settled = false
+    let destroyed = false
+
+    const finish = (payload) => {
+      if (settled) return
+      settled = true
+      resolve({ ok: true, ...payload, applied: false, elapsedMs: Math.round(performance.now() - started) })
+    }
+    const fail = (error) => {
+      if (settled) return
+      settled = true
+      reject(error)
+    }
+
+    let stream
+    try {
+      stream = conn.query({ sql, rowsAsArray: true, timeout: QUERY_TIMEOUT_MS }).stream()
+    } catch (error) {
+      fail(error)
+      return
+    }
+
+    stream.on('fields', (fields) => {
+      columns.splice(0, columns.length, ...fields.map((field) => field.name))
+    })
+    stream.on('data', (row) => {
+      if (rows.length < MAX_ROWS) {
+        rows.push(Array.isArray(row) ? row.map(cell) : [cell(row)])
+        return
+      }
+      destroyed = true
+      stream.destroy()
+      finish({ columns, rows, rowCount: rows.length, truncated: true })
+    })
+    stream.on('end', () => finish({ columns, rows, rowCount: rows.length, truncated: false }))
+    stream.on('error', (error) => {
+      if (destroyed) return
+      fail(error)
+    })
+  })
+}
+
+function runWrite(conn, sql, started) {
+  return new Promise((resolve, reject) => {
+    conn.query({ sql, timeout: QUERY_TIMEOUT_MS }, (error, result) => {
+      if (error) {
+        reject(error)
+        return
+      }
+      resolve({
+        ok: true,
+        columns: [],
+        rows: [],
+        rowCount: 0,
+        affectedRows: Number(result?.affectedRows || 0),
+        changedRows: Number(result?.changedRows || 0),
+        applied: true,
+        elapsedMs: Math.round(performance.now() - started),
+      })
+    })
+  })
+}
+
+function summarize(result) {
+  const all = Array.isArray(result.rows) ? result.rows : []
+  let take = Math.min(all.length, MAX_SAMPLE_ROWS)
+  const build = (count) => ({
+    columns: result.columns || [],
+    rows: all.slice(0, count),
+    rowCount: result.rowCount ?? all.length,
+    rowsOmitted: Math.max(0, all.length - count),
+    truncated: Boolean(result.truncated) || all.length > count,
+    affectedRows: result.affectedRows ?? 0,
+    changedRows: result.changedRows ?? 0,
+    applied: Boolean(result.applied),
+    elapsedMs: result.elapsedMs ?? 0,
+  })
+  let body = build(take)
+  while (take > 0 && JSON.stringify(body).length > SUMMARY_CHARS) {
+    take = Math.floor(take / 2)
+    body = build(take)
+  }
+  if (JSON.stringify(body).length > SUMMARY_CHARS) {
+    body = { ...body, columns: body.columns.slice(0, 30), rows: [], rowsOmitted: all.length, truncated: true }
+  }
+  return body
+}
+
+export function createExecTool({
+  runner = { run: defaultRun },
+  store = createConfirmStore(),
+  confirmServer,
+} = {}) {
+  const server = confirmServer || createConfirmServer({ store })
+
+  async function sqlfill_exec_confirm(args = {}) {
+    const connection = normalizeConnection(args.connection)
+    if (!connection) {
+      return fail('INVALID_CONNECTION', 'connection 需要 host、port(1-65535)、user、password、database')
+    }
+    const sql = typeof args.sql === 'string' ? args.sql : ''
+    if (!sql.trim()) return fail('EMPTY_SQL', 'sql 不能为空')
+    if (sql.length > MAX_SQL_CHARS) return fail('SQL_TOO_LARGE', `SQL 超过 ${MAX_SQL_CHARS} 字符上限`)
+    const purpose = typeof args.purpose === 'string' ? args.purpose.trim().slice(0, 200) : ''
+
+    const info = classifySql(sql)
+    if (info.statements > 1) return fail('MULTI_STATEMENT', '一次只能执行一条语句，禁止多语句')
+    if (!info.statements) return fail('EMPTY_SQL', 'sql 里没有可执行的语句')
+
+    const confirmId = typeof args.confirmId === 'string' ? args.confirmId.trim() : ''
+
+    if (!confirmId) {
+      const created = store.create({ sql, connection, kind: info.kind, keyword: info.keyword, purpose })
+      if (!created.ok) {
+        const [code, message] = CONFIRM_ERRORS[created.reason] || CONFIRM_ERRORS.too_many
+        return fail(code, message)
+      }
+      await server.ensure()
+      const confirmUrl = server.urlFor(created.record)
+      return fail('NEED_CONFIRM', '已生成确认页，请用户批准后再带 confirmId 调用', {
+        confirmId: created.record.id,
+        confirmUrl,
+        kind: info.kind,
+        keyword: info.keyword,
+        target: targetLabel(connection),
+        sqlPreview: sql.length > 400 ? `${sql.slice(0, 400)}…` : sql,
+        expiresInSec: Math.round(store.ttlMs / 1000),
+      })
+    }
+
+    const consumed = store.consume(confirmId, { sql, connection })
+    if (!consumed.ok) {
+      const [code, message] = CONFIRM_ERRORS[consumed.reason] || CONFIRM_ERRORS.not_found
+      return fail(code, message, { confirmId })
+    }
+
+    const result = await runner.run({ connection, sql, kind: info.kind })
+    if (!result?.ok) {
+      return fail(result?.code || 'MYSQL_ERROR', result?.message || 'MySQL 执行失败', {
+        kind: info.kind,
+        keyword: info.keyword,
+        confirmId,
+      })
+    }
+    return {
+      ok: true,
+      kind: info.kind,
+      keyword: info.keyword,
+      confirmId,
+      target: targetLabel(connection),
+      ...summarize(result),
+    }
+  }
+
+  async function close() {
+    await server.close()
+  }
+
+  return { sqlfill_exec_confirm, close }
+}

@@ -52,12 +52,15 @@ def test_sqlfill_actions_declared():
     by_id = {cap['id']: cap for cap in capabilities.list_capabilities()}
     actions = {item['name']: item for item in by_id['sqlfill']['actions']}
 
-    assert set(actions) == {'sqlfill_collect', 'sqlfill_exec', 'sqlfill_scan', 'sqlfill_render'}
+    assert set(actions) == {'sqlfill_collect', 'sqlfill_exec', 'sqlfill_scan', 'sqlfill_render', 'sqlfill_exec_confirm'}
     assert capabilities.action_names() == [
-        'sqlfill_collect', 'sqlfill_exec', 'sqlfill_scan', 'sqlfill_render', 'json2csv_convert',
+        'sqlfill_collect', 'sqlfill_exec', 'sqlfill_scan', 'sqlfill_render', 'sqlfill_exec_confirm', 'json2csv_convert',
     ]
     assert capabilities.action_names('desktop') == ['sqlfill_collect', 'sqlfill_exec', 'json2csv_convert']
-    assert capabilities.action_names('mcp') == ['sqlfill_scan', 'sqlfill_render', 'json2csv_convert']
+    assert capabilities.action_names('mcp') == ['sqlfill_scan', 'sqlfill_render', 'sqlfill_exec_confirm', 'json2csv_convert']
+    assert actions['sqlfill_exec_confirm']['confirmation'] == 'explicit'
+    assert actions['sqlfill_exec_confirm']['requiresUi'] is False
+    assert actions['sqlfill_exec_confirm']['parameters']['required'] == ['connection', 'sql']
     assert actions['sqlfill_collect']['parameters']['required'] == ['mode', 'sql']
     assert actions['sqlfill_exec']['parameters']['required'] == ['sql']
     # 执行是写库路径，必须由桌面端弹窗承接，不能模型直接落库

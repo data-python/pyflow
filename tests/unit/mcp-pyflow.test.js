@@ -2,6 +2,7 @@ import path from 'node:path'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js'
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js'
+import { describe, expect, it, vi } from 'vitest'
 import { createMcpHandlers } from '../../mcp/pyflow/handlers.js'
 import { createPyflowServer, loadContract } from '../../mcp/pyflow/server.js'
 
@@ -28,8 +29,13 @@ describe('PyFlow 通用 MCP 服务', () => {
     expect(mcpActions).not.toContain('sqlfill_exec')
     for (const tool of tools.tools) {
       expect(tool.inputSchema.type).toBe('object')
-      expect(tool.annotations.readOnlyHint).toBe(true)
       expect(tool.description.length).toBeGreaterThan(0)
+      if (tool.name === 'sqlfill_exec_confirm') {
+        expect(tool.annotations.readOnlyHint).toBe(false)
+        expect(tool.annotations.destructiveHint).toBe(true)
+      } else {
+        expect(tool.annotations.readOnlyHint).toBe(true)
+      }
     }
     await client.close()
     await server.close()
@@ -104,6 +110,29 @@ describe('PyFlow 通用 MCP 服务', () => {
 })
 
 describe('MCP handler 覆盖与契约一致', () => {
+  it('执行确认工具通过协议返回 NEED_CONFIRM，且服务关闭时一并清理', async () => {
+    const close = vi.fn(async () => {})
+    const execTool = {
+      sqlfill_exec_confirm: vi.fn(async () => ({
+        ok: false,
+        code: 'NEED_CONFIRM',
+        confirmId: 'confirm-1',
+        confirmUrl: 'http://127.0.0.1:1/confirm/confirm-1',
+      })),
+      close,
+    }
+    const { server, client } = await connect({ execTool })
+    const result = await client.callTool({
+      name: 'sqlfill_exec_confirm',
+      arguments: { connection: { host: 'h', user: 'u' }, sql: 'SELECT 1' },
+    })
+    expect(result.isError).toBe(true)
+    expect(textOf(result).code).toBe('NEED_CONFIRM')
+    await client.close()
+    await server.close()
+    expect(close).toHaveBeenCalled()
+  })
+
   it('mcp 通道的每个动作都有实现，且没有多余 handler', () => {
     const handlers = createMcpHandlers()
     expect(Object.keys(handlers).sort()).toEqual([...mcpActions].sort())
@@ -121,7 +150,11 @@ describe('MCP handler 覆盖与契约一致', () => {
   })
 
   it('sqlfill 兼容入口只暴露两个 sqlfill 工具', async () => {
-    const { server, client } = await connect({ onlyCapabilities: ['sqlfill'], name: 'pyflow-sqlfill' })
+    const { server, client } = await connect({
+      onlyCapabilities: ['sqlfill'],
+      onlyActions: ['sqlfill_scan', 'sqlfill_render'],
+      name: 'pyflow-sqlfill',
+    })
     const tools = await client.listTools()
     expect(tools.tools.map((tool) => tool.name)).toEqual(['sqlfill_scan', 'sqlfill_render'])
     await client.close()
@@ -131,7 +164,7 @@ describe('MCP handler 覆盖与契约一致', () => {
 
 
 describe('通用 MCP stdio 入口', () => {
-  it('子进程 tools/list 返回三个 mcp 工具', async () => {
+  it('子进程 tools/list 返回四个 mcp 工具', async () => {
     const serverPath = path.join(process.cwd(), 'mcp/pyflow/server.js')
     const transport = new StdioClientTransport({
       command: process.execPath,
@@ -143,7 +176,7 @@ describe('通用 MCP stdio 入口', () => {
     await client.connect(transport)
     try {
       const tools = await client.listTools()
-      expect(tools.tools.map((tool) => tool.name)).toEqual(['sqlfill_scan', 'sqlfill_render', 'json2csv_convert'])
+      expect(tools.tools.map((tool) => tool.name)).toEqual(['sqlfill_scan', 'sqlfill_render', 'sqlfill_exec_confirm', 'json2csv_convert'])
     } finally {
       await client.close()
     }

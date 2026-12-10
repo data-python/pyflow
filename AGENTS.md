@@ -135,7 +135,7 @@ Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Setti
 
 - 契约只有一处：`pyapp/capabilities.py`。模型看到的能力清单与 `tools` 声明都从它生成，不要在前端或 prompt 里另写一份。前端注册表 `src/core/capabilityRegistry.js` 是「能力 id → handler 工厂」的唯一映射，加能力只改契约和这里，不要在组件里逐个 import。
 - 逻辑进 `src/core`，组件只渲染：弹框调用一律走 `createDialogBridge`（`src/core/dialogBridge.js`），危险动作一律走 `createConfirmGate`（`src/core/confirmGate.js`）；禁止在组件里自建 Promise/resolve 变量或“失败自动重发确认”。
-- 有副作用的步骤在 `steps` 里标 `readOnly=false` + `confirm=true`；二次确认必须由后端返回 `needConfirm` 触发、由用户点击完成。
+- 有副作用的步骤在 `steps` 里标 `readOnly=false` + `confirm=true`；二次确认必须由后端返回 `needConfirm` 触发、由用户点击完成。MCP 没有桌面弹窗：真实执行必须声明 `confirmation='explicit'`，先返回 `NEED_CONFIRM`，用户批准后带 `confirmId` 再调；不得提供跳过确认的开关。
 - 能力名、handler 名、常量名必须一致；`tests/python/test_capabilities.py` 会自动扫 `src/core/*Actions.js` 核对，漂了就红。
 - 每个能力至少三件套：契约与声明、handler 语义、一条界面或 E2E 完整链路。真机（真实 key / 真实 MySQL）用 `tests/python/test_capability_live.py`，靠环境变量开关，默认跳过。
 - 契约硬门槛：`capabilities.validate()` 必须返回空列表；`ai_chat` 在发请求前自检，不合规回 `CONTRACT_INVALID`，不要绕过它去改 prompt 或 tools。新增规则时同时补 `tests/python/test_capabilities_contract.py` 的坏样本用例。
