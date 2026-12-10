@@ -5,7 +5,7 @@
 
       <Row v-if="!collapsed" class="logo">
         <Col :span="8">
-        <Button type="text" @click="libraryOpen = true">功能库</Button>
+        <Button type="text" @click="openLibrary">功能库</Button>
         </Col>
         <Col :span="8">
         <Button type="text" @click="toggleDark">{{ !isDark ? "腹黑模式" : "停止腹黑" }}</Button>
@@ -38,7 +38,7 @@
     </LayoutSider>
 
     <LayoutContent>
-      <router-view :key="routeKey" @open-library="libraryOpen = true"></router-view>
+      <router-view :key="routeKey"></router-view>
     </LayoutContent>
 
     <FloatingDrawer ref="assistantDrawer" title="PyFlow 助手" button-label="打开助手">
@@ -59,6 +59,7 @@ import SideItem from "./components/SideItem.vue";
 import FeatureLibrary from "./components/FeatureLibrary.vue";
 import FloatingDrawer from "./components/FloatingDrawer.vue";
 import { filterMenu, useFavorites } from "./store/favorites";
+import { libraryOpen, openLibrary } from "./store/ui";
 import AssistantChat from "./components/AssistantChat.vue";
 // Notification.info({ content: `You select ${key}`, showIcon: true });
 import menu from "./menu";
@@ -78,7 +79,7 @@ onBeforeUnmount(() => window.removeEventListener('pyflow:home-changed', onHomeCh
 
 const isDark = ref(false)
 const collapsed = ref(false)
-const libraryOpen = ref(false)
+
 
 // 侧栏只显示收藏的项。没收藏的还在功能库里，随时能加回来 ——
 // 48 个页面平铺才是"看起来像个大杂烩"的原因。

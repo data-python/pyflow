@@ -4,7 +4,7 @@
       <h1 class="home__title">PyFlow</h1>
       <p class="home__lead">
         Web 界面 + Python 脚本的桌面工具底座。下面是你收藏的入口，其余的
-        <button class="home__link" type="button" @click="emit('open-library')">去功能库挑</button>。
+        <button class="home__link" type="button" @click="openLibrary">去功能库挑</button>。
       </p>
     </header>
 
@@ -36,8 +36,9 @@ import { computed } from 'vue'
 import { useRouter } from 'vue-router'
 import menu from '../menu'
 import { filterMenu, flattenLeaves, useFavorites } from '../store/favorites'
+import { openLibrary } from '../store/ui'
 
-const emit = defineEmits(['open-library'])
+
 const router = useRouter()
 const { favorites } = useFavorites()
 

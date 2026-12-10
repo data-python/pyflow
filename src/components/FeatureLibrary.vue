@@ -49,7 +49,7 @@
  * 用原生控件而不是某套 UI 库的 Drawer，是因为这个项目四套 UI 库共存、
  * 构建时按需选一套。这一层要保证不管最后选中哪套都能跑。
  */
-import { computed } from 'vue'
+import { computed, onBeforeUnmount, watch } from 'vue'
 import { flattenLeaves, useFavorites } from '../store/favorites'
 
 const props = defineProps({
@@ -90,6 +90,24 @@ function toggleGroup(group) {
 function close() {
   emit('update:open', false)
 }
+
+/**
+ * Esc 关抽屉。只在自己开着的时候挂监听 —— 常驻监听会让每个页面都多一层
+ * keydown 处理，而且别处按 Esc 也会误触发。
+ */
+function onKeydown(event) {
+  if (event.key === 'Escape') close()
+}
+
+watch(
+  () => props.open,
+  (open) => {
+    if (open) window.addEventListener('keydown', onKeydown)
+    else window.removeEventListener('keydown', onKeydown)
+  },
+)
+
+onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
 </script>
 
 <style scoped>
