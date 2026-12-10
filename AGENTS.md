@@ -120,6 +120,7 @@ Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Setti
 | --- | --- |
 | 本地启动前端 + 桌面窗口、排查启动异常 | [dev-start](.agents/skills/dev-start/SKILL.md) |
 | 打 exe / 文件夹版 / 预览版，验收产物 | [pack](.agents/skills/pack/SKILL.md) |
+| 新增 AI 可调用能力、接弹框、挂 MCP 工具 | [cap](.agents/skills/cap/SKILL.md) |
 
 ## 测试（强制）
 
@@ -131,7 +132,7 @@ Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Setti
 
 ## AI 能力接入（强制）
 
-新增任何「AI 能自己调用的示例能力」，按 `_todo/20261210-capabilities.md` 的「能力接入规范」做，硬性要求：
+新增任何「AI 能自己调用的示例能力」，照 [cap](.agents/skills/cap/SKILL.md) 的步骤做（契约 → 导出快照 → handler → 弹框 → MCP → 测试），语义规范见 `_todo/20261210-capabilities.md` 的「能力接入规范」。硬性要求：
 
 - 契约只有一处：`pyapp/capabilities.py`。模型看到的能力清单与 `tools` 声明都从它生成，不要在前端或 prompt 里另写一份。前端注册表 `src/core/capabilityRegistry.js` 是「能力 id → handler 工厂」的唯一映射，加能力只改契约和这里，不要在组件里逐个 import。
 - 逻辑进 `src/core`，组件只渲染：弹框调用一律走 `createDialogBridge`（`src/core/dialogBridge.js`），危险动作一律走 `createConfirmGate`（`src/core/confirmGate.js`）；禁止在组件里自建 Promise/resolve 变量或“失败自动重发确认”。

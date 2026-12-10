@@ -1,0 +1,221 @@
+---
+name: cap
+description: 给 pyflow 新增一个「AI 能自己调用的能力/示例」时用：写契约、注册 handler、接桌面弹框（收集参数或确认后执行）、挂 MCP 工具、补测试。用户说新写一个示例、接进契约、加个弹框收集数据、让模型能执行脚本、把这个工具接给 MCP 时读它。
+---
+
+# 能力接入
+
+契约是唯一事实源：`pyapp/capabilities.py` 写一份，模型看到的工具声明、前端分派表、MCP 工具清单全部从它派生。**不要在别处再写一遍工具名或参数 schema。**
+
+这里管的是「AI 能自己调用的能力」。只是加一个给人点的功能页、不需要模型参与，不走这份，按 `AGENTS.md` 的页面编号规范做。
+
+## 0. 先定形态
+
+| 形态 | 用户在场 | 范例 | 弹框 |
+| --- | --- | --- | --- |
+| 纯计算 | 否 | `json2csv_convert` | 无 |
+| 收集参数再继续 | 是 | `sqlfill_collect` | `askCollect` |
+| 执行前人工确认 | 是 | `sqlfill_exec` | `askExec` + `createConfirmGate` |
+| 后台执行 | 否 | `sqlfill_exec_confirm` | 浏览器确认页（MCP） |
+
+桌面通道（`channels: ['desktop']`）可以有弹框，`requiresUi: true`；MCP 通道没有 UI，写操作必须 `confirmation: 'explicit'`。两者不能混：`requiresUi: true` 一旦带 `mcp`，`validate()` 直接报错。
+
+## 1. 写契约
+
+`pyapp/capabilities.py` 的 `CAPABILITIES` 里加一条，或在现有能力下加 `actions`。收集型的最小条目：
+
+```python
+{
+    'name': 'xxx_collect',          # 必须 <能力id>_ 开头，snake_case
+    'step': 'scan',                 # 必须指向本能力 steps 里存在的 id
+    'requiresUi': True,
+    'channels': ['desktop'],
+    'description': '一句话说清什么时候调、用户取消会怎样。≤400 字。',
+    'parameters': {
+        'type': 'object',
+        'properties': {
+            'mode': {'type': 'string', 'enum': ['a', 'b'], 'description': '选哪种方言'},
+            'sql': {'type': 'string', 'description': '完整原文，不要截断'},
+        },
+        'required': ['mode', 'sql'],   # ≤6 个，且必须都在 properties 里
+    },
+},
+```
+
+有副作用的动作，先确认 step 标了确认：
+
+```python
+{'id': 'execute', 'name': '执行', 'readOnly': False, 'confirm': True, 'note': '...'}
+```
+
+然后动作上必须成对声明：
+
+- 桌面弹框确认 → `'requiresUi': True, 'confirmation': 'ui'`
+- MCP 确认页 → `'requiresUi': False, 'confirmation': 'explicit'`，且 `channels` 含 `mcp`
+
+漏一个 `confirmation`，或 `ui` 配了 `requiresUi: False`，都会在 `validate()` 里报。
+
+## 2. 导出快照
+
+```bash
+./pyenv/bin/python scripts/export-capabilities.py           # 改 mcp/contract.json
+./pyenv/bin/python scripts/export-capabilities.py --check    # 只核对
+```
+
+**不跑这一步，MCP 侧工具清单还是旧的**，桌面却已经是新的，两边对不上。`mcp/contract.json` 要一起提交。
+
+## 3. 写桌面 handler
+
+文件 `src/core/<id>Actions.js`，键名必须与 action 名完全一致。纯计算型直接抄 `json2csvActions.js`；带弹框的照下面：
+
+```js
+export const XXX_ACTIONS = ['xxx_collect', 'xxx_exec']
+
+const failure = (code, message, extra = {}) =>
+  JSON.stringify({ ok: false, code, message, ...extra })
+
+export function createXxxHandlers(ui = {}) {
+  return {
+    async xxx_collect(args = {}) {
+      const sql = typeof args.sql === 'string' ? args.sql : ''
+      if (!sql.trim()) {
+        return { ok: false, content: failure('INVALID_INPUT', '需要模板原文') }
+      }
+      // 没有弹框的环境（浏览器预览）必须明说没做过，不能让模型以为跑过了
+      if (typeof ui?.askCollect !== 'function') {
+        return { ok: false, content: failure('NO_UI', '当前环境没有收集弹框，未继续') }
+      }
+      const answer = await ui.askCollect({ schema, defaults, mode })
+      if (!answer) {
+        return { ok: false, declined: true, content: failure('DECLINED', '用户取消了') }
+      }
+      // ... 拿到 answer 后干活
+      return { ok: true, content: JSON.stringify(summarize(result)) }
+    },
+  }
+}
+```
+
+返回值只有三种形状：`{ok: true, content}`、`{ok: false, content}`、`{ok: false, declined: true, content}`。`content` 必须是 **JSON 字符串**（MCP 侧要 `JSON.parse` 它）。
+
+## 4. 注册
+
+`src/core/capabilityRegistry.js` 加一行：
+
+```js
+import { createXxxHandlers } from './xxxActions.js'
+
+export const CAPABILITY_FACTORIES = {
+  sqlfill: (ui) => createSqlfillHandlers(ui),
+  json2csv: () => createJson2csvHandlers(),
+  xxx: (ui) => createXxxHandlers(ui),      // 不需要弹框就别传 ui
+}
+```
+
+只要不开弹框，改这一个文件就够了：`AssistantChat.vue` 只调 `buildRuntime({ askCollect, askExec })`，不需要知道有哪些能力。**需要弹框的继续往下走第 5 步**，那时必须改宿主。
+
+## 5. 接弹框
+
+**宿主建桥，组件只渲染**。`src/core/dialogBridge.js` 负责 Promise 挂起、每次打开重置字段、新请求顶掉旧请求、关掉即取消。组件里禁止再写 `resolve` 变量。
+
+`AssistantChat.vue`（这是本步唯一要改的宿主文件，三个地方：import 组件、建桥、模板里放标签）：
+
+```js
+const xxxBridge = createDialogBridge({
+  state: { sql: '', purpose: '' },
+  onOpen: () => { phase.value = '等待你确认…'; scrollToBottom() },
+  onClose: () => { phase.value = '' },
+})
+
+const askXxx = (payload) => xxxBridge.ask({ sql: String(payload?.sql || '') })
+```
+
+模板里挂 props + emit：
+
+```vue
+<XxxDialog
+  :visible="xxxBridge.state.visible"
+  :sql="xxxBridge.state.sql"
+  @update:visible="xxxBridge.onVisible"
+  @settle="xxxBridge.settle"
+/>
+```
+
+组件里 `settle(value)` 交结果、`cancel()` 交 null。三条硬要求：
+
+- 弹框必须自己带 `data-testid`，否则测试只能靠文案抓。
+- z-index 要抬到 **3000**：Arco 弹框默认 1001，助手抽屉是 2002，不抬会被抽屉盖住。
+- `Message.success/error` 的 toast 挂在 body，断言用 `document.body.textContent`，不是 `wrapper.text()`。
+
+执行类弹框再加一道 `createConfirmGate`（`src/core/confirmGate.js`）：`probe()` 先试、后端回 `needConfirm` 就停在 `confirming`、必须用户点 `accept()` 才跑 `commit()`。**不许第一次就带 `confirmWrite: true`，不许失败自动重发确认。**
+
+## 6. 挂 MCP（只在动作声明了 mcp 通道时）
+
+`mcp/pyflow/handlers.js` 加同名方法：
+
+```js
+async xxx_run(args = {}) {
+  const result = await someExecTool.xxx_run(args)
+  return result                        // 已经是对象就直传
+},
+```
+
+如果复用桌面的 handler，它返回的是 JSON 字符串，要转：
+
+```js
+const parsed = JSON.parse(result.content)
+```
+
+`mcp/pyflow/server.js` 不用改——工具清单从 `contract.json` 的 `channels` 自动生成，`annotations` 从 step 的 `readOnly` 推。
+
+## 7. 自检
+
+```bash
+./pyenv/bin/python -c "import sys;sys.path.insert(0,'pyapp');import capabilities;print(capabilities.validate())"   # 必须是 []
+./pyenv/bin/python scripts/export-capabilities.py --check
+./pyenv/bin/python -m pytest tests/python -q
+npx vitest run tests/unit/<新文件>.test.js
+npx vite build
+```
+
+跑全量前端是 `npx vitest run --reporter=dot`（42 个文件，约 8 分钟，别以为卡死）。
+
+测试三件套，一个都不能少：
+
+1. 契约/声明：`tests/python/test_capabilities.py` 会读 `src/core/*Actions.js` 做两件事，不用手工登记，但卡得很死：
+   - 所有 `= [...]` 数组里的字符串合起来必须**恰好等于**桌面通道的 action 集合，多一个少一个都红。常量数组只放 action 名，别把 enum 取值或注释里的词塞进去。
+   - 每个桌面 action 都得能在 JS 里搜到 `async <名字>(`，否则说明契约声明了却没实现。
+2. handler 语义：`tests/unit/<id>-actions.test.js`，覆盖入参非法、无弹框 `NO_UI`、用户取消 `DECLINED`、正常返回截断标记。
+3. 完整链路：组件级测弹框开关与结果回传，或 Playwright 一条真人流程。
+
+MCP 侧动过就补 `tests/unit/mcp-pyflow.test.js` 的工具清单断言。
+
+## 硬门槛（validate 会拦，别等 CI 才知）
+
+- action 名必须以能力 id 开头，全局唯一。
+- `description` ≤ 400 字；`required` ≤ 6 个且都在 `properties` 里；每个 property 必须有 `type` + `description`。
+- 单通道工具数 ≤ 12，`describe_for_model()` 每通道 ≤ 2000 字。加工具前先看余量。
+- step 标了 `confirm=True` 就必须有 `confirmation`；没标就**不许**写 `confirmation`。
+- 只读 step 不许标 `confirm`。
+
+## 常见坑
+
+| 坑 | 现象 | 处理 |
+| --- | --- | --- |
+| 改了契约没导出 | MCP 工具还是旧的 | 跑 `export-capabilities.py`，快照一起提交 |
+| `requiresUi: true` 又加了 `mcp` | `validate()` 报依赖桌面弹框不能暴露 MCP | 拆成两个动作：桌面弹框版 + MCP 显式确认版 |
+| 结果整表倒给模型 | 上下文被打爆 | 定字符/行数上限，超了截断并给 `xxxTruncated` / `rowsOmitted` |
+| 组件里自己写 resolve | 两个 await 互等，弹框关不掉 | 一律走 `createDialogBridge` |
+| 弹框被抽屉盖住 | 看不见输入框 | 组件根节点 z-index 抬到 3000 |
+| 没有弹框却执行了 | 模型以为跑过了 | 回 `NO_UI`，明说没做 |
+| 落盘路径写死 `~/.pyflow` | 切配置目录后两边读不同的库 | 走 `pyapp/p00_home.py` 的 `path()` |
+| 新增 Python 接口 | 前端调不到 | `pyapp/api.py` 里加同名方法即可，pywebview 自动暴露；命名与前端调用保持一致 |
+
+## 范本
+
+要抄整份实现，按形态挑：
+
+- 纯计算：`src/core/json2csvActions.js`（49 行，最短）
+- 收集弹框：`src/core/sqlfillActions.js` + `src/components/CollectDialog.vue`
+- 执行确认：`src/core/sqlfillActions.js` 的 `sqlfill_exec` + `src/components/ExecDialog.vue` + `createConfirmGate`
+- MCP 显式确认：`mcp/pyflow/exec/index.js` 的 `sqlfill_exec_confirm` + `store.js` + `page.js` + `server.js`
