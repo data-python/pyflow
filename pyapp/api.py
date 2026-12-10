@@ -27,12 +27,22 @@ from utils.open_path_utils import open_path
 from utils.p93_pdf_outline_utils import gen_pdf_outlines, read_pdf_outlines
 from utils.p66_remove_bg_utils import remove_bg
 import ai_chat
-import capabilities
+from core import capabilities
 import p00_home
-import p92_excel_merge as excel_merge
-import p22_mysql_exec as mysql_exec
-import p91_rename as rename
-import p22_sqlfill_store as sqlfill_store
+from core.registry import Missing
+
+# 示例引擎：整包删掉 samples 后桌面壳仍要能启动，所以用 Missing 顶替。
+# 调用点不用改 —— 它们本来就按 `ok: False` 处理失败，Missing 返回的正是这个形状。
+try:
+    from samples import p92_excel_merge as excel_merge
+    from samples import p22_mysql_exec as mysql_exec
+    from samples import p91_rename as rename
+    from samples import p22_sqlfill_store as sqlfill_store
+except ImportError:
+    excel_merge = Missing('samples.p92_excel_merge')
+    mysql_exec = Missing('samples.p22_mysql_exec')
+    rename = Missing('samples.p91_rename')
+    sqlfill_store = Missing('samples.p22_sqlfill_store')
 from utils import p73_script_runner as script_runner
 from utils.site_data_utils import active_backend, clear_site_data, storage_dir
 from utils.tinydb_utils import *

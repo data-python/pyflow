@@ -3,7 +3,7 @@ import sqlite3
 
 import pytest
 
-import p22_sqlfill_store as sqlfill_store
+from samples import p22_sqlfill_store as sqlfill_store
 
 
 

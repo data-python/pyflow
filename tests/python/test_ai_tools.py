@@ -7,7 +7,7 @@ import json
 import pytest
 
 import ai_chat
-import capabilities
+from core import capabilities
 import p11_ai_settings as ai_settings
 
 

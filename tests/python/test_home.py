@@ -4,9 +4,9 @@ import pytest
 
 import p00_home
 import p11_ai_settings as ai_settings
-import p22_mysql_exec as mysql_exec
-import p22_sqlfill_store as sqlfill_store
-import p91_rename as rename
+from samples import p22_mysql_exec as mysql_exec
+from samples import p22_sqlfill_store as sqlfill_store
+from samples import p91_rename as rename
 from utils import site_data_utils
 
 

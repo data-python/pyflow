@@ -17,8 +17,8 @@ import os
 import pytest
 
 import ai_chat
-import capabilities
-import p22_mysql_exec as mysql_exec
+from core import capabilities
+from samples import p22_mysql_exec as mysql_exec
 
 LIVE_AI = os.environ.get('PYFLOW_LIVE_AI') == '1'
 LIVE_MYSQL = os.environ.get('PYFLOW_LIVE_MYSQL') == '1'

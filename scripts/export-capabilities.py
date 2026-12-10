@@ -19,7 +19,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'pyapp'))
 
-import capabilities  # noqa: E402
+from core import capabilities
 
 OUT = ROOT / 'mcp' / 'contract.json'
 

@@ -39,9 +39,13 @@ a = Analysis(
         'pymysql',
         'cryptography',
         'p11_ai_settings',
-        'p22_mysql_exec',
-        'p91_rename',
-        'p92_excel_merge',
+        'core',
+        'core.capabilities',
+        'core.registry',
+        'samples',
+        'samples.p22_mysql_exec',
+        'samples.p91_rename',
+        'samples.p92_excel_merge',
         # handwrite 是可选依赖，且是函数内延迟 import，静态分析看不到：
         # 不钉住的话打包出来的 MCP 端一调就 MISSING_DEPS。
         'handright',

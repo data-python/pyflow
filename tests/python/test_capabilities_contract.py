@@ -4,7 +4,7 @@
 
 import copy
 
-import capabilities
+from core import capabilities
 
 
 def base_cap():

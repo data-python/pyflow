@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 '''能力契约结构与 model 清单描述的回归测试。'''
 
-import capabilities
+from core import capabilities
 
 
 def test_capabilities_non_empty():

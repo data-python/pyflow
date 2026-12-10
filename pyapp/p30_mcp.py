@@ -30,10 +30,33 @@ from urllib.parse import parse_qs, urlparse
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-import capabilities
-import p22_mysql_exec as mysqlexec
-import p91_rename as rename_engine
-import p92_excel_merge as excel_merge
+from core import capabilities
+from core.registry import Missing
+
+# 这三个是示例能力的引擎。samples/ 整包删掉后 MCP 还得能起 —— 那正是
+# "壳是底座、示例可删"的验收条件。缺了就用 Missing 顶替，工具清单里把
+# 依赖它们的几个剔掉，剩下的照常工作。
+try:
+    from samples import p22_mysql_exec as mysqlexec
+    from samples import p91_rename as rename_engine
+    from samples import p92_excel_merge as excel_merge
+
+    SAMPLES = True
+except ImportError:
+    mysqlexec = Missing('samples.p22_mysql_exec')
+    rename_engine = Missing('samples.p91_rename')
+    excel_merge = Missing('samples.p92_excel_merge')
+    SAMPLES = False
+
+# 依赖 samples 的工具。samples 不在时这些既不该出现在清单里（模型看到就会调），
+# 也不该在 dispatch 里被当成可用。
+SAMPLE_ACTIONS = frozenset({
+    'sqlfill_profiles',
+    'sqlfill_exec_confirm',
+    'rename_plan',
+    'excelmerge_preview',
+    'excelmerge_merge_confirm',
+})
 from utils.p93_pdf_outline_utils import read_pdf_outlines
 
 try:
@@ -64,7 +87,11 @@ MAX_HANDWRITE_TEXT = 300
 HANDWRITE_FONT_EXT = ('.ttf', '.otf', '.ttc')
 SUMMARY_CHARS = 2600
 MAX_CONFIRM_BODY = 64 * 1024
-MAX_SQL_CHARS = int(getattr(mysqlexec, 'MAX_SQL_CHARS', 200000))
+# samples 缺失时 mysqlexec 是 Missing 替身，它的任何属性都是同一个占位函数，
+# 直接 int() 会炸；而且这里兜底的默认值是所有工具共用的长度上限，
+# 取到 0 会让每次调用都判成 PAYLOAD_TOO_LARGE。所以只认真的数值/字符串。
+_MAX_SQL_RAW = getattr(mysqlexec, 'MAX_SQL_CHARS', 200000)
+MAX_SQL_CHARS = int(_MAX_SQL_RAW) if isinstance(_MAX_SQL_RAW, (int, str)) else 200000
 
 # 契约里的确认页描述是「本地确认页」，端口随机、只绑回环
 CONFIRM_HOST = '127.0.0.1'
@@ -1210,6 +1237,18 @@ def mcp_entries(only_caps=None, only_actions=None):
     return entries
 
 
+def available_entries(only_caps=None, only_actions=None):
+    '''清单过滤：samples 不在时，依赖示例的工具既不该列也不该调。
+
+    抽出来是因为 build_server 和 selftest 都要用 —— 两处各写一遍的话，
+    selftest 会报出实际调不了的工具，冒烟就白做了。
+    '''
+    entries = mcp_entries(only_caps, only_actions)
+    if SAMPLES:
+        return entries
+    return [e for e in entries if e['action']['name'] not in SAMPLE_ACTIONS]
+
+
 def tool_of(entry):
     cap, action, step = entry['cap'], entry['action'], entry['step']
     read_only = step.get('readOnly')
@@ -1238,7 +1277,7 @@ def _text_result(payload, is_error=False):
 def build_server(tool=None, only_caps=None, only_actions=None, name='pyflow-capabilities'):
     '''组装 MCP 服务，不绑定传输层，方便进程内测试。'''
     tool = tool or CapabilityTool()
-    entries = mcp_entries(only_caps, only_actions)
+    entries = available_entries(only_caps, only_actions)
     by_name = {entry['action']['name']: entry for entry in entries}
 
     async def on_list_tools(ctx, params):
@@ -1296,7 +1335,7 @@ def selftest():
     import p00_home
     tool = CapabilityTool()
     try:
-        entries = mcp_entries()
+        entries = available_entries()
         print(json.dumps({
             'ok': True,
             'name': 'pyflow-mcp',

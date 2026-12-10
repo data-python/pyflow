@@ -19,7 +19,7 @@ import time
 
 import requests
 
-import capabilities
+from core import capabilities
 import p11_ai_settings as ai_settings
 
 DEFAULT_BASE = ai_settings.DEFAULT_BASE
