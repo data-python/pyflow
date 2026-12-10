@@ -1,0 +1,36 @@
+/* 主色对齐 PyFlow 界面用的 Arco Blue，别让文档站和应用看起来像两个产品 */
+:root {
+  --vp-c-brand-1: #165dff;
+  --vp-c-brand-2: #0e42d2;
+  --vp-c-brand-3: #072ca6;
+  --vp-c-brand-soft: rgba(22, 93, 255, 0.12);
+  --vp-home-hero-name-color: transparent;
+  --vp-home-hero-name-background: linear-gradient(135deg, #165dff 10%, #00b42a 100%);
+  --vp-home-hero-image-background-image: linear-gradient(135deg, #4080ff 10%, #23c343 100%);
+  --vp-home-hero-image-filter: blur(90px);
+}
+
+.dark {
+  --vp-c-brand-1: #4080ff;
+  --vp-c-brand-2: #165dff;
+  --vp-c-brand-3: #0e42d2;
+  --vp-c-brand-soft: rgba(64, 128, 255, 0.14);
+}
+
+.custom-block.tip {
+  border-color: var(--vp-c-brand-1);
+}
+
+/* 功能页里的编号标签，跟应用菜单的 [1-2] 视觉一致 */
+.vp-doc .n {
+  display: inline-block;
+  min-width: 2.6em;
+  margin-right: 0.4em;
+  padding: 0 0.35em;
+  border-radius: 4px;
+  background: var(--vp-c-brand-soft);
+  color: var(--vp-c-brand-1);
+  font-family: var(--vp-font-family-mono);
+  font-size: 0.86em;
+  text-align: center;
+}
