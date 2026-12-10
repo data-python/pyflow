@@ -1,6 +1,15 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { createExecTool } from '../../mcp/pyflow/exec/index.js'
+import { EventEmitter } from 'node:events'
+import { createExecTool, defaultRun } from '../../mcp/pyflow/exec/index.js'
 import { createConfirmStore } from '../../mcp/pyflow/exec/store.js'
+
+const mysqlStub = vi.hoisted(() => ({ factory: null }))
+
+vi.mock('mysql2', () => ({
+  default: {
+    createConnection: (options) => mysqlStub.factory(options),
+  },
+}))
 
 const connection = {
   host: '127.0.0.1',
@@ -265,5 +274,100 @@ describe('MCP 显式确认：输入与结果边界', () => {
     expect((await tool.sqlfill_exec_confirm(args)).code).toBe('NEED_CONFIRM')
     expect((await tool.sqlfill_exec_confirm(args)).code).toBe('NEED_CONFIRM')
     expect((await tool.sqlfill_exec_confirm(args)).code).toBe('TOO_MANY_PENDING')
+  })
+})
+
+describe('defaultRun 的服务端超时', () => {
+  const localConnection = { host: '127.0.0.1', port: 3306, user: 'u', password: 'p', database: 'd' }
+
+  const makeConn = (handler) => {
+    const conn = new EventEmitter()
+    conn.calls = []
+    conn.end = (cb) => cb()
+    conn.query = (arg, cb) => {
+      if (typeof arg === 'string') {
+        conn.calls.push(arg)
+        handler.exec(arg, cb)
+        return undefined
+      }
+      conn.calls.push(arg.sql)
+      return { stream: () => handler.stream(arg) }
+    }
+    mysqlStub.factory = () => conn
+    return conn
+  }
+
+  it('只读查询前先设 max_execution_time，再走流式读取', async () => {
+    const stream = new EventEmitter()
+    const conn = makeConn({
+      exec: (sql, cb) => cb(null, { affectedRows: 0 }),
+      stream: () => {
+        process.nextTick(() => {
+          stream.emit('fields', [{ name: 'a' }])
+          stream.emit('data', [1])
+          stream.emit('end')
+        })
+        return stream
+      },
+    })
+
+    const result = await defaultRun({ connection: localConnection, sql: 'SELECT 1 AS a', kind: 'read' })
+
+    expect(result.ok).toBe(true)
+    expect(result.rows).toEqual([[1]])
+    expect(conn.calls[0]).toBe('SET SESSION max_execution_time = 30000')
+    expect(conn.calls[1]).toBe('SELECT 1 AS a')
+  })
+
+  it('老版本没有 max_execution_time 时降级，不阻断执行', async () => {
+    const conn = makeConn({
+      exec: (sql, cb) => {
+        const error = new Error('Unknown system variable max_execution_time')
+        error.code = 'ER_UNKNOWN_SYSTEM_VARIABLE'
+        cb(error)
+      },
+      stream: () => {
+        throw new Error('不该走到流式读取')
+      },
+    })
+    conn.query = (arg, cb) => {
+      if (typeof arg === 'string') {
+        conn.calls.push(arg)
+        const error = new Error('Unknown system variable max_execution_time')
+        error.code = 'ER_UNKNOWN_SYSTEM_VARIABLE'
+        cb(error)
+        return undefined
+      }
+      conn.calls.push(arg.sql)
+      cb(null, { affectedRows: 3, changedRows: 2 })
+      return undefined
+    }
+
+    const result = await defaultRun({ connection: localConnection, sql: 'UPDATE t SET a=1', kind: 'write' })
+
+    expect(result.ok).toBe(true)
+    expect(result.affectedRows).toBe(3)
+    expect(conn.calls).toHaveLength(2)
+  })
+
+  it('服务端掐断查询时映射为 TIMEOUT', async () => {
+    const stream = new EventEmitter()
+    stream.destroy = () => {}
+    makeConn({
+      exec: (sql, cb) => cb(null, { affectedRows: 0 }),
+      stream: () => {
+        process.nextTick(() => {
+          const error = new Error('Query execution was interrupted, maximum statement execution time exceeded')
+          error.code = 'ER_QUERY_TIMEOUT'
+          stream.emit('error', error)
+        })
+        return stream
+      },
+    })
+
+    const result = await defaultRun({ connection: localConnection, sql: 'SELECT SLEEP(35)', kind: 'read' })
+
+    expect(result.ok).toBe(false)
+    expect(result.code).toBe('TIMEOUT')
   })
 })

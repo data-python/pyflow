@@ -46,12 +46,32 @@ const CONFIRM_ERRORS = {
 const MYSQL_ERRORS = {
   ER_ACCESS_DENIED_ERROR: 'AUTH_FAILED',
   ER_DBACCESS_DENIED_ERROR: 'AUTH_FAILED',
+  ER_QUERY_TIMEOUT: 'TIMEOUT',
   ECONNREFUSED: 'CONNECT_FAILED',
   ENOTFOUND: 'CONNECT_FAILED',
   EAI_AGAIN: 'CONNECT_FAILED',
   EHOSTUNREACH: 'CONNECT_FAILED',
   ETIMEDOUT: 'TIMEOUT',
   PROTOCOL_SEQUENCE_TIMEOUT: 'TIMEOUT',
+}
+
+// mysql2 的 query timeout 只做 inactive 判定：服务器闷头跑 SLEEP(35) 时它不会提前返回，
+// 结果回来才报超时。只读查询靠服务端 max_execution_time（5.7.8+）真正掐断。
+const SESSION_LIMIT_SQL = `SET SESSION max_execution_time = ${QUERY_TIMEOUT_MS}`
+
+function execOnce(conn, sql) {
+  return new Promise((resolve, reject) => {
+    conn.query(sql, (error, result) => (error ? reject(error) : resolve(result)))
+  })
+}
+
+async function applySessionLimit(conn) {
+  try {
+    await execOnce(conn, SESSION_LIMIT_SQL)
+  } catch (error) {
+    // 老版本没有这个变量，退回到客户端超时
+    if (error?.code !== 'ER_UNKNOWN_SYSTEM_VARIABLE') throw error
+  }
 }
 
 export async function defaultRun({ connection, sql, kind }) {
@@ -84,7 +104,10 @@ export async function defaultRun({ connection, sql, kind }) {
     const onFatal = (error) => rejectFatal(error)
     conn.once('error', onFatal)
     try {
-      const outcome = kind === 'read' ? runRead(conn, sql, started) : runWrite(conn, sql, started)
+      const outcome = (async () => {
+        await applySessionLimit(conn)
+        return kind === 'read' ? runRead(conn, sql, started) : runWrite(conn, sql, started)
+      })()
       return await Promise.race([outcome, fatal])
     } finally {
       conn.removeListener('error', onFatal)
@@ -92,7 +115,8 @@ export async function defaultRun({ connection, sql, kind }) {
   } catch (error) {
     const cause = error || connectionError
     const code = MYSQL_ERRORS[cause?.code] || 'MYSQL_ERROR'
-    const message = String(cause?.message || cause || 'MySQL 执行失败').slice(0, 300)
+    const raw = String(cause?.message || cause || 'MySQL 执行失败').slice(0, 300)
+    const message = code === 'TIMEOUT' ? `查询超过 ${QUERY_TIMEOUT_MS / 1000} 秒，已被终止` : raw
     return fail(code, message)
   } finally {
     if (conn) await new Promise((resolve) => conn.end(() => resolve()))

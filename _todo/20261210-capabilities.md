@@ -230,12 +230,22 @@ MCP 客户端没有桌面弹窗，不能直接把 `sqlfill_exec` 的 `ExecDialog
 
 验证：
 
-- `tests/unit/mcp-exec.test.js`（14）：两阶段、拒绝、改 SQL 作废、重放、过期、坏令牌、多语句、坏连接、500 行截断、写结果、runner 失败不泄露密码、确认页转义、待确认上限、并发首次调用只起一个服务。
+- `tests/unit/mcp-exec.test.js`（17）：两阶段、拒绝、改 SQL 作废、重放、过期、坏令牌、多语句、坏连接、500 行截断、写结果、runner 失败不泄露密码、确认页转义、待确认上限、并发首次调用只起一个服务、`defaultRun` 先设 `max_execution_time`、旧版本降级、`ER_QUERY_TIMEOUT` 映射 `TIMEOUT`。
 - `tests/unit/mcp-pyflow.test.js`（11）与 `mcp-sqlfill.test.js`（3）继续过；兼容入口工具清单收紧为两个。
 - 真机（真实 MySQL 5.7.44）：`SELECT 1` 成功；`information_schema.columns` 命中 500 行上限、样本 10 行；
   `SET @pyflow_probe := 1` 写路径 `applied=true`。
+- 真机（本机 MySQL 8.0.46，`127.0.0.1:3306`，库 `pyflow_probe`，账号 `pyflow`，密码只在本机 env 文件）：
+  两阶段全链路通过——首次 `NEED_CONFIRM` + `expiresInSec=300`、批准页不含密码、`SELECT 1` 回 `[[1]]` 且为 number、
+  1200 行表读到 500 行 `truncated=true` 样本 10 行、`UPDATE` 回 `applied=true` 且落库可见、
+  拒绝 `DECLINED`、重放 `CONFIRM_USED`、改 SQL `CONFIRM_MISMATCH`、坏端口首次调用仍只建确认单（不连库）。
+  类型收敛：BIGINT 2^53+1 保留字符串、BLOB 收敛 `<binary 3B>`、NULL/中文 emoji/DATETIME/DECIMAL 均正确。
 - Python 契约 301 passed | 4 skipped；快照 8764 字符；前端全量 621 passed | 1 skipped；E2E 56 passed；
   `vite build` 通过。
+
+真机上发现并修掉的问题：`mysql2` 的 `query timeout` 只做 inactive 判定，服务器闷头跑 `SLEEP(35)` 时不会在 30 秒返回，
+要等结果落地才报超时（实测 35649ms）。只读查询改为建连后先 `SET SESSION max_execution_time = 30000`，
+由服务端真正掐断，实测 30683ms 返回 `TIMEOUT`，`information_schema.processlist` 无残留。
+`SHOW` / `DESC` / `EXPLAIN` 这类不受该变量约束，写语句仍只有客户端止损——这一点写进 README 限制。
 
 element-plus-x 的落点：桌面端聊天里可用 `ElBubble` / `ElBubbleList` 渲染审批卡片，`ElDialogV2` 做触发式确认，
 连接信息表单可用 `ElSubmit` + `ElForm`；但 MCP 确认页刻意不用它——UMD 仍依赖 Vue / Element Plus / VueUse / Tiptap / Formily 等全局，
