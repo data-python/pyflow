@@ -81,14 +81,15 @@ pnpm run init
 
 # SQL 能力 MCP @mcp
 
-SQL 填充引擎可以在不启动桌面的情况下通过 MCP 调用，供 AI 对话框或 agent 复用：
+能力契约可以在不启动桌面的情况下通过 MCP 调用，供 AI 对话框、其他 agent 或脚本复用：
 
 ```bash
-pnpm mcp:sqlfill        # stdio server：sqlfill_scan / sqlfill_render
+pnpm mcp:pyflow         # 通用 stdio server：sqlfill_scan / sqlfill_render / json2csv_convert
+pnpm mcp:sqlfill        # 兼容入口：只含 sqlfill 两个工具
 pnpm mcp:sqlfill:pilot  # DeepSeek 试点，需要 DEEPSEEK_API_KEY
 ```
 
-工具只读，不连库、不执行 SQL、不读文件；输入输出、错误码和客户端配置见 [mcp/sqlfill/README.md](mcp/sqlfill/README.md)。
+工具清单与参数 schema 从 `pyapp/capabilities.py` 导出（`mcp/contract.json`），服务端不手写第二份；工具只读，不连库、不执行 SQL、不读文件。通道规则、错误码、客户端配置与扩展步骤见 [mcp/README.md](mcp/README.md)。
 
 # 测试 @test
 

@@ -139,6 +139,7 @@ Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Setti
 - 能力名、handler 名、常量名必须一致；`tests/python/test_capabilities.py` 会自动扫 `src/core/*Actions.js` 核对，漂了就红。
 - 每个能力至少三件套：契约与声明、handler 语义、一条界面或 E2E 完整链路。真机（真实 key / 真实 MySQL）用 `tests/python/test_capability_live.py`，靠环境变量开关，默认跳过。
 - 契约硬门槛：`capabilities.validate()` 必须返回空列表；`ai_chat` 在发请求前自检，不合规回 `CONTRACT_INVALID`，不要绕过它去改 prompt 或 tools。新增规则时同时补 `tests/python/test_capabilities_contract.py` 的坏样本用例。
+- MCP 与桌面共用一份契约：新增 action 必须在 `channels` 里声明端；`requiresUi=true` 不得进 `mcp`。MCP 工具由 `mcp/pyflow/server.js` 从 `mcp/contract.json` 动态注册，改契约后必须跑 `./pyenv/bin/python scripts/export-capabilities.py` 并提交快照，否则 `test_mcp_contract_snapshot_is_current` 会红。
 
 ## 临时试验代码
 

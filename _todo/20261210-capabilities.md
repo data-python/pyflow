@@ -199,7 +199,7 @@
 
 - `tests/python/test_capabilities_contract.py`（40）：新增通道规则（缺失/非法值/重复/UI 不能进 mcp）、mcp-only 合法、
   真实通道一致性、快照与契约逐字节一致。
-- `tests/unit/mcp-pyflow.test.js`（9）：工具清单只含 mcp 通道、json2csv、scan→render 闭环、非法 mode/空 SQL、
+- `tests/unit/mcp-pyflow.test.js`（10）：工具清单只含 mcp 通道、json2csv、scan→render 闭环、非法 mode/空 SQL、
   未知工具 `UNKNOWN_TOOL`、资源读取、handler 覆盖、description 与契约逐字一致、sqlfill 兼容入口。
 - 旧 MCP 用例（8）继续通过：sqlfill 内存/stdio、DeepSeek HTTP 兼容、pilot。
 
