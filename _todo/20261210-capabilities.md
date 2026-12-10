@@ -630,3 +630,28 @@ PYFLOW_LIVE_AI=1 PYFLOW_LIVE_MYSQL=1 PYFLOW_DEEPSEEK_KEY="$KEY" \
 **验证**：本地 Linux 打了同一个 spec，32MB；用官方 `ClientSession` 连这个二进制走完 initialize / tools/list / json2csv / sqlfill_scan（scan 依赖的内嵌 bridge 也通）。
 
 **只做了 Windows**：macOS 的 `.app` 里再塞一个二进制体验很差，Linux 的目录版用户可以走源码树。要做再说。
+
+## 十九、macOS/Linux 主程序支持 `--mcp`，Windows 主包排掉 mcp 依赖
+
+问题是「macOS 如果不塞这个二进制功能还能用吗」。查 PyInstaller 文档确认：讲 `sys.stdin`/`sys.stdout`/`sys.stderr` 被设成 `None` 的那一节，标题明确标着 **(Windows only)**；`--windowed` 在 macOS 上只是「不提供控制台窗口，并触发构建 .app bundle」，没有说 stdio 变 None。所以 macOS 主二进制从命令行/管道启动时 stdio 是通的，不用塞专用二进制。
+
+做法：
+
+- `macos.spec` / `linux.spec` 把 `BRIDGE_DATAS` 四个条目拼进 datas（`mcp/bridge`、`src/core/sqlfill.js`、`src/pages/sqlFill.js`、`src/pages/sqlDynamic.js`，目录层级原样保留，因为 mjs 里写死 `'../../src/core/sqlfill.js'`）
+- `windows.spec` 的 excludes 加 `'p30_mcp', 'mcp'`：`main.py` 里那句 `import p30_mcp` 让 PyInstaller 把整条 mcp 依赖链收进主包，上一轮实测把主 exe 从 43.4MB 顶到 50MB，windowed 下又完全用不上
+- `main.py` 的 `--mcp` 分支加 `ImportError` 兜底：windowed 下 `sys.stderr` 是 `None`，直接 `write` 会 `AttributeError`，必须先判空再写，然后 `sys.exit(2)`
+- CI 加「冒烟（macOS/Linux，主程序 --mcp 入口）」，`if: runner.os != 'Windows'`，跑 `<主二进制> --mcp --selftest` 并 grep `"ok": true` 与 `sqlfill_exec_confirm`
+
+实测（run `48564449640`，三端绿）：
+
+```
+bin=build/pyflow-20261210.app/Contents/MacOS/pyflow-20261210
+{"ok": true, "name": "pyflow-mcp", "contractVersion": "20261210-1",
+ "tools": [6 个齐], "node": true, "bridge": true, "home": "/Users/runner/.pyflow"}
+```
+
+Linux 同样通过。Windows 主 exe 回落到 43.4MB，MCP exe 24.4MB。
+
+代价（发版 v20261210-1 实测）：macOS zip 41.4MB → 47.1MB，Linux tar.gz 244.8MB → 250.8MB，都在 mcp 依赖链的 6MB 量级上。
+
+**遗留未验证**：macOS 上如果客户端从 Finder 启动，PATH 只有 `/usr/bin:/bin:/usr/sbin:/sbin`，`node` 通常在 `/opt/homebrew/bin`，此时 `sqlfill_scan` / `render` 会回 `NO_NODE`。代码里 `PYFLOW_NODE` 环境变量优先于 `shutil.which`，客户端配置加 `"env": {"PYFLOW_NODE": "/opt/homebrew/bin/node"}` 应该能绕过去，但没在真机 macOS 上复现和验证。**用户已决定 macOS 端先不管，这条挂着。**

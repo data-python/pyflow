@@ -25,11 +25,18 @@ pyapp/p30_mcp.py               通用 MCP 服务（Python，stdio）：按 chann
 
 ## 运行
 
-装好的包直接用 MCP 专用入口（Windows 是 `pyflow-mcp-<版本>.exe`，和主程序一起发布）：
+装好的包，Windows 用专用入口（`pyflow-mcp-<版本>.exe`，和主程序一起发布）：
 
 ```bash
-pyflow-mcp-20261210.exe --selftest     # 不连客户端，打印工具清单与依赖状态
-pyflow-mcp-20261210.exe                # 正式跑，stdout 走 JSON-RPC
+pyflow-mcp-<版本>.exe --selftest     # 不连客户端，打印工具清单与依赖状态
+pyflow-mcp-<版本>.exe                # 正式跑，stdout 走 JSON-RPC
+```
+
+macOS / Linux **不用第二个文件**，主程序带 `--mcp` 就是同一个服务：
+
+```bash
+/Applications/PyFlow.app/Contents/MacOS/pyflow-<版本> --mcp --selftest
+./pyflow-<版本>/pyflow-<版本> --mcp
 ```
 
 源码树：
@@ -39,18 +46,31 @@ pyenv/bin/pip install -r pyapp/requirements.txt   # 首次
 pyenv/bin/python pyapp/p30_mcp.py                 # 同上，日志全在 stderr
 ```
 
-**为什么单独一个入口**：主程序是 windowed 构建（`console=False`），Windows 上等于 `/SUBSYSTEM:WINDOWS`，没有可用的 stdout 句柄——MCP 客户端接上 stdio 也读不到一行 JSON-RPC。所以 MCP 走自己的 console 版目标，`pyapp/spec/mcp.spec` 打，不带 Qt / webview，32MB 左右。
+**为什么 Windows 要单独一个入口**：主程序是 windowed 构建（`console=False`），Windows 上等于 `/SUBSYSTEM:WINDOWS`，没有可用的 stdout 句柄——MCP 客户端接上 stdio 也读不到一行 JSON-RPC。所以那边单出一个 console 版目标（`pyapp/spec/mcp.spec`，不带 Qt / webview，实测 24.4MB）。macOS 的 `console=False` 只是不开控制台窗口并打成 `.app`，stdio 照常可用，于是主程序直接带 `--mcp`，代价是主包多背约 6MB 的 mcp 依赖。这个差异在 PyInstaller 文档里写得明白：讲 `sys.stdout` 被设为 `None` 的那一节，标题标着 *(Windows only)*。
 
 ## 客户端配置
 
-exe：
+Windows：
 
 ```json
 {
   "mcpServers": {
     "pyflow": {
-      "command": "C:\\Program Files\\pyflow\\pyflow-mcp-20261210.exe",
+      "command": "C:\\Program Files\\pyflow\\pyflow-mcp-<版本>.exe",
       "args": []
+    }
+  }
+}
+```
+
+macOS（`.app` 里的主二进制，**要带 `--mcp`**）：
+
+```json
+{
+  "mcpServers": {
+    "pyflow": {
+      "command": "/Applications/PyFlow.app/Contents/MacOS/pyflow-<版本>",
+      "args": ["--mcp"]
     }
   }
 }
