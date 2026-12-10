@@ -60,7 +60,10 @@ def test_sqlfill_actions_declared():
     assert capabilities.action_names('mcp') == ['sqlfill_scan', 'sqlfill_render', 'sqlfill_exec_confirm', 'json2csv_convert']
     assert actions['sqlfill_exec_confirm']['confirmation'] == 'explicit'
     assert actions['sqlfill_exec_confirm']['requiresUi'] is False
-    assert actions['sqlfill_exec_confirm']['parameters']['required'] == ['connection', 'sql']
+    assert actions['sqlfill_exec_confirm']['parameters']['required'] == ['sql']
+    assert 'connection' not in actions['sqlfill_exec_confirm']['parameters']['required']
+    assert 'profile' in actions['sqlfill_exec_confirm']['parameters']['properties']
+    assert 'connection' in actions['sqlfill_exec_confirm']['parameters']['properties']
     assert actions['sqlfill_collect']['parameters']['required'] == ['mode', 'sql']
     assert actions['sqlfill_exec']['parameters']['required'] == ['sql']
     # 执行是写库路径，必须由桌面端弹窗承接，不能模型直接落库

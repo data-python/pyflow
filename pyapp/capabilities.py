@@ -176,15 +176,24 @@ CAPABILITIES = [
                 'description': (
                     '两阶段显式确认后执行一条 SQL：第一次调用返回 NEED_CONFIRM 与本地确认页地址，'
                     '用户在浏览器里看过目标库与 SQL 并点“批准”后，带同一个 confirmId 再调用一次才真正执行。'
-                    '连接由调用方提供（host/port/user/password/database），只用于本次执行、不落盘、不回显密码。'
+                    '连接二选一：传 profile 复用本机「SQL 填充」里保存的连接（不要密码），或直接传 '
+                    'connection（host/port/user/password/database）。连接只用于本次执行、不落盘、不回显密码。'
                     '一次一条语句；写语句执行后立即提交、无法回滚。'
                 ),
                 'parameters': {
                     'type': 'object',
                     'properties': {
+                        'profile': {
+                            'type': 'string',
+                            'maxLength': 128,
+                            'description': (
+                                '可选：本机「SQL 填充」里保存的连接名或 id，密码由主密钥解密后只在本次使用；'
+                                '与 connection 二选一，同名多条时改用 id'
+                            ),
+                        },
                         'connection': {
                             'type': 'object',
-                            'description': '连接信息：{host, port, user, password, database}，端口默认 3306',
+                            'description': '连接信息：{host, port, user, password, database}，端口默认 3306；与 profile 二选一',
                             'properties': {
                                 'host': {'type': 'string', 'description': 'MySQL 主机名或 IP'},
                                 'port': {'type': 'integer', 'minimum': 1, 'maximum': 65535, 'description': '端口，默认 3306'},
@@ -209,7 +218,7 @@ CAPABILITIES = [
                             'description': '可选：首次调用不要传；用户批准后，把返回的 confirmId 带回来执行',
                         },
                     },
-                    'required': ['connection', 'sql'],
+                    'required': ['sql'],
                 },
             },
         ],

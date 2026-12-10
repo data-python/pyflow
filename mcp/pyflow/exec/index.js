@@ -5,6 +5,7 @@ import { performance } from 'node:perf_hooks'
 import { cell, classifySql, MAX_ROWS, MAX_SQL_CHARS } from './sql.js'
 import { createConfirmStore } from './store.js'
 import { createConfirmServer } from './server.js'
+import { resolveProfile } from './profiles.js'
 
 const MAX_SAMPLE_ROWS = 10
 const SUMMARY_CHARS = 2600
@@ -113,6 +114,7 @@ export async function defaultRun({ connection, sql, kind }) {
       user: connection.user,
       password: connection.password,
       database: connection.database || undefined,
+      ...(connection.ssl ? { ssl: connection.ssl } : {}),
       connectTimeout: 5000,
       multipleStatements: false,
       rowsAsArray: true,
@@ -255,11 +257,36 @@ export function createExecTool({
 } = {}) {
   const server = confirmServer || createConfirmServer({ store })
 
-  async function sqlfill_exec_confirm(args = {}) {
+  async function resolveConnectionFromArgs(args) {
+    const ref = typeof args.profile === 'string' ? args.profile.trim() : ''
+    const given = args.connection !== undefined && args.connection !== null
+    if (ref && given) {
+      return { ok: false, code: 'INVALID_CONNECTION', message: 'profile 与 connection 只能给一个' }
+    }
+    if (ref) {
+      const found = await resolveProfile(ref)
+      if (!found.ok) return found
+      return {
+        ok: true,
+        connection: found.connection,
+        profileLabel: found.profile.name || found.profile.id,
+      }
+    }
     const connection = normalizeConnection(args.connection)
     if (!connection) {
-      return fail('INVALID_CONNECTION', 'connection 需要 host、port(1-65535)、user、password、database')
+      return {
+        ok: false,
+        code: 'INVALID_CONNECTION',
+        message: '需要 profile 或 connection（host、port(1-65535)、user、password、database）',
+      }
     }
+    return { ok: true, connection, profileLabel: '' }
+  }
+
+  async function sqlfill_exec_confirm(args = {}) {
+    const resolved = await resolveConnectionFromArgs(args)
+    if (!resolved.ok) return fail(resolved.code, resolved.message, resolved.candidates ? { candidates: resolved.candidates } : {})
+    const { connection, profileLabel } = resolved
     const sql = typeof args.sql === 'string' ? args.sql : ''
     if (!sql.trim()) return fail('EMPTY_SQL', 'sql 不能为空')
     if (sql.length > MAX_SQL_CHARS) return fail('SQL_TOO_LARGE', `SQL 超过 ${MAX_SQL_CHARS} 字符上限`)
@@ -272,7 +299,7 @@ export function createExecTool({
     const confirmId = typeof args.confirmId === 'string' ? args.confirmId.trim() : ''
 
     if (!confirmId) {
-      const created = store.create({ sql, connection, kind: info.kind, keyword: info.keyword, purpose })
+      const created = store.create({ sql, connection, kind: info.kind, keyword: info.keyword, purpose, profileLabel })
       if (!created.ok) {
         const [code, message] = CONFIRM_ERRORS[created.reason] || CONFIRM_ERRORS.too_many
         return fail(code, message)
@@ -285,6 +312,7 @@ export function createExecTool({
         kind: info.kind,
         keyword: info.keyword,
         target: targetLabel(connection),
+        ...(profileLabel ? { profile: profileLabel } : {}),
         sqlPreview: sql.length > 400 ? `${sql.slice(0, 400)}…` : sql,
         expiresInSec: Math.round(store.ttlMs / 1000),
       })
@@ -310,6 +338,7 @@ export function createExecTool({
       keyword: info.keyword,
       confirmId,
       target: targetLabel(connection),
+      ...(profileLabel ? { profile: profileLabel } : {}),
       ...summarize(result),
     }
   }

@@ -82,6 +82,7 @@ export function renderConfirmPage(record) {
 <p class="sub">MCP 客户端发起了这次执行。请在看清目标库和语句后决定。</p>
 <dl>
   <dt>目标</dt><dd>${escapeHtml(targetLabel(record.connection))}</dd>
+  ${record.profileLabel ? `<dt>来源</dt><dd>本机连接「${escapeHtml(record.profileLabel)}」</dd>` : ''}
   <dt>用途</dt><dd>${escapeHtml(record.purpose || '未填写')}</dd>
   <dt>语句类型</dt><dd>${escapeHtml((record.keyword || '').toUpperCase())} · ${kindLabel(record.kind)}</dd>
   <dt>确认单</dt><dd><code>${escapeHtml(record.id)}</code></dd>

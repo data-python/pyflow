@@ -265,6 +265,52 @@ element-plus-x 的落点：桌面端聊天里可用 `ElBubble` / `ElBubbleList` 
 安全边界写进 README：确认 URL 会进入调用方 agent 上下文，恶意 agent 理论上可自行打开并点批准；本流程防误操作，不防被注入的 agent。
 需要强隔离时走 MCP URL elicitation（URL 不进入模型上下文）或在独立设备确认。
 
+## 已落地（第九步：MCP 复用本机连接 profile）
+
+用户不想每次把明文密码写进 MCP 参数，让 MCP 直接复用桌面「SQL 填充」页存过的连接。
+
+- 新增 `mcp/pyflow/exec/profiles.js`：`pyflowHome()`（`PYFLOW_HOME` 可覆盖）、`readMasterKey`、`decryptSecret`、
+  `openDb`（`readOnly` 打开，不写不锁）、`sslOptions`、`toConnection`、`listProfiles`、`resolveProfile`。
+- 加密完全对齐桌面 `p11_ai_settings.py`：`RAW1\n` + 32 字节（Linux/macOS）/ `DPAPI1\n` + blob（Windows）；
+  密文 `v1:` + base64(nonce[12] + ciphertext + tag[16])，AES-256-GCM，AAD `pyflow.ai.settings.v1`。
+  Node 用 `crypto` 原生实现，不引第三方库；`node:sqlite` 走 `createRequire` 加载（见下）。
+- 契约：`sqlfill_exec_confirm` 新增 `profile`（≤128 字），`required` 从 `['connection','sql']` 收成 `['sql']`，
+  描述写明「profile 与 connection 二选一」；`mcp/contract.json` 同步导出。
+- `index.js` 新增 `resolveConnectionFromArgs`：同时给 `profile` 和 `connection` 回 `INVALID_CONNECTION`；
+  只给 `profile` 时解出连接并回显 `profile`；`defaultRun` 增加 `ssl` 透传。
+- `store.js` 的指纹加入 `sslMode` + ssl 的 sha256（PEM 不直接进指纹），`create` 增加 `profileLabel`；
+  `page.js` 的确认页多一行「来源：本机连接「xxx」」，用户能看出这次用的是哪条本机连接。
+- ssl 三档与桌面 `_ssl_kwargs` 一致：`auto` 不传、`require` → `{ rejectUnauthorized: false }`、
+  `verify` → `{ ca, rejectUnauthorized: true }`；`verify` 缺 `ssl_ca` 报错，不降级成明文。
+- 新增错误码 `PROFILE_NOT_FOUND`（不存在/没有 `mysql_conns` 表）、`PROFILE_AMBIGUOUS`（同名多条，回 `candidates` 让改用 id）、
+  `PROFILE_UNREADABLE`（主密钥缺失/长度不对/DPAPI/换过密钥解不开）。
+
+**Windows 是硬限制**：DPAPI 绑当前用户，Node 解不开，固定回 `PROFILE_UNREADABLE`，不做静默降级——宁可让调用方改传 `connection`，
+也不能让「以为在用加密连接」变成实际明文。同理桌面重装或删 `settings.key` 后，旧密文一并报这个码。
+
+验证：
+
+- `tests/unit/mcp-profiles.test.js`（13）：`RAW1` 取 32 字节、缺 key、DPAPI 报错、密钥长度、按名字取连接并解出密码、
+  按 id 取、找不到、同名多条、主密钥换过解不开、表不存在不抛异常、`sslMode=require`、`verify` 缺 CA、`listProfiles` 不回密码。
+- `tests/unit/mcp-exec.test.js` 追加 4 条（共 28）：`profile`+`connection` 互斥、只给 `profile` 走完两阶段且确认页标来源、
+  `profile` 不存在不生成确认页、profile 指向的连接被改密码后确认单 `CONFIRM_MISMATCH`。
+- Python 契约 56 passed（`required == ['sql']` + `profile`/`connection` 都在 properties）。
+- 真机（本机 MySQL 8.0.46 `pyflow_probe`，profile 由桌面 `seal_secret` 真实加密写入）：首次 `NEED_CONFIRM`、
+  `target=pyflow@127.0.0.1:3306/pyflow_probe`；确认页含「本机连接「本地验证库」」且不含明文密码；批准后
+  `SELECT COUNT(*) / SUM(amount) FROM t_rows` 回 `1200` / `1080900.00`，405ms；`PROFILE_NOT_FOUND`、
+  `INVALID_CONNECTION` 按预期；临时 `ssl_mode=require` 的 profile 触发 TLS 握手（mysql2 对 IP 作 SNI 报 `DEP0123`），
+  证明 ssl 真的透传到连接层而不是被丢弃。
+
+踩坑：jsdom 环境下 Vite 会把 `node:sqlite` 当依赖内联并报 `Cannot bundle Node.js built-in`；
+`// @vitest-environment node` 不可用（`tests/setup.js` 依赖 `window`），`@vite-ignore` 动态 import 也无效，
+最后用 `createRequire(import.meta.url)('node:sqlite')` 绕过静态分析。另外 `RAW1\n` 是 5 字节不是 6，
+前缀长度取错会让所有 profile 一律 `PROFILE_UNREADABLE`。
+
+环境插曲：这轮云主机把系统 MySQL 抹了（`/var/lib/mysql`、`/usr/sbin/mysqld` 全没，`sudo` 也回到要密码）。
+改成免 root 方案：从 Ubuntu 源直接下 `mysql-server-core-8.0` + `libevent`/`libevent-pthreads`/`libprotobuf-lite`/`libaio` 的 deb，
+`dpkg-deb -x` 解到 `~/.pyflow/mysql`，`--initialize-insecure` 建 `~/.pyflow/mysql-data`，起在 `127.0.0.1:3306`。
+启停脚本 `/home/user/.pyflow/mysql-local.sh start|stop|status`（540 → 现在 700 权限），不再依赖 sudo。
+
 ## 能力接入规范（强制）
 
 分层职责，越界就在评审里打回：

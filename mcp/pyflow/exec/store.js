@@ -10,12 +10,20 @@ const sha256 = (text) => createHash('sha256').update(text).digest('hex')
 
 function fingerprint(sql, connection) {
   const c = connection || {}
+  const ssl = c.ssl || null
+  const sslPrint = ssl
+    ? createHash('sha256')
+      .update(JSON.stringify({ ca: ssl.ca || '', rejectUnauthorized: Boolean(ssl.rejectUnauthorized) }))
+      .digest('hex')
+    : ''
   const conn = JSON.stringify({
     host: c.host || '',
     port: c.port || 3306,
     user: c.user || '',
     password: c.password || '',
     database: c.database || '',
+    sslMode: c.sslMode || 'auto',
+    sslPrint,
   })
   return sha256(`${String(sql).trim()}\n${conn}`)
 }
@@ -48,7 +56,7 @@ export function createConfirmStore({
   }
 
   return {
-    create({ sql, connection, kind, keyword, purpose }) {
+    create({ sql, connection, kind, keyword, purpose, profileLabel }) {
       sweep()
       if (pendingCount() >= maxPending) return { ok: false, reason: 'too_many' }
       const id = randomUUID()
@@ -61,6 +69,7 @@ export function createConfirmStore({
         kind,
         keyword,
         purpose: purpose || '',
+        profileLabel: profileLabel || '',
         status: 'pending',
         createdAt: now(),
         expiresAt: now() + ttlMs,

@@ -65,7 +65,7 @@ Windows 把 `command` 换成 `node.exe` 的绝对路径，`args` 用仓库绝对
 | --- | --- | --- | --- |
 | `sqlfill_scan` | sqlfill | 是 | 扫描 MyBatis / BeetlSQL 模板，返回参数、条件、循环与稳定 key |
 | `sqlfill_render` | sqlfill | 是 | 按 values / decisions / rows 渲染 SQL，返回 SQL 与假设清单 |
-| `sqlfill_exec_confirm` | sqlfill | 否 | 两阶段显式确认后执行单条 SQL；第一次只返回确认页，不连库 |
+| `sqlfill_exec_confirm` | sqlfill | 否 | 两阶段显式确认后执行单条 SQL；第一次只返回确认页，不连库；可传 `profile` 复用本机连接 |
 | `json2csv_convert` | json2csv | 是 | JSON 对象数组转 CSV，超长截断并标 `csvTruncated` |
 
 桌面端专用（MCP 不注册，调用会回 `UNKNOWN_TOOL`）：
@@ -116,10 +116,14 @@ Windows 把 `command` 换成 `node.exe` 的绝对路径，`args` 用仓库绝对
 3. **第二次调用**：带同一个 `confirmId`。服务端检查确认单必须是 `approved`，且本次 SQL 与连接指纹和确认单一致；
    通过后立即把确认单标成 `used`，再连库执行。重复调用回 `CONFIRM_USED`，改 SQL/改连接回 `CONFIRM_MISMATCH` 并作废。
 
-入参：`connection`（必填对象：`host`、`port` 1-65535、`user`、`password`、`database`）、`sql`（必填，单条，≤200000 字符）、
+入参：`sql`（必填，单条，≤200000 字符）、`profile` 或 `connection`（二选一）、
 `purpose`（可选，≤200 字）、`confirmId`（第二次调用时必填）。
 
-出参：`{ ok, kind, keyword, confirmId, target, columns, rows, rowCount, rowsOmitted, truncated, affectedRows, changedRows, applied, elapsedMs }`。
+- `connection`：明文连接对象，`host`、`port` 1-65535、`user`、`password`、`database`。
+- `profile`：本机连接的 id 或名字（≤128 字），复用桌面「SQL 填充」页存下的加密连接，见下一节。
+
+出参：`{ ok, kind, keyword, confirmId, target, profile?, columns, rows, rowCount, rowsOmitted, truncated, affectedRows, changedRows, applied, elapsedMs }`。
+走 `profile` 时多一个 `profile` 字段回显名字。
 
 - 读查询流式读取，满 500 行就停止并标 `truncated`；回给模型最多 10 行样本、总 JSON 约 2600 字，其余只报数量。
 - 写操作单语句自动提交，`applied:true`、`affectedRows/changedRows` 有值；PyFlow 不做事务回滚。
@@ -129,6 +133,31 @@ Windows 把 `command` 换成 `node.exe` 的绝对路径，`args` 用仓库绝对
 **确认 URL 会进入调用方 agent 的上下文，恶意或被注入的 agent 理论上可以自己打开并点批准。**
 确认页只监听 `127.0.0.1`，所以 **MCP 服务进程和用户浏览器必须在同一台机器**；如果把 MCP 跑在容器或远端，需要自己做端口转发，
 或者改用不依赖本地页面的确认通道。需要强隔离时改用 MCP URL elicitation（URL 不进入模型上下文），或让用户在独立设备上确认。
+
+### 复用本机连接（profile）
+
+用户在桌面「SQL 填充」页存过的连接，MCP 可以直接按 id 或名字引用，不必每次把明文密码写进工具参数。
+
+```json
+{ "name": "sqlfill_exec_confirm", "arguments": { "profile": "本地验证库", "sql": "SELECT COUNT(*) FROM t_rows" } }
+```
+
+读取口径（与桌面共用同一份数据，跨语言对齐）：
+
+| 项 | 位置/格式 |
+| --- | --- |
+| 连接库 | `~/.pyflow/sqlfill.sqlite3` 的 `mysql_conns` 表（`id`、`name`、`host`、`port`、`user`、`password`、`database`、`ssl_mode`、`ssl_ca`） |
+| 主密钥 | `~/.pyflow/settings.key`：`RAW1\n` + 32 字节（Linux/macOS），`DPAPI1\n` + blob（Windows） |
+| 密文 | `v1:` + base64(nonce[12] + ciphertext + tag[16])，AES-256-GCM，AAD `pyflow.ai.settings.v1` |
+| 家目录覆盖 | 环境变量 `PYFLOW_HOME` 可指向别的目录，默认 `~/.pyflow` |
+
+- **只读打开**连接库，不写、不回填、不缓存；密码解出来只进本次建连参数，确认页和返回值里都没有。
+- `profile` 与 `connection` 互斥，同时给回 `INVALID_CONNECTION`；`profile` 先按 id 精确匹配，再按名字匹配。
+- 同名多条回 `PROFILE_AMBIGUOUS` 并在 `candidates` 里列出 id/host，调用方改用 id 重试。
+- **Windows 不可用**：主密钥被 DPAPI 绑定当前用户，Node 解不开，固定回 `PROFILE_UNREADABLE`，请在 Windows 上改传 `connection`。
+  同理，桌面换过主密钥（重装、删 `settings.key`）后旧密文也解不开，报同一个码，不做静默降级。
+- ssl 三档与桌面一致：`auto` 不带 ssl 参数；`require` 走 `{ rejectUnauthorized: false }`；`verify` 走 `{ ca, rejectUnauthorized: true }`，缺 `ssl_ca` 直接报错，不退回明文。
+- 确认单指纹包含 `sslMode` 与 ssl 配置的 sha256，连接被改动（换库、换账号、改密码、改 ssl）后旧确认单会 `CONFIRM_MISMATCH` 作废。
 
 ## 资源
 
@@ -149,7 +178,10 @@ MCP 层：
 | `INVALID_MODE` | `mode` 不是 `mybatis` / `beetlsql` |
 | `EMPTY_SQL` | `sql` 为空 |
 | `PARSE_ERROR` | 模板语法、引号、注释、标签错误 |
-| `INVALID_CONNECTION` | 连接字段缺失、端口越界、类型不对 |
+| `INVALID_CONNECTION` | 连接字段缺失、端口越界、类型不对，或 `profile` 与 `connection` 同时给 |
+| `PROFILE_NOT_FOUND` | `profile` 的本机连接不存在，或连接库里没有 `mysql_conns` 表 |
+| `PROFILE_AMBIGUOUS` | 同名的本机连接不止一条，`candidates` 里给出 id，改用 id 重试 |
+| `PROFILE_UNREADABLE` | 主密钥读不到/长度不对/是 DPAPI（Windows），或密文被换过密钥解不开 |
 | `SQL_TOO_LARGE` | SQL 超过 200000 字符 |
 | `MULTI_STATEMENT` | 一次传了多条语句 |
 | `NEED_CONFIRM` | 已生成确认页，等用户批准；不是失败，带 `confirmId` 再调 |
@@ -177,6 +209,7 @@ MCP 层：
 - 单个 `foreach` / `-- @for` 最多 200 行，总行数最多 2000；渲染软超时 5 秒。
 - 扫描/渲染/CSV 不连库、不读文件、不写 SQLite。`sqlfill_exec_confirm` 只在用户批准后连用户指定的 MySQL；
   确认页只监听 `127.0.0.1`，不对外网开放。
+- `profile` 复用只在本机和 macOS/Linux 有效；Windows（DPAPI）与远端容器读不到桌面主密钥。
 - 执行 SQL 最多 200000 字符；结果最多 500 行，模型样本最多 10 行。
 - 查询超时靠服务端 `SET SESSION max_execution_time = 30000` 掐断只读语句（MySQL 5.7.8+）；
   旧版本缺这个变量时降级为客户端判定。写语句没有服务端止损，只有客户端 inactivity 超时。

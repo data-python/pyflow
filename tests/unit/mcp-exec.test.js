@@ -1,5 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { createCipheriv, randomBytes } from 'node:crypto'
+import { execFileSync } from 'node:child_process'
 import { EventEmitter } from 'node:events'
+import { mkdtempSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
 import { createExecTool, defaultRun } from '../../mcp/pyflow/exec/index.js'
 import { createConfirmStore } from '../../mcp/pyflow/exec/store.js'
 
@@ -510,5 +515,102 @@ describe('defaultRun 的连接收尾', () => {
     expect(result.code).toBe('AUTH_FAILED')
     expect(Date.now() - startedAt).toBeLessThan(2500)
     expect(conn.destroyed).toBe(true)
+  })
+})
+
+describe('MCP 显式确认：复用本机连接', () => {
+  const PROFILE_KEY = Buffer.alloc(32, 5)
+
+  const sealForProfile = (text) => {
+    const nonce = randomBytes(12)
+    const cipher = createCipheriv('aes-256-gcm', PROFILE_KEY, nonce)
+    cipher.setAAD(Buffer.from('pyflow.ai.settings.v1'))
+    const body = Buffer.concat([cipher.update(text, 'utf8'), cipher.final()])
+    return `v1:${Buffer.concat([nonce, body, cipher.getAuthTag()]).toString('base64')}`
+  }
+
+  const makeProfileHome = () => {
+    const home = mkdtempSync(path.join(tmpdir(), 'pyflow-exec-home-'))
+    writeFileSync(path.join(home, 'settings.key'), Buffer.concat([Buffer.from('RAW1\n'), PROFILE_KEY]))
+    const script = `
+const { DatabaseSync } = require('node:sqlite')
+const [file, name, secret] = process.argv.slice(1)
+const db = new DatabaseSync(file)
+db.exec("CREATE TABLE mysql_conns (id TEXT PRIMARY KEY, name TEXT NOT NULL, host TEXT NOT NULL, port INTEGER NOT NULL, user TEXT NOT NULL, password TEXT NOT NULL, database TEXT NOT NULL DEFAULT '', ssl_mode TEXT NOT NULL DEFAULT 'auto', ssl_ca TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL)")
+db.prepare('INSERT INTO mysql_conns VALUES (?,?,?,?,?,?,?,?,?,?,?)').run('pid-1', name, '127.0.0.1', 3306, 'deploy', secret, 'ruoyicloud', 'auto', '', 1, 1)
+db.close()
+`
+    execFileSync(process.execPath, ['-e', script, path.join(home, 'sqlfill.sqlite3'), '本机验证库', sealForProfile('local-pass')])
+    return home
+  }
+
+  const withHome = async (home, fn) => {
+    const previous = process.env.PYFLOW_HOME
+    process.env.PYFLOW_HOME = home
+    try {
+      return await fn()
+    } finally {
+      if (previous === undefined) delete process.env.PYFLOW_HOME
+      else process.env.PYFLOW_HOME = previous
+    }
+  }
+
+  it('profile 与 connection 同时给时直接拒绝', async () => {
+    const tool = makeTool({ runner: readRunner() })
+    const result = await tool.sqlfill_exec_confirm({ profile: '本机验证库', connection, sql: 'SELECT 1' })
+    expect(result.ok).toBe(false)
+    expect(result.code).toBe('INVALID_CONNECTION')
+  })
+
+  it('只给 profile 就能走完两阶段，确认页标出来源', async () => {
+    const home = makeProfileHome()
+    const runner = readRunner()
+    const tool = makeTool({ runner })
+
+    await withHome(home, async () => {
+      const first = await tool.sqlfill_exec_confirm({ profile: '本机验证库', sql: 'SELECT 1' })
+      expect(first.code).toBe('NEED_CONFIRM')
+      expect(first.profile).toBe('本机验证库')
+      expect(first.target).toBe('deploy@127.0.0.1:3306/ruoyicloud')
+
+      const page = await getPage(first.confirmUrl)
+      expect(page.html).toContain('本机连接「本机验证库」')
+      expect(page.html).not.toContain('local-pass')
+
+      await decide(first.confirmUrl, 'approve')
+      const done = await tool.sqlfill_exec_confirm({ profile: '本机验证库', sql: 'SELECT 1', confirmId: first.confirmId })
+      expect(done.ok).toBe(true)
+      expect(runner.run.mock.calls[0][0].connection).toMatchObject({ user: 'deploy', password: 'local-pass' })
+    })
+  })
+
+  it('profile 不存在时报 PROFILE_NOT_FOUND，不生成确认页', async () => {
+    const home = makeProfileHome()
+    const tool = makeTool({ runner: readRunner() })
+    await withHome(home, async () => {
+      const result = await tool.sqlfill_exec_confirm({ profile: '没有这个库', sql: 'SELECT 1' })
+      expect(result.code).toBe('PROFILE_NOT_FOUND')
+      expect(result.confirmId).toBeUndefined()
+    })
+  })
+
+  it('profile 指向的连接被改过密码时，确认单按指纹作废', async () => {
+    const home = makeProfileHome()
+    const tool = makeTool({ runner: readRunner() })
+    await withHome(home, async () => {
+      const first = await tool.sqlfill_exec_confirm({ profile: '本机验证库', sql: 'SELECT 1' })
+      await decide(first.confirmUrl, 'approve')
+
+      const script = `
+const { DatabaseSync } = require('node:sqlite')
+const db = new DatabaseSync(process.argv[1])
+db.prepare('UPDATE mysql_conns SET password = ? WHERE id = ?').run(process.argv[2], 'pid-1')
+db.close()
+`
+      execFileSync(process.execPath, ['-e', script, path.join(home, 'sqlfill.sqlite3'), sealForProfile('changed-pass')])
+
+      const out = await tool.sqlfill_exec_confirm({ profile: '本机验证库', sql: 'SELECT 1', confirmId: first.confirmId })
+      expect(out.code).toBe('CONFIRM_MISMATCH')
+    })
   })
 })
