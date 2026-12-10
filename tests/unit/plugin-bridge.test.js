@@ -114,4 +114,10 @@ describe('能力白名单', () => {
     expect(OPEN_CAPABILITIES).not.toContain('execCodeStr')
     expect(OPEN_CAPABILITIES).not.toContain('openPath')
   })
+
+  it('示例层能力不放出去，插件只能引用 core', () => {
+    // excelMerge 在 samples/p92_excel_merge.py，属于示例
+    expect(OPEN_CAPABILITIES).not.toContain('excelmerge_preview')
+    expect(OPEN_CAPABILITIES).not.toContain('excelmerge_merge')
+  })
 })

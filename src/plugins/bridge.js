@@ -44,20 +44,21 @@ const PRIMITIVES = {
  * 注意：契约里的 action 大多带 requiresUi，形态是"模型发起 → 桌面端弹窗"。
  * 插件自己就是界面，不需要壳再弹一次，所以这里直接映射到底层方法，
  * 跳过 requiresUi 那一层。参数校验由各 api 方法自己做。
+ *
+ * 只收 core 层。excelMerge 那组在 samples/p92_excel_merge.py，属于示例，
+ * 曾经放过一版，等于把示例能力开给了外部插件，已经拿掉。
  */
 const ACTIONS = {
   json2csv_convert: (args) => api().json2csv(args.path),
-  excelmerge_preview: (args) => api().excelMerge('preview', args),
-  excelmerge_merge: (args) => api().excelMerge('merge', args),
   pdfoutline_read: (args) => api().pdfOutlines(args.path),
 }
 
 /**
- * 目前对外只开这两张表里的能力。
+ * 对外能力的唯一出口。表里没有的一律拒绝。
  *
- * layer 隔离（core / sample）还没做完，先用"白名单在不在表里"代替：
- * 表里没有的一律拒绝，避免示例代码顺手调进来的能力被外部插件用上。
- * 等 P0 把 core/samples 拆完，这里改成查契约里的 layer 字段。
+ * 这是一份手挑的白名单，不是从契约自动推出来的 —— 契约里没有 layer 字段，
+ * "只放 core"靠挑的时候把住，而不是靠代码判断。
+ * 所以加能力要改这里并发版；插件无论声明什么都不会凭空多出一个能力。
  */
 export const OPEN_CAPABILITIES = [...Object.keys(PRIMITIVES), ...Object.keys(ACTIONS)]
 
