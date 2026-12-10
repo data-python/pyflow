@@ -145,14 +145,18 @@
   （这是本轮真被测试打出来的 bug，见下）。
 - `contract_meta()`：版本、能力/工具清单、prompt 体积、上限；经 `api.capabilityMeta()` 暴露给桌面端排查。
 - `SYSTEM_PROMPT` 增第 5 条：只使用清单里列出的工具，清单里没有就用文字说明做不到，不臆造工具名。
+- 消息契约同步收紧：assistant 声明的 `tool_calls` 必须在下一轮之前逐个回填 `role=tool`，id 不能重复、
+  不能凭空出现；工具参数的字符数也计入总预算（历史里的 SQL 模板往往比回复长）。
+  以前这种脏 history 会被 DeepSeek 直接 400，现在提前回可读的 `INVALID_INPUT`。
 - `describe_for_model()` 委托 `_describe(caps)`：校验坏样本时也能按「传进来的那份」算 prompt 体积，不维护第二份实现。
 
 测试增量：
 
 - `tests/python/test_capabilities_contract.py`（35）：每条规则一个坏样本，另覆盖版本形状、`tool_declarations` 与注册表
   一一对应（参数 schema 原样引用）、`describe_for_model` 覆盖每个能力/step/action 与二次确认提示、校验器抗崩。
-- `tests/python/test_ai_tools.py`（32）：契约不合规拒发、合规放行、`SYSTEM_PROMPT` 含能力与规矩、工具数与重名、
-  content/总字数超限、消息结构、`tool_calls` 收口、`BAD_RESPONSE`、HTTP 401、`TIMEOUT`、`NETWORK`、`NO_KEY`。
+- `tests/python/test_ai_tools.py`（39）：契约不合规拒发、合规放行、`SYSTEM_PROMPT` 含能力与规矩、工具数与重名、
+  content/总字数/工具参数超限、消息结构与 `tool_calls` 收口、工具调用配对（缺回填/错 id/重复 id/末尾挂空）、
+  `BAD_RESPONSE`、HTTP 401、`TIMEOUT`、`NETWORK`、`NO_KEY`。
 - `tests/unit/capability-agent.test.js`（20）：一轮两个工具、arguments 已是对象、失败无 message 的默认文案、
   空回复正常收尾、handler 返回非对象、handler 无 content、tool 事件形状。
 - `tests/unit/sqlfill-actions.test.js`（26）：空白 SQL、弹框返回 `undefined`、空执行结果、结果超长截断、
@@ -161,7 +165,7 @@
 - `tests/unit/capability-runtime.test.js`（7）：真实注册表无重名且 action 全有实现、空运行时一律 `UNKNOWN_TOOL`。
 - `tests/e2e/assistant-chat.spec.js`（5）：新增「模型调未注册工具只标失败、对话不中断，还能继续追问」。
 
-全量：Python 283 passed | 4 skipped（真机用例未开）；前端 590 passed | 1 skipped；`tests/e2e/assistant-chat.spec.js` 5 passed。
+全量：Python 290 passed | 4 skipped（真机用例未开）；前端 590 passed | 1 skipped；`tests/e2e/assistant-chat.spec.js` 5 passed。
 
 本轮修掉的真问题：`validate()` 遇到坏样本时会在 `_describe()` 里先崩（直接下标取 `readOnly`、把 `steps: 'nope'` 当可迭代），
 自检器自己挂掉比契约坏了更难查。现已对缺字段、错类型的 `steps`/`actions`/`confirm` 全部免疫，并由
@@ -193,9 +197,14 @@
 5. **结果收口固定**：handler 返回 `{ ok, content(JSON 字符串), declined? }`；content 必须自限长度并带截断标记
    （`sqlTruncated` / `csvTruncated` / `rowsOmitted` 这类），不允许把整表整文件倒给模型。
 6. **错误码固定表**（新增要先登记在这里）：
-   `INVALID_INPUT` 入参不合法 · `NO_UI` 当前环境没有对应弹框 · `UI_ERROR` 弹框实现抛错 ·
-   `DECLINED` 用户取消 · `NEED_CONFIRM` 缺二次确认 · `SCAN_FAILED` 模板扫描失败 ·
-   `UNKNOWN_TOOL` 前端没实现该工具 · `HANDLER_ERROR` handler 抛错 · `BAD_HANDLER` handler 返回空 · `INVALID_JSON` 工具参数不是合法 JSON。
+
+   - 能力层：`INVALID_INPUT` 入参不合法 · `NO_UI` 当前环境没有对应弹框 · `UI_ERROR` 弹框实现抛错 ·
+     `DECLINED` 用户取消 · `NEED_CONFIRM` 缺二次确认 · `SCAN_FAILED` 模板扫描失败 ·
+     `UNKNOWN_TOOL` 前端没实现该工具 · `HANDLER_ERROR` handler 抛错 · `BAD_HANDLER` handler 返回空 ·
+     `INVALID_JSON` 工具参数不是合法 JSON。
+   - 契约/代理层：`CONTRACT_INVALID` 能力契约自检不过、拒绝发请求 · `NO_KEY` 没配 key ·
+     `CONFIG_ERROR` 配置本身有问题 · `TIMEOUT` 请求超时 · `NETWORK` 连不上 ·
+     `HTTP_<状态码>` 上游报错 · `BAD_RESPONSE` 上游返回结构不对。
 7. **测试三件套**：契约/声明（Python）、handler 语义（Vitest）、完整链路（Vitest 组件级或 Playwright）。
    契约与前端键名的漂移由 `tests/python/test_capabilities.py` 自动核对，新能力不用再补登记。
 

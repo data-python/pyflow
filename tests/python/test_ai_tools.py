@@ -277,7 +277,7 @@ def test_assistant_tool_calls_are_cleaned():
             {'id': '', 'function': {'name': 'n', 'arguments': '{}'}},
             {'id': 'ok', 'function': {'name': 'sqlfill_collect', 'arguments': {'mode': 'mybatis', 'sql': 'select 1'}}},
         ],
-    }]}
+    }, {'role': 'tool', 'tool_call_id': 'ok', 'content': '{"ok":true}'}]}
     messages = ai_chat._validate_messages(payload)
     calls = messages[0]['tool_calls']
     assert len(calls) == 1
@@ -330,3 +330,94 @@ def test_no_key_reports_config_error(monkeypatch, tmp_path):
     result = ai_chat.chat({'messages': [{'role': 'user', 'content': '在吗'}]})
     assert result['ok'] is False
     assert result['error']['code'] == 'NO_KEY'
+
+
+def test_tool_message_without_call_is_rejected():
+    with pytest.raises(ai_chat.ChatError) as excuse:
+        ai_chat._validate_messages({'messages': [{'role': 'tool', 'tool_call_id': 'ghost', 'content': '{}'}]})
+    assert excuse.value.code == 'INVALID_INPUT'
+    assert '没有对应的工具调用' in excuse.value.message
+
+
+def test_missing_tool_response_is_rejected():
+    payload = {'messages': [
+        {'role': 'assistant', 'content': '', 'tool_calls': [
+            {'id': 'c1', 'function': {'name': 'x', 'arguments': '{}'}},
+        ]},
+        {'role': 'user', 'content': '算了'},
+    ]}
+    with pytest.raises(ai_chat.ChatError) as excuse:
+        ai_chat._validate_messages(payload)
+    assert '未回填' in excuse.value.message and 'c1' in excuse.value.message
+
+
+def test_pending_at_end_is_rejected():
+    payload = {'messages': [
+        {'role': 'user', 'content': '跑一下'},
+        {'role': 'assistant', 'content': '', 'tool_calls': [
+            {'id': 'c1', 'function': {'name': 'x', 'arguments': '{}'}},
+        ]},
+    ]}
+    with pytest.raises(ai_chat.ChatError) as excuse:
+        ai_chat._validate_messages(payload)
+    assert '最后一条消息之后' in excuse.value.message
+
+
+def test_paired_tool_calls_pass():
+    payload = {'messages': [
+        {'role': 'user', 'content': '跑一下'},
+        {'role': 'assistant', 'content': '', 'tool_calls': [
+            {'id': 'c1', 'function': {'name': 'x', 'arguments': '{}'}},
+            {'id': 'c2', 'function': {'name': 'y', 'arguments': '{}'}},
+        ]},
+        {'role': 'tool', 'tool_call_id': 'c2', 'content': '{"ok":true}'},
+        {'role': 'tool', 'tool_call_id': 'c1', 'content': '{"ok":true}'},
+        {'role': 'assistant', 'content': '都跑完了'},
+    ]}
+    messages = ai_chat._validate_messages(payload)
+    assert [item['role'] for item in messages] == ['user', 'assistant', 'tool', 'tool', 'assistant']
+
+
+def test_wrong_tool_call_id_is_rejected():
+    payload = {'messages': [
+        {'role': 'assistant', 'content': '', 'tool_calls': [
+            {'id': 'c1', 'function': {'name': 'x', 'arguments': '{}'}},
+        ]},
+        {'role': 'tool', 'tool_call_id': 'c2', 'content': '{}'},
+    ]}
+    with pytest.raises(ai_chat.ChatError) as excuse:
+        ai_chat._validate_messages(payload)
+    assert 'c2' in excuse.value.message
+
+
+def test_duplicate_tool_call_id_is_collapsed():
+    payload = {'messages': [
+        {'role': 'assistant', 'content': '', 'tool_calls': [
+            {'id': 'c1', 'function': {'name': 'x', 'arguments': '{}'}},
+            {'id': 'c1', 'function': {'name': 'y', 'arguments': '{}'}},
+        ]},
+        {'role': 'tool', 'tool_call_id': 'c1', 'content': '{"ok":true}'},
+    ]}
+    messages = ai_chat._validate_messages(payload)
+    assert [call['id'] for call in messages[0]['tool_calls']] == ['c1']
+    assert len(messages[0]['tool_calls']) == 1
+
+
+def test_tool_arguments_count_toward_size_budget():
+    call = {'id': 'c1', 'function': {'name': 'x', 'arguments': '"' + 'a' * 33000 + '"'}}
+    payload = {'messages': [
+        {'role': 'assistant', 'content': '', 'tool_calls': [call]},
+    ]}
+    with pytest.raises(ai_chat.ChatError) as excuse:
+        ai_chat._validate_messages(payload)
+    assert '过长' in excuse.value.message
+
+
+def test_duplicate_call_id_in_model_response_is_dropped():
+    calls = ai_chat._tool_calls([
+        {'id': 'c1', 'function': {'name': 'x', 'arguments': '{}'}},
+        {'id': 'c1', 'function': {'name': 'y', 'arguments': '{}'}},
+        {'id': 'c2', 'function': {'name': 'z', 'arguments': '{}'}},
+    ])
+    assert [call['id'] for call in calls] == ['c1', 'c2']
+    assert calls[0]['function']['name'] == 'x'

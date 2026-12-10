@@ -78,6 +78,7 @@ def _tool_calls(raw):
     if not isinstance(raw, list):
         return []
     cleaned = []
+    seen_ids = set()
     for item in raw[:MAX_TOOL_CALLS]:
         if not isinstance(item, dict):
             continue
@@ -85,6 +86,10 @@ def _tool_calls(raw):
         function = item.get('function')
         if not call_id or not isinstance(function, dict):
             continue
+        # 同一 id 出现两次会让后续 history 非法（tool 响应只能回填一次），这里直接丢弃后一条。
+        if call_id in seen_ids:
+            continue
+        seen_ids.add(call_id)
         name = str(function.get('name') or '').strip()
         if not name:
             continue
@@ -115,6 +120,10 @@ def _validate_messages(payload):
 
     cleaned = []
     total_chars = 0
+    # 工具调用与 tool 响应必须成对：assistant 声明了哪些 id，就必须在下一轮之前逐个回填。
+    # 缺一个 DeepSeek 会整请求 400，这里提前给出能看懂的 INVALID_INPUT。
+    pending = []
+    used_ids = set()
     for index, message in enumerate(messages):
         if not isinstance(message, dict):
             raise ChatError('INVALID_INPUT', f'第 {index + 1} 条消息格式不对')
@@ -126,6 +135,9 @@ def _validate_messages(payload):
             tool_call_id = str(message.get('tool_call_id') or '').strip()
             if not tool_call_id:
                 raise ChatError('INVALID_INPUT', f'{label}缺少 tool_call_id')
+            if tool_call_id not in pending:
+                raise ChatError('INVALID_INPUT', f'{label}的 tool_call_id 没有对应的工具调用：{tool_call_id}')
+            pending.remove(tool_call_id)
             if not isinstance(content, str):
                 raise ChatError('INVALID_INPUT', f'{label}的 content 必须是字符串')
             if len(content) > MAX_CONTENT_CHARS:
@@ -136,6 +148,9 @@ def _validate_messages(payload):
 
         if role not in ('user', 'assistant'):
             raise ChatError('INVALID_INPUT', f'{label}的 role 不支持')
+
+        if pending:
+            raise ChatError('INVALID_INPUT', f'{label}之前还有未回填的工具调用：{", ".join(pending)}')
 
         calls = _clean_tool_calls(message.get('tool_calls'))
         if not isinstance(content, str):
@@ -148,13 +163,24 @@ def _validate_messages(payload):
         if len(content) > MAX_CONTENT_CHARS:
             raise ChatError('INVALID_INPUT', f'{label}超过 {MAX_CONTENT_CHARS} 字')
         total_chars += len(content)
+        # 工具参数也占请求体积：历史里的 SQL 模板往往比回复本身长，不数进来会偷偷超预算。
+        for call in calls:
+            total_chars += len(call['function']['arguments'])
         if total_chars > MAX_TOTAL_CHARS:
             raise ChatError('INVALID_INPUT', '对话内容过长，请缩短后重试')
 
         item = {'role': role, 'content': content}
         if calls:
+            for call in calls:
+                if call['id'] in used_ids:
+                    raise ChatError('INVALID_INPUT', f'{label}的 tool_call_id 重复：{call["id"]}')
+                used_ids.add(call['id'])
+                pending.append(call['id'])
             item['tool_calls'] = calls
         cleaned.append(item)
+
+    if pending:
+        raise ChatError('INVALID_INPUT', f'最后一条消息之后还有未回填的工具调用：{", ".join(pending)}')
     return cleaned
 
 
