@@ -334,10 +334,12 @@ pyapp/
 | MCP stdio 服务（Python 官方 SDK） | 已有 |
 | 三平台打包 + CI 冒烟 | 已有 |
 | 文档站（data-python/docs-pyflow） | 已有 |
-| `core/` / `samples/` 分层 | 第一批已做（契约+samples 搬迁+MCP 解耦），`api.py` 拆类未做 |
-| 菜单精简 + 收藏 | 已做：`src/store/favorites.js` 过滤，功能库勾选，首页快捷入口 |
-| Wujie 微前端容器（`wujie` 依赖都还没装） | 未做，本文第三节与 P1 |
-| 裸 iframe 容器（社区插件用） | 未做 |
-| 远程插件市场（`pyflow-plugins` 仓库 + Pages） | 已建，1 个示例插件在线 |
+| `core/` / `samples/` 分层 | 已做。契约+samples 搬迁+MCP 解耦，`api.py` 拆成 `core/api_base`+`core/api_core`(57)+`samples/api_sample`(32)，装配只剩 15 行；无 samples 时 89→57 个方法、MCP 10→5 个工具，均实测 |
+| 删掉 `samples/` 仍能打包 | **未验证**。本机打 Qt6 缺 `libxcb-cursor.so.0` 必失败，只能在 CI 跑 |
+| 菜单精简 + 收藏 | 已做：`src/store/favorites.js` 过滤，功能库勾选（含 Esc 关闭），首页快捷入口，开关走 `store/ui.js` |
+| Wujie 微前端容器 | 已做：`wujie-vue3` 2.1.1，`PluginFrame.vue` 按 `trust` 分派，Chromium 下多插件切换与共存实测通过 |
+| 裸 iframe 容器（社区插件用） | 代码已写，**从未被打开过** —— 目前只有官方插件，没有可信度低的样本可测 |
+| 远程插件市场（`pyflow-plugins` 仓库 + Pages） | 已建，2 个插件在线（`demo-json2csv`、`json-merge`），五路径实测 200 |
 | 远程索引（`index.json` 拉清单） | 已做，搜索接入未做 |
 | 裁剪器 / 工具生成器 | 未做 |
+| 文档站内容对齐新定位 | 未做，`docs-pyflow` 的 `introduction.md` 还是早期口径 |
