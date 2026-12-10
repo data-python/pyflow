@@ -244,8 +244,10 @@ MCP 客户端没有桌面弹窗，不能直接把 `sqlfill_exec` 的 `ExecDialog
 
 真机上发现并修掉的问题：`mysql2` 的 `query timeout` 只做 inactive 判定，服务器闷头跑 `SLEEP(35)` 时不会在 30 秒返回，
 要等结果落地才报超时（实测 35649ms）。只读查询改为建连后先 `SET SESSION max_execution_time = 30000`，
-由服务端真正掐断，实测 30683ms 返回 `TIMEOUT`，`information_schema.processlist` 无残留。
-`SHOW` / `DESC` / `EXPLAIN` 这类不受该变量约束，写语句仍只有客户端止损——这一点写进 README 限制。
+由服务端真正掐断。复验：四表全表聚合（2×10^12 行）30816ms 返回 `TIMEOUT`，`information_schema.processlist` 无残留。
+`SHOW` / `DESC` / `EXPLAIN` 这类不受该变量约束，写语句仍只有客户端止损。
+特例：`SELECT SLEEP(35)` 被中断时 MySQL 返回 `1` 而不是错误，客户端拿到 `ok:true`、耗时 30585ms——这是 MySQL 的 `SLEEP()`
+语义，桌面端 pymysql 同样如此，不是 MCP 独有回归，已写进 README 限制。
 
 element-plus-x 的落点：桌面端聊天里可用 `ElBubble` / `ElBubbleList` 渲染审批卡片，`ElDialogV2` 做触发式确认，
 连接信息表单可用 `ElSubmit` + `ElForm`；但 MCP 确认页刻意不用它——UMD 仍依赖 Vue / Element Plus / VueUse / Tiptap / Formily 等全局，
