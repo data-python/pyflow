@@ -12,6 +12,12 @@ def _safe_name(text):
     return name or 'handwrite'
 
 
+def handwrite_target(text, output_dir=None):
+    '''这张文本会落到哪个文件：AI 能力要在动手前判断会不会覆盖已有图。'''
+    directory = output_dir or os.path.join(os.path.expanduser('~'), 'Desktop')
+    return os.path.join(directory, '{}.webp'.format(_safe_name(text)))
+
+
 def get_handwrite(text, fontPath, outputPath):
     if not outputPath:
         outputPath = os.path.join(os.path.expanduser('~'), 'Desktop')
@@ -24,7 +30,7 @@ def get_handwrite(text, fontPath, outputPath):
     )
     images = handwrite(text, template)
 
-    img_out_path = os.path.join(outputPath, '{}.webp'.format(_safe_name(text)))
+    img_out_path = handwrite_target(text, outputPath)
     for im in images:
         assert isinstance(im, Image.Image)
         im.save(img_out_path)

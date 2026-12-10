@@ -100,9 +100,15 @@ macOS（`.app` 里的主二进制，**要带 `--mcp`**）：
 | `desktop` | 桌面助手（DeepSeek function calling） | 只给 `channels` 含 `desktop` 的动作 |
 | `mcp` | 本服务、其他 agent | 只给 `channels` 含 `mcp` 的动作 |
 
-当前 mcp 通道 9 个工具：`sqlfill_scan`、`sqlfill_render`、`sqlfill_profiles`、`sqlfill_exec_confirm`、`rename_plan`、`json2csv_convert`、`excelmerge_preview`、`excelmerge_merge_confirm`、`pdfoutline_read`。
+当前 mcp 通道 10 个工具：`sqlfill_scan`、`sqlfill_render`、`sqlfill_profiles`、`sqlfill_exec_confirm`、`rename_plan`、`json2csv_convert`、`excelmerge_preview`、`excelmerge_merge_confirm`、`pdfoutline_read`、`handwrite_render_confirm`。
 
 硬规则（`capabilities.validate()` 强制）：`requiresUi=true` 的动作不能进 `mcp` 通道——MCP 没有弹窗，不能假装能收集参数或二次确认。所以 `rename_collect` / `rename_apply` 只在桌面端；`rename_plan` 是给 MCP 的只读预览，返回对照表但**不回 planId**，因为 plan 存在进程内存里，跨进程用不了。
+
+## 手写图
+
+`handwrite_render_confirm` 同 Excel 汇总一样两阶段：第一次不带 `confirmId` 出确认页（文本摘要、字数、字体、输出路径），批准后带同一个 `confirmId` 再调才写图。确认单绑 `text + fontPath + outputDir` 指纹，换任意一项都判 `mismatch` 并作废。
+
+几条硬边界：只输出**第一页**（handright 会拆多张，引擎只落第一张）；同目录已有同名 `.webp` 直接回 `OUTPUT_EXISTS`，不覆盖；字体没传就用 6-4 页面存过的那个，两边都没有回 `NEED_FONT`；本进程缺 handright / Pillow 回 `MISSING_DEPS`，不假装生成。为了让它在这份 exe 里真能用，`mcp.spec` 已经不再排除 PIL，并把 handright 钉进 hiddenimports——MCP 产物会因此变大。
 
 ## PDF 书签
 

@@ -42,6 +42,10 @@ a = Analysis(
         'p22_mysql_exec',
         'p91_rename',
         'p92_excel_merge',
+        # handwrite 是可选依赖，且是函数内延迟 import，静态分析看不到：
+        # 不钉住的话打包出来的 MCP 端一调就 MISSING_DEPS。
+        'handright',
+        'utils.p61_handright_utils',
     ],
     hookspath=[],
     hooksconfig={},
@@ -52,7 +56,9 @@ a = Analysis(
     excludes=[
         'tkinter', 'matplotlib', 'numpy', 'pandas',
         'webview', 'PySide6', 'PyQt5', 'PyQt6', 'qtpy',
-        'PIL', 'removebg',
+        # PIL 不再排除：handwrite 要画图。代价是 MCP 产物多一份 Pillow，
+        # 换来 handwrite_render_confirm 在打包版里真能用，而不是恒报 MISSING_DEPS。
+        'removebg',
     ],
     noarchive=False,
 )

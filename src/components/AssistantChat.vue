@@ -77,6 +77,15 @@
       @settle="renameBridge.settle"
     />
 
+    <HandwriteDialog
+      :visible="handBridge.state.visible"
+      :text="handBridge.state.text"
+      :font-path="handBridge.state.fontPath"
+      :output-dir="handBridge.state.outputDir"
+      :purpose="handBridge.state.purpose"
+      @update:visible="handBridge.onVisible"
+      @settle="handBridge.settle"
+    />
     <ExcelMergeDialog
       :visible="excelBridge.state.visible"
       :plan-id="excelBridge.state.planId"
@@ -96,6 +105,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import CollectDialog from './CollectDialog.vue'
 import ExecDialog from './ExecDialog.vue'
 import ExcelMergeDialog from './ExcelMergeDialog.vue'
+import HandwriteDialog from './HandwriteDialog.vue'
 import RenameDialog from './RenameDialog.vue'
 import { createDialogBridge } from '../core/dialogBridge.js'
 import { runCapabilityLoop } from '../core/capabilityAgent.js'
@@ -172,6 +182,19 @@ const askExcelMerge = (payload) => excelBridge.ask({
   files: Number(payload?.files || 0),
 })
 
+const handBridge = createDialogBridge({
+  state: { text: '', fontPath: '', outputDir: '', purpose: '' },
+  onOpen: () => { phase.value = '等待你确认手写图…'; scrollToBottom() },
+  onClose: () => { phase.value = '' },
+})
+
+const askHandwrite = (payload) => handBridge.ask({
+  text: String(payload?.text || ''),
+  fontPath: String(payload?.fontPath || ''),
+  outputDir: String(payload?.outputDir || ''),
+  purpose: String(payload?.purpose || ''),
+})
+
 const canChat = computed(() => available.value && configured.value)
 
 const getApi = () => window.pywebview?.api
@@ -235,6 +258,7 @@ const onHomeChanged = () => {
   execBridge.cancel()
   renameBridge.cancel()
   excelBridge.cancel()
+  handBridge.cancel()
   refreshStatus().catch((e) => {
     configError.value = e?.message || String(e)
   })
@@ -266,6 +290,7 @@ onBeforeUnmount(() => {
   execBridge.cancel()
   renameBridge.cancel()
   excelBridge.cancel()
+  handBridge.cancel()
 })
 
 const openSettings = () => {
@@ -304,7 +329,7 @@ const send = async () => {
   await scrollToBottom()
 
   try {
-    const runtime = buildRuntime({ askCollect, askExec, askRename, askExcelMerge })
+    const runtime = buildRuntime({ askCollect, askExec, askRename, askExcelMerge, askHandwrite })
     const result = await runCapabilityLoop({
       callModel: (history) => api.aiChat({ messages: history }),
       dispatch: runtime.dispatch,

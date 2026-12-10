@@ -60,6 +60,8 @@ DEFAULT_TTL_MS = 5 * 60 * 1000
 DEFAULT_MAX_PENDING = 20
 MAX_SAMPLE_ROWS = 10
 MAX_OUTLINE_LINES = 200
+MAX_HANDWRITE_TEXT = 300
+HANDWRITE_FONT_EXT = ('.ttf', '.otf', '.ttc')
 SUMMARY_CHARS = 2600
 MAX_CONFIRM_BODY = 64 * 1024
 MAX_SQL_CHARS = int(getattr(mysqlexec, 'MAX_SQL_CHARS', 200000))
@@ -637,6 +639,27 @@ def _normalize_connection(raw):
     }
 
 
+
+
+def _handwrite_engine():
+    '''handright 按独立 requirements 安装，缺包时返回 None，只让这一个工具降级。'''
+    try:
+        from utils import p61_handright_utils as engine
+    except Exception:  # noqa: BLE001 - ImportError / Pillow 编译问题都归为一类
+        return None
+    return engine
+
+
+def _saved_handwrite_settings():
+    '''6-4 页面把字体和输出目录存进 HandWrite 表，没传参数时拿来兜底。'''
+    try:
+        from utils.tinydb_utils import get_table
+        record = get_table('HandWrite') or {}
+    except Exception:  # noqa: BLE001 - 配置文件坏了不该让工具挂掉
+        return {}
+    return record if isinstance(record, dict) else {}
+
+
 class CapabilityTool:
     '''MCP 工具的实际实现；能走引擎的一律走引擎，不在这里再写一遍逻辑。'''
 
@@ -869,6 +892,7 @@ class CapabilityTool:
             'excelmerge_preview': self.excelmerge_preview,
             'excelmerge_merge_confirm': self.excelmerge_merge_confirm,
             'pdfoutline_read': self.pdfoutline_read,
+            'handwrite_render_confirm': self.handwrite_render_confirm,
         }
         handler = table.get(name)
         if handler is None:
@@ -1063,6 +1087,104 @@ class CapabilityTool:
             'count': len(lines),
             'outline': outline,
             'omitted': max(0, len(lines) - len(kept)),
+        }
+
+
+    # ---- 手写图
+
+    def handwrite_render_confirm(self, args):
+        '''两阶段：确认页批准后才真正渲染；只出第一页，不覆盖同名图。'''
+        text = str(args.get('text') or '')
+        if not text.strip():
+            return {'ok': False, 'code': 'INVALID_INPUT', 'message': 'text 不能为空'}
+        if len(text) > MAX_HANDWRITE_TEXT:
+            return {'ok': False, 'code': 'TEXT_TOO_LONG',
+                    'message': f'文本 {len(text)} 字，超过 {MAX_HANDWRITE_TEXT} 字上限',
+                    'limit': MAX_HANDWRITE_TEXT}
+
+        engine = _handwrite_engine()
+        if engine is None:
+            return {'ok': False, 'code': 'MISSING_DEPS',
+                    'message': '这个进程没有 handright / Pillow，装 pyapp/requirements-handright.txt 后重启'}
+
+        saved = _saved_handwrite_settings()
+        output_dir = str(args.get('outputDir') or saved.get('outPath') or '').strip()
+        if not output_dir:
+            return {'ok': False, 'code': 'INVALID_INPUT', 'message': 'outputDir 不能为空'}
+        if not os.path.isabs(output_dir):
+            return {'ok': False, 'code': 'INVALID_INPUT', 'message': 'outputDir 必须是绝对路径'}
+        font_path = str(args.get('fontPath') or saved.get('fontPath') or '').strip()
+        if not font_path:
+            return {'ok': False, 'code': 'NEED_FONT',
+                    'message': '缺字体文件：传 fontPath，或先在 6-4 页面选一次字体（会记住）'}
+        if not font_path.lower().endswith(HANDWRITE_FONT_EXT):
+            return {'ok': False, 'code': 'INVALID_FONT', 'message': '字体只接受 .ttf / .otf / .ttc'}
+        if not os.path.isfile(font_path):
+            return {'ok': False, 'code': 'INVALID_FONT', 'message': '字体文件不存在'}
+
+        target = engine.handwrite_target(text, output_dir)
+        if os.path.exists(target):
+            return {'ok': False, 'code': 'OUTPUT_EXISTS',
+                    'message': '同目录已有同名图片，换个文本或换目录，不会覆盖',
+                    'path': target}
+
+        fingerprint = json.dumps({'text': text, 'fontPath': font_path, 'outputDir': output_dir},
+                                 sort_keys=True, ensure_ascii=False)
+        purpose = str(args.get('purpose') or '').strip()[:200]
+        confirm_id = str(args.get('confirmId') or '').strip()
+
+        if not confirm_id:
+            head = text.strip().replace('\n', ' ')
+            lines = [
+                {'label': '文本', 'value': head[:80] + ('…' if len(head) > 80 else '')},
+                {'label': '字数', 'value': f'{len(text)} 字（只出第一页）'},
+                {'label': '字体', 'value': os.path.basename(font_path)},
+                {'label': '输出', 'value': target},
+                {'label': '用途', 'value': purpose or '未填写'},
+            ]
+            created = self.store.create(sql=fingerprint, target={'path': target}, kind='write',
+                                        title='确认生成手写图片', lines=lines, purpose=purpose)
+            if not created['ok']:
+                return {'ok': False, 'code': 'CONFIRM_LIMIT', 'message': '待确认的写操作太多了，先处理已有的'}
+            record = created['record']
+            return {
+                'ok': False,
+                'code': 'NEED_CONFIRM',
+                'message': '已生成确认页，请用户批准后再带 confirmId 调用',
+                'confirmId': record['id'],
+                'confirmUrl': self.confirm_server.url_for(record),
+                'path': target,
+                'chars': len(text),
+                'expiresInSec': round(self.store.ttl_ms / 1000),
+            }
+
+        consumed = self.store.consume(confirm_id, fingerprint, {'path': target})
+        if not consumed['ok']:
+            messages = {
+                'pending': ('CONFIRM_PENDING', '确认单还没批准，请先在确认页点批准'),
+                'not_found': ('CONFIRM_NOT_FOUND', '确认单不存在'),
+                'bad_token': ('CONFIRM_NOT_FOUND', '确认单不存在'),
+                'expired': ('CONFIRM_EXPIRED', '确认单已过期，重新发起一次'),
+                'denied': ('CONFIRM_DENIED', '用户拒绝了这次生成'),
+                'used': ('CONFIRM_USED', '这张确认单已经用过了'),
+                'mismatch': ('CONFIRM_MISMATCH', '文本/字体/目录与确认单不一致，确认单已作废'),
+            }
+            code, message = messages.get(consumed['reason'], ('CONFIRM_NOT_FOUND', '确认单不可用'))
+            return {'ok': False, 'code': code, 'message': message, 'confirmId': confirm_id}
+
+        try:
+            path = engine.get_handwrite(text, font_path, output_dir)
+        except Exception as error:  # noqa: BLE001 - 字体损坏、磁盘满都在这里
+            return {'ok': False, 'code': 'RENDER_FAILED', 'message': str(error) or '渲染失败'}
+        if not isinstance(path, str) or not os.path.isfile(path):
+            return {'ok': False, 'code': 'RENDER_FAILED', 'message': '没有拿到输出图片'}
+        return {
+            'ok': True,
+            'path': path,
+            'chars': len(text),
+            'bytes': os.path.getsize(path),
+            'pages': 1,
+            'confirmId': confirm_id,
         }
 
     def close(self):

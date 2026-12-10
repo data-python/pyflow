@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { buildRuntime, CAPABILITY_FACTORIES } from '../../src/core/capabilityRegistry.js'
 import { EXCELMERGE_ACTIONS } from '../../src/core/excelmergeActions.js'
+import { HANDWRITE_ACTIONS } from '../../src/core/handwriteActions.js'
 import { JSON2CSV_ACTIONS } from '../../src/core/json2csvActions.js'
 import { PDFOUTLINE_ACTIONS } from '../../src/core/pdfoutlineActions.js'
 import { RENAME_ACTIONS } from '../../src/core/renameActions.js'
@@ -8,7 +9,7 @@ import { SQLFILL_ACTIONS } from '../../src/core/sqlfillActions.js'
 
 describe('能力注册表：契约 id → handler 工厂', () => {
   it('注册表键与能力 id 对齐，顺序无关', () => {
-    expect(Object.keys(CAPABILITY_FACTORIES).sort()).toEqual(['excelmerge', 'json2csv', 'pdfoutline', 'rename', 'sqlfill'])
+    expect(Object.keys(CAPABILITY_FACTORIES).sort()).toEqual(['excelmerge', 'handwrite', 'json2csv', 'pdfoutline', 'rename', 'sqlfill'])
   })
 
   it('组装出的运行时覆盖全部 action，且没有重名', () => {

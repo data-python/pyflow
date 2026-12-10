@@ -604,6 +604,100 @@
           }
         }
       ]
+    },
+    {
+      "id": "handwrite",
+      "title": "模拟手写图片",
+      "trigger": "用户想把一段文字做成手写效果的图片，或要一张看起来像手写的便签、便条、签名样张",
+      "summary": "用本机字体文件把文本渲染成手写风格图片，只输出第一页 .webp，同名图片已存在就拒绝",
+      "steps": [
+        {
+          "id": "render",
+          "name": "生成",
+          "readOnly": false,
+          "confirm": true,
+          "note": "写一个新的 .webp；同目录已有同名图片时整批拒绝，不覆盖"
+        }
+      ],
+      "confirm": {
+        "fileWrite": true,
+        "reason": "会在用户选定的目录写出一个新的 .webp 图片"
+      },
+      "actions": [
+        {
+          "name": "handwrite_render",
+          "step": "render",
+          "requiresUi": true,
+          "confirmation": "ui",
+          "channels": [
+            "desktop"
+          ],
+          "description": "在桌面弹窗里确认文本、字体和输出目录后，把手写文本渲染成 .webp 图片。只输出第一页，长文本会被裁掉；同名图片已存在就失败，不覆盖。字体要给本机字体文件路径，没给时用 6-4 页面存过的那个；缺 handright 依赖会回 MISSING_DEPS。",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "text": {
+                "type": "string",
+                "description": "要写的文本，最多 300 字"
+              },
+              "fontPath": {
+                "type": "string",
+                "description": "可选：本机字体文件（.ttf/.otf/.ttc）绝对路径"
+              },
+              "outputDir": {
+                "type": "string",
+                "description": "可选：输出目录，默认用 6-4 页面存过的目录或桌面"
+              },
+              "purpose": {
+                "type": "string",
+                "description": "可选：一句话说明用途，展示在弹窗里"
+              }
+            },
+            "required": [
+              "text"
+            ]
+          }
+        },
+        {
+          "name": "handwrite_render_confirm",
+          "step": "render",
+          "requiresUi": false,
+          "confirmation": "explicit",
+          "channels": [
+            "mcp"
+          ],
+          "description": "同 handwrite_render，但走 MCP 无界面通道：第一次不带 confirmId 会生成确认页，返回 NEED_CONFIRM 与 confirmUrl；用户批准后带同一个 confirmId 再调才写图。只输出第一页，同名图片已存在时回 OUTPUT_EXISTS。",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "text": {
+                "type": "string",
+                "description": "要写的文本，最多 300 字"
+              },
+              "outputDir": {
+                "type": "string",
+                "description": "输出目录的绝对路径"
+              },
+              "fontPath": {
+                "type": "string",
+                "description": "可选：字体文件绝对路径，缺省用页面存过的"
+              },
+              "purpose": {
+                "type": "string",
+                "description": "可选：一句话说明用途，展示在确认页上"
+              },
+              "confirmId": {
+                "type": "string",
+                "description": "第一轮返回的确认单 ID；批准后再带它调用"
+              }
+            },
+            "required": [
+              "text",
+              "outputDir"
+            ]
+          }
+        }
+      ]
     }
   ]
 }

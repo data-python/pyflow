@@ -4,23 +4,25 @@
 
 import { createCapabilityRuntime } from './capabilityRuntime.js'
 import { createExcelmergeHandlers } from './excelmergeActions.js'
+import { createHandwriteHandlers } from './handwriteActions.js'
 import { createJson2csvHandlers } from './json2csvActions.js'
 import { createPdfoutlineHandlers } from './pdfoutlineActions.js'
 import { createRenameHandlers } from './renameActions.js'
 import { createSqlfillHandlers } from './sqlfillActions.js'
 
-// ui 是宿主提供的弹框能力（askCollect / askExec / askRename / askExcelMerge），按能力按需取用。
+// ui 是宿主提供的弹框能力（askCollect / askExec / askRename / askExcelMerge / askHandwrite），按能力按需取用。
 export const CAPABILITY_FACTORIES = {
   sqlfill: (ui) => createSqlfillHandlers(ui),
   rename: (ui) => createRenameHandlers(ui),
   json2csv: () => createJson2csvHandlers(),
   excelmerge: (ui) => createExcelmergeHandlers(ui),
+  handwrite: (ui) => createHandwriteHandlers(ui),
   pdfoutline: () => createPdfoutlineHandlers(),
 }
 
 /**
  * 按注册表组装能力运行时。多传的 ui 方法由各能力自己决定用不用。
- * @param {{askCollect?: Function, askExec?: Function, askRename?: Function, askExcelMerge?: Function}} ui
+ * @param {{askCollect?: Function, askExec?: Function, askRename?: Function, askExcelMerge?: Function, askHandwrite?: Function}} ui
  */
 export function buildRuntime(ui = {}) {
   const sets = {}
