@@ -1,5 +1,7 @@
 # README
 
+文档站：https://data-python.github.io/docs-pyflow/ （源码在 `docs-pyflow/`，构建产物发到 `data-python/docs-pyflow` 的 `gh-pages` 分支）
+
 协作与开发约定（提交规范、依赖口径、技能索引）见 [AGENTS.md](AGENTS.md)。
 
 ![](public/images/main.png)
