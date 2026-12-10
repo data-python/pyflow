@@ -172,7 +172,7 @@
 - `tests/python/test_capabilities.py`（12）：新增注册表双向守卫（契约有而注册表缺、注册表多出都红）。
 - `tests/e2e/assistant-chat.spec.js`（5）：新增「模型调未注册工具只标失败、对话不中断，还能继续追问」。
 
-全量：Python 290 passed | 4 skipped（真机用例未开）；前端 590 passed | 1 skipped；`tests/e2e/assistant-chat.spec.js` 5 passed。
+全量：Python 291 passed | 4 skipped（真机用例未开；开开关后 4 passed）；前端 596 passed | 1 skipped；`tests/e2e/assistant-chat.spec.js` 5 passed；`vite build` 通过。
 
 本轮修掉的真问题：`validate()` 遇到坏样本时会在 `_describe()` 里先崩（直接下标取 `readOnly`、把 `steps: 'nope'` 当可迭代），
 自检器自己挂掉比契约坏了更难查。现已对缺字段、错类型的 `steps`/`actions`/`confirm` 全部免疫，并由
