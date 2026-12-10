@@ -40,10 +40,10 @@
 │  capabilities.py 契约 + pyapp/p<NN>_*.py     │
 │  文件 / SQL / 脚本 / 图像 / 转换 …            │
 └───────────────┬─────────────────────────────┘
-                │ postMessage：manifest.capabilities 声明
+                │ props 注入 / postMessage，按 manifest 声明
 ┌───────────────┴─────────────────────────────┐
 │ 插件（远程，GitHub Pages 独立部署）           │
-│  iframe 载入，一个目录一个站                   │
+│  Wujie 载入：JS 在同域 iframe，DOM 进 shadowRoot│
 │  拿不到本机对象，只能求壳代劳                   │
 └─────────────────────────────────────────────┘
 ```
@@ -52,20 +52,54 @@
 
 选远程而不是打进包，理由就是安装包更新太慢：**插件改一次 push 一次，用户下次打开就是新的；壳半年不动也没关系。**
 
-## 三、插件的形态与协议（参照 Coolma）
+## 三、插件：Wujie 微前端（参照 Coolma）
 
-### 形态：远程站点 + iframe
+### 为什么不是裸 iframe
 
-插件不是装进壳里的目录，而是一个**独立部署在 GitHub Pages 上的静态站**。壳只负责嵌它。
+裸 iframe 能跑，但观感是割裂的：插件在自己的小窗里，样式不跟主应用走，弹窗被框住出不来，高度要自己算。Coolma 那个 `94-MdCoolma` 现在就是这样——一个铺满的 iframe，能用，但不像应用的一部分。
 
-这个模式仓库里已经有先例：`src/pages/94-MdCoolma.vue` 就是一个 iframe 指向 `ui-javascript.github.io/demo-coolma-202205`。Coolma 那边更新，PyFlow 这边一行代码都不用改。插件就按这个来。
+Wujie 换了个做法：**JS 跑在同域 iframe 里，DOM 挂到主文档的 shadowRoot 下**。于是：
 
-托管布局参照 `coolma-all/scripts/build-pages.mjs` 的做法：**一个仓库挂多个站点，每包一个目录，base 设成 `/<包名>/`**。
+- 插件的 DOM 就在主文档树里，能继承主应用的字体、间距、主题变量
+- 弹窗、下拉、气泡能盖到整个窗口，不会被 iframe 边界切掉
+- iframe 同域，能和主应用共享内存，通信不用序列化
+- 支持保活，切走再切回来不用重建
+
+对一个「外壳 + 插件」的产品，这几点直接决定它像不像一个应用。
+
+### Wujie 怎么加载一个子应用
+
+1. 解析子应用的 HTML，拆成 script / style / template 三份
+2. 建一个**同域**的 iframe（把子应用 URL 的 origin 换成本地 origin），加载完之前 `stop()` 掉，防止把主应用的 HTML/JS 也跑一遍
+3. script 注入这个 iframe 执行，JS 在里面的 window 里跑
+4. style + template 注入 Web Component 的 shadowRoot
+5. iframe 里拦截 `document`，把 DOM 操作统一指到 shadowRoot
+
+所以隔离是两层：**JS 靠原生 iframe，CSS 靠 shadow DOM**。
+
+### PyFlow 要解决的两个适配点
+
+**一、跨域。** Wujie 要求 iframe 同域，而 PyFlow 的主文档在 `127.0.0.1:<随机端口>`，插件在 `data-python.github.io`。Wujie 的跨域方案是劫持 iframe 里的 `fetch`，转发到真实地址——GitHub Pages 有 `Access-Control-Allow-Origin: *`，资源能取到。但这套 fetch 劫持在 WebView2 / WKWebView / QtWebEngine 三个内核上行为是否一致，**没验过，是 P1 的第一个风险点**。
+
+**二、安全边界变弱了。** 这是必须说清楚的：裸 iframe 跨域，是浏览器级别的硬隔离，插件碰不到主应用一根手指头。Wujie 的同域沙箱是**框架级拦截**——它拦 `document`、拦 `window`，但 iframe 本身是同域的，理论上存在绕过的可能。
+
+Wujie 的设计前提是「加载自家公司的子应用」，不是「加载互联网上不认识的人写的代码」。所以：
+
+| 插件来源 | 容器 | 理由 |
+| --- | --- | --- |
+| 官方插件（`data-python` 组织下维护） | Wujie | 可信，要的是观感统一 |
+| 社区插件（任何人提 PR） | 裸 iframe，跨域 | 不可信，要的是硬隔离 |
+
+双轨不是偷懒，是这两件事本来就不该用同一个方案。第一期只做官方插件，社区通道等有审核机制了再说。
+
+### 托管布局（抄 Coolma）
+
+参照 `coolma-all/scripts/build-pages.mjs`：**一个仓库挂多个站点，每包一个目录，base 设成 `/<包名>/`**。
 
 ```
 data-python/pyflow-plugins（gh-pages）
 ├── index.json                  # 市场索引，所有 manifest 的汇总
-├── excel-merge/                # 一个插件一个目录，构建时 base=/${id}/
+├── excel-merge/
 │   ├── index.html
 │   └── assets/…
 ├── json-format/
@@ -74,7 +108,7 @@ data-python/pyflow-plugins（gh-pages）
 └── …
 ```
 
-每个目录自带 `manifest.json`，壳启动时拉一次 `index.json` 就拿到全部元信息，不用逐个探。
+每个目录自带 `manifest.json`，壳启动拉一次 `index.json` 就拿到全部元信息。
 
 ```json
 {
@@ -86,41 +120,46 @@ data-python/pyflow-plugins（gh-pages）
   "icon": "https://data-python.github.io/pyflow-plugins/excel-merge/icon.svg",
   "capabilities": ["fs.pickDirectory", "excelmerge_merge"],
   "permissions": ["fs.read"],
-  "minShell": "20261210"
+  "minShell": "20261210",
+  "trust": "official"
 }
 ```
 
-### 通信：postMessage 桥
+`trust` 字段决定用哪个容器：`official` 走 Wujie，其他一律裸 iframe。
 
-iframe 跨域，插件拿不到 `window.pyflow`，一切走消息。壳在每个插件的 iframe 里注入一段 bridge（通过 `srcdoc` 外壳页面或首次 `postMessage` 握手），插件侧只有两个 API：
+### 通信
+
+Wujie 下同域，能直接挂对象。壳在 `props` 里注入一个 bridge：
 
 ```js
-// 插件里
-const rows = await pyflow.invoke('excelmerge_merge', { files, sheetName })
-pyflow.log('已合并 12 份')
+// 壳侧
+setupApp({
+  name: 'excel-merge',
+  url: 'https://data-python.github.io/pyflow-plugins/excel-merge/',
+  el: containerRef.value,
+  props: { pyflow: bridge },      // bridge 里有 invoke / log / on
+})
 ```
 
 ```js
-// 壳侧收到的消息
-{ type: 'pyflow:invoke', reqId: 'r-17', capability: 'excelmerge_merge', args: {...} }
-{ type: 'pyflow:log', level: 'info', text: '…' }
+// 插件侧（通过 props 拿到）
+export default {
+  props: ['pyflow'],
+  async mounted() {
+    const dir = await this.pyflow.invoke('fs.pickDirectory')
+    const summary = await this.pyflow.invoke('excelmerge_merge', { dir, pattern: '*.xlsx' })
+  },
+}
 ```
 
-壳回：
+非 Wujie 的裸 iframe 插件走 postMessage，接口语义一致，只是传输层不同。**插件作者写同一套调用，不用关心自己被哪个容器装的。**
 
-```js
-{ type: 'pyflow:result', reqId: 'r-17', ok: true, data: {...} }
-{ type: 'pyflow:result', reqId: 'r-17', ok: false, code: 'USER_CANCELLED', message: '用户取消了选择' }
-```
+四条硬规则，两轨通用：
 
-**六条硬规则：**
-
-1. **`event.origin` 必须白名单校验**，只认 `https://data-python.github.io`。不校验等于任何页面都能让壳干活。
-2. **能力必须先在 manifest 里声明**，运行时调一个没声明的直接拒，回 `CAPABILITY_NOT_DECLARED`。
-3. **只允许调 `layer: 'core'` 的能力**，示例带来的能力不开放给外部插件——别人删了示例，插件会悬空。
-4. **`sandbox` 用 `allow-scripts allow-same-origin`**，不给 `allow-top-navigation`、不给 `allow-popups-to-escape-sandbox`。跨域情况下这个组合拿不到壳的 DOM。
-5. **每次调用留痕**：哪个插件、调了哪个能力、参数摘要、结果码，写本地日志，用户能查。
-6. **不传原始文件内容**，传路径或句柄。大文件走 postMessage 会卡死也占内存。
+1. **能力必须先写进 manifest**，运行时调一个没声明的直接拒 `CAPABILITY_NOT_DECLARED`。
+2. **只准调 `layer === 'core'` 的能力**，示例带来的不开放——别人删了示例，插件会悬空。
+3. **每次调用留痕**：哪个插件、调了哪个能力、参数摘要、结果码，写本地日志，用户能查。
+4. **只传路径不传文件内容**，大文件走消息通道会卡死也占内存。
 
 ### 文件能力必须由壳代理
 
@@ -252,15 +291,16 @@ pyapp/
 3. 菜单默认精简 + 收藏制 + 首页快捷入口。
 4. 验收：删 `samples/` 能启动、能打包、MCP 能跑。
 
-**P1：iframe 插件容器（直接远程，不做本地中间态）**
+**P1：Wujie 插件容器（直接远程，不做本地中间态）**
 
 既然要的是「不发版」，就别先做本地目录插件再改远程，那是白做一遍。
 
-1. 壳里加一个 `<PluginFrame>`：按 id 打开一个 iframe，`sandbox="allow-scripts allow-same-origin"`，`event.origin` 白名单只认插件站。
-2. 实现 postMessage 双向桥：`pyflow:invoke` / `pyflow:result` / `pyflow:log`，带 `reqId` 配对与超时。
-3. 壳侧能力路由：查契约 → 查 manifest 声明 → 查 `layer === 'core'` → 执行 → 回结果。
-4. 第一个被测插件不用新写，直接拿 `94-MdCoolma` 那个 Coolma 站改造：给它加一段 bridge 脚本，调一次 `fs.pickDirectory`，跑通握手、调用、回传、拒绝四条路径。
-5. 验收：改 Coolma 站的 HTML 推到 Pages，PyFlow 不重新打包就能看到新版。
+1. **先验容器可行性**：在 pywebview 里起一个最小页面，`npm i wujie`，用 `setupApp` 加载 Coolma 那个远程站，确认三件事：跨域 fetch 能不能取到资源、shadowRoot 里的样式对不对、切走再切回保活有没有问题。这一步不过，后面全停——三端内核差异是最大变量。
+2. 壳里加 `<PluginFrame>`：按 `manifest.trust` 分派，`official` 走 Wujie，其余走裸 iframe + `sandbox="allow-scripts"`。
+3. 注入 bridge：Wujie 用 `props.pyflow`，裸 iframe 用 postMessage，接口语义一致。
+4. 壳侧能力路由：查契约 → 查 manifest 声明 → 查 `layer === 'core'` → 执行 → 回结果，四条拒绝路径都要有码。
+5. 第一个被测插件不用新写，拿 `94-MdCoolma` 那个 Coolma 站改造：加一段 bridge，调一次 `fs.pickDirectory`，跑通握手、调用、回传、拒绝。
+6. 验收：改 Coolma 站的 HTML 推到 Pages，PyFlow 不重新打包就能看到新版；三端（Win/macOS/Linux）都过一遍第 1 步的验收集。
 
 **P2：索引与搜索（把市场接上）**
 
@@ -279,7 +319,8 @@ pyapp/
 ## 十、要认的代价
 
 - **性能**：Web 渲染在大数据量上不如原生，这是选型代价，不在优化范围。但设两条底线：单个插件首屏 < 2s，常驻内存 < 150MB。超了就说明这个插件不该做成 Web。
-- **iframe 的账**：每个 iframe 都是一套独立的 JS 上下文，开三个插件就是三份内存；跨域拿不到父页面 DOM，样式只能各管各的，做不出统一的观感；postMessage 是异步的，插件里没法「同步读一个值」。这些都不是 bug，是这条路本身的成本。
+- **Wujie 的账**：同域沙箱是框架拦截不是浏览器强制，隔离强度低于跨域 iframe；每个子应用仍占一份 iframe 上下文，开三个插件就是三份内存；Wujie 要劫持 `fetch` 才能跨域取资源，这个劫持在 WebView2 / WKWebView / QtWebEngine 上是否一致没验过。所以有了下面的双轨。
+- **容器的双轨制**：官方插件走 Wujie 求观感，社区插件走跨域 iframe 求隔离。两套容器意味着两套调试路径，出问题要先问「这个插件是哪个容器装的」。这是为安全付的税，认。
 - **网络**：远程插件意味着断网就没了。壳自带的功能必须能在完全离线时跑，插件是「有网才更好」的那部分，不能反过来。
 - **安全**：远程页面 + 本地能力是高危组合。P1 之前必须先有权限校验和白名单，不能先跑通再补。
 - **iOS / Android**：不在范围内。pywebview 理论上支持 Android，但 PyFlow 的打包链和 Qt 依赖都是桌面思路，碰这块会拖垮主线。
@@ -295,7 +336,8 @@ pyapp/
 | 文档站（data-python/docs-pyflow） | 已有 |
 | `core/` / `samples/` 分层 | 未做，本文第七节 |
 | 菜单精简 + 收藏 | 未做（`menu.js` 有 `show` 字段，未启用） |
-| iframe 插件容器 + postMessage 桥 | 未做，本文第三节与 P1 |
+| Wujie 微前端容器（`wujie` 依赖都还没装） | 未做，本文第三节与 P1 |
+| 裸 iframe 容器（社区插件用） | 未做 |
 | 远程插件市场（`pyflow-plugins` 仓库） | 未做 |
 | 远程索引与搜索接入 | 未做，本文第五节与 P2 |
 | 裁剪器 / 工具生成器 | 未做 |
