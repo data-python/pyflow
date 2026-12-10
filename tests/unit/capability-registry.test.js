@@ -1,17 +1,18 @@
 import { describe, expect, it, vi } from 'vitest'
 import { buildRuntime, CAPABILITY_FACTORIES } from '../../src/core/capabilityRegistry.js'
 import { JSON2CSV_ACTIONS } from '../../src/core/json2csvActions.js'
+import { RENAME_ACTIONS } from '../../src/core/renameActions.js'
 import { SQLFILL_ACTIONS } from '../../src/core/sqlfillActions.js'
 
 describe('能力注册表：契约 id → handler 工厂', () => {
   it('注册表键与能力 id 对齐，顺序无关', () => {
-    expect(Object.keys(CAPABILITY_FACTORIES).sort()).toEqual(['json2csv', 'sqlfill'])
+    expect(Object.keys(CAPABILITY_FACTORIES).sort()).toEqual(['json2csv', 'rename', 'sqlfill'])
   })
 
   it('组装出的运行时覆盖全部 action，且没有重名', () => {
     const runtime = buildRuntime()
     expect(runtime.duplicates).toEqual([])
-    for (const name of [...SQLFILL_ACTIONS, ...JSON2CSV_ACTIONS]) {
+    for (const name of [...SQLFILL_ACTIONS, ...RENAME_ACTIONS, ...JSON2CSV_ACTIONS]) {
       expect(runtime.handles(name), name).toBe(true)
     }
   })

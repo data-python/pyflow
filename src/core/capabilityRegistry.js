@@ -4,17 +4,19 @@
 
 import { createCapabilityRuntime } from './capabilityRuntime.js'
 import { createJson2csvHandlers } from './json2csvActions.js'
+import { createRenameHandlers } from './renameActions.js'
 import { createSqlfillHandlers } from './sqlfillActions.js'
 
 // ui 是宿主提供的弹框能力（askCollect / askExec），按能力按需取用。
 export const CAPABILITY_FACTORIES = {
   sqlfill: (ui) => createSqlfillHandlers(ui),
+  rename: (ui) => createRenameHandlers(ui),
   json2csv: () => createJson2csvHandlers(),
 }
 
 /**
  * 按注册表组装能力运行时。多传的 ui 方法由各能力自己决定用不用。
- * @param {{askCollect?: Function, askExec?: Function}} ui
+ * @param {{askCollect?: Function, askExec?: Function, askRename?: Function}} ui
  */
 export function buildRuntime(ui = {}) {
   const sets = {}

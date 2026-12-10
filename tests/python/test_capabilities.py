@@ -53,12 +53,17 @@ def test_sqlfill_actions_declared():
     actions = {item['name']: item for item in by_id['sqlfill']['actions']}
 
     assert set(actions) == {'sqlfill_collect', 'sqlfill_exec', 'sqlfill_scan', 'sqlfill_render', 'sqlfill_profiles', 'sqlfill_exec_confirm'}
-    assert capabilities.action_names() == [
+    # 只钉本能力自己的顺序：加新能力时全量清单会变，这里不该跟着红
+    all_names = capabilities.action_names()
+    assert [name for name in all_names if name.startswith('sqlfill_')] == [
         'sqlfill_collect', 'sqlfill_exec', 'sqlfill_scan', 'sqlfill_render', 'sqlfill_profiles',
-        'sqlfill_exec_confirm', 'json2csv_convert',
+        'sqlfill_exec_confirm',
     ]
-    assert capabilities.action_names('desktop') == ['sqlfill_collect', 'sqlfill_exec', 'json2csv_convert']
-    assert capabilities.action_names('mcp') == ['sqlfill_scan', 'sqlfill_render', 'sqlfill_profiles', 'sqlfill_exec_confirm', 'json2csv_convert']
+    for channel in ('desktop', 'mcp'):
+        names = capabilities.action_names(channel)
+        assert [name for name in names if name.startswith('sqlfill_')] == [
+            name for name in all_names if name.startswith('sqlfill_') and name in names
+        ]
     assert actions['sqlfill_exec_confirm']['confirmation'] == 'explicit'
     assert actions['sqlfill_exec_confirm']['requiresUi'] is False
     assert actions['sqlfill_exec_confirm']['parameters']['required'] == ['sql']

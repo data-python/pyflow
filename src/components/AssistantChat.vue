@@ -65,6 +65,17 @@
       @update:visible="execBridge.onVisible"
       @settle="execBridge.settle"
     />
+
+    <RenameDialog
+      :visible="renameBridge.state.visible"
+      :mode="renameBridge.state.mode"
+      :paths="renameBridge.state.paths"
+      :template="renameBridge.state.template"
+      :purpose="renameBridge.state.purpose"
+      :plan-id="renameBridge.state.planId"
+      @update:visible="renameBridge.onVisible"
+      @settle="renameBridge.settle"
+    />
   </div>
 </template>
 
@@ -72,6 +83,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import CollectDialog from './CollectDialog.vue'
 import ExecDialog from './ExecDialog.vue'
+import RenameDialog from './RenameDialog.vue'
 import { createDialogBridge } from '../core/dialogBridge.js'
 import { runCapabilityLoop } from '../core/capabilityAgent.js'
 import { buildRuntime } from '../core/capabilityRegistry.js'
@@ -116,6 +128,20 @@ const askCollect = (payload) => collectBridge.ask({
 const askExec = (payload) => execBridge.ask({
   sql: String(payload?.sql || ''),
   purpose: String(payload?.purpose || ''),
+})
+
+const renameBridge = createDialogBridge({
+  state: { mode: 'preview', paths: [], template: '', purpose: '', planId: '' },
+  onOpen: () => { phase.value = '等待你确认改名…'; scrollToBottom() },
+  onClose: () => { phase.value = '' },
+})
+
+const askRename = (payload) => renameBridge.ask({
+  mode: payload?.mode === 'apply' ? 'apply' : 'preview',
+  paths: Array.isArray(payload?.paths) ? payload.paths : [],
+  template: String(payload?.template || ''),
+  purpose: String(payload?.purpose || ''),
+  planId: String(payload?.planId || ''),
 })
 
 const canChat = computed(() => available.value && configured.value)
@@ -179,6 +205,7 @@ const onHomeChanged = () => {
   configError.value = ''
   collectBridge.cancel()
   execBridge.cancel()
+  renameBridge.cancel()
   refreshStatus().catch((e) => {
     configError.value = e?.message || String(e)
   })
@@ -208,6 +235,7 @@ onBeforeUnmount(() => {
   window.removeEventListener('pyflow:home-changed', onHomeChanged)
   collectBridge.cancel()
   execBridge.cancel()
+  renameBridge.cancel()
 })
 
 const openSettings = () => {
@@ -246,7 +274,7 @@ const send = async () => {
   await scrollToBottom()
 
   try {
-    const runtime = buildRuntime({ askCollect, askExec })
+    const runtime = buildRuntime({ askCollect, askExec, askRename })
     const result = await runCapabilityLoop({
       callModel: (history) => api.aiChat({ messages: history }),
       dispatch: runtime.dispatch,

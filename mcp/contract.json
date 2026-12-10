@@ -269,6 +269,88 @@
       }
     },
     {
+      "id": "rename",
+      "title": "批量重命名",
+      "trigger": "用户要把一批文件按规则统一改名，例如加序号、换日期、批量替换文件名里的词",
+      "summary": "按命名模板给一批本地文件生成新名字，先预览确认后再整批改名，改动可回滚",
+      "steps": [
+        {
+          "id": "preview",
+          "name": "预览",
+          "readOnly": true,
+          "note": "只读：按模板算出新旧名并检查冲突，不碰磁盘"
+        },
+        {
+          "id": "execute",
+          "name": "改名",
+          "readOnly": false,
+          "confirm": true,
+          "note": "按预览结果整批改名，失败自动回滚"
+        }
+      ],
+      "confirm": {
+        "reason": "改名会直接动用户磁盘上的文件，预览确认后才允许落盘"
+      },
+      "actions": [
+        {
+          "name": "rename_collect",
+          "step": "preview",
+          "requiresUi": true,
+          "channels": [
+            "desktop"
+          ],
+          "description": "把一批文件路径交给桌面端：弹窗让用户填命名模板、看新旧名对照，返回预览结果。这一步不改任何文件，用户想真改还要再调 rename_apply。路径必须是真实存在的绝对路径，不要自己拼或猜。用户取消时返回 declined=true。",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "paths": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "要改名的文件绝对路径列表"
+              },
+              "template": {
+                "type": "string",
+                "description": "可选：命名模板，支持 {name} {seq} {seq:3} {date} {date:YYYY-MM} {parent}；不给就让用户在弹窗里填"
+              },
+              "purpose": {
+                "type": "string",
+                "description": "可选：一句话说明这次改名要干什么，展示在弹窗顶部"
+              }
+            },
+            "required": [
+              "paths"
+            ]
+          }
+        },
+        {
+          "name": "rename_apply",
+          "step": "execute",
+          "requiresUi": true,
+          "confirmation": "ui",
+          "channels": [
+            "desktop"
+          ],
+          "description": "把上一次 rename_collect 的预览结果交给桌面端执行：弹窗再列一次新旧名，用户点确认才真的改名，失败会整批回滚。只在用户明确说了执行、改吧、确定要改时才调用；没预览过不要直接调用。用户取消时返回 declined=true。",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "planId": {
+                "type": "string",
+                "description": "rename_collect 返回的 planId；不传则由弹窗沿用最近一次预览"
+              },
+              "purpose": {
+                "type": "string",
+                "description": "可选：一句话说明这次执行的目的，展示在弹窗里"
+              }
+            },
+            "required": []
+          }
+        }
+      ]
+    },
+    {
       "id": "json2csv",
       "title": "JSON 转 CSV",
       "trigger": "用户贴出 JSON（对象或对象数组），想转成表格、CSV，或要粘进 Excel",
