@@ -13,6 +13,9 @@ export default defineConfig({
   },
   base,
   outDir: 'dist',
+  // 资源目录不用默认的 assets：GitHub Pages 的 CDN 会把部署竞争期拿到的 404 缓存住，
+  // 而 VitePress 运行时照 assets/ 拼 chunk 路径，改名只能走这个顶层选项，改目录名会炸。
+  assetsDir: 'static',
   head: [
     ['link', { rel: 'icon', href: `${base}favicon.svg` }],
     ['meta', { name: 'theme-color', content: '#165dff' }],
