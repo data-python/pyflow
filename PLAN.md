@@ -335,7 +335,7 @@ pyapp/
 | 三平台打包 + CI 冒烟 | 已有 |
 | 文档站（data-python/docs-pyflow） | 已有 |
 | `core/` / `samples/` 分层 | 已做。契约+samples 搬迁+MCP 解耦，`api.py` 拆成 `core/api_base`+`core/api_core`(57)+`samples/api_sample`(32)，装配只剩 15 行；无 samples 时 89→57 个方法、MCP 10→5 个工具，均实测 |
-| 删掉 `samples/` 仍能打包 | **未验证**。本机打 Qt6 缺 `libxcb-cursor.so.0` 必失败，只能在 CI 跑 |
+| 删掉 `samples/` 仍能打包 | **已验证**。本地补上 `libxcb-cursor0` 后打包 126 秒通过、产物启动 200；CI 新增 `no-samples` job，实测方法数 57、产物无 samples 目录、端口起来、index.html 200 |
 | 菜单精简 + 收藏 | 已做：`src/store/favorites.js` 过滤，功能库勾选（含 Esc 关闭），首页快捷入口，开关走 `store/ui.js` |
 | Wujie 微前端容器 | 已做：`wujie-vue3` 2.1.1，`PluginFrame.vue` 按 `trust` 分派，Chromium 下多插件切换与共存实测通过 |
 | 裸 iframe 容器（社区插件用） | 代码已写，**从未被打开过** —— 目前只有官方插件，没有可信度低的样本可测 |
