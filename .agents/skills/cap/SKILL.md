@@ -168,6 +168,20 @@ def xxx_run(self, args):
 - 写操作必须两阶段：第一次返回 `NEED_CONFIRM` + `confirmUrl`（`ConfirmServer` 起本地页），带 `confirmId` 二次调用才执行。参考 `sqlfill_exec_confirm`。
 - 只读动作可以一步到位（如 `rename_plan`），但别回跨进程用不了的句柄（比如内存里的 planId），否则模型会拿它去别处执行然后失败。
 
+### 打包（新增 mcp 动作后必看）
+
+工具清单是自动生成的，但**模块依赖不是**。两个载体各管一段：
+
+| 载体 | spec | 什么时候要动 |
+| --- | --- | --- |
+| `pyflow-mcp-<版本>.exe`（Windows 专用） | `pyapp/spec/mcp.spec` | 新动作 import 了新模块 → 加 `hiddenimports` |
+| macOS / Linux 主程序的 `--mcp` | `macos.spec` / `linux.spec` | 新动作读仓库里的文件 → 加进 `BRIDGE_DATAS` |
+
+- **`hiddenimports` 漏了不报错，跑起来才炸**。`mcp.spec` 只钉了 `pymysql`/`cryptography`/`p11_ai_settings`/`p22_mysql_exec`/`p91_rename`，因为这些模块只在函数体内 import，PyInstaller 的静态分析看不到。新动作要是 import 了新模块，必须补钉，否则打包成功、客户端一连就 ImportError。
+- **`datas` 的目录层级不能平铺**。`mcp/bridge/sqlfill.mjs` 里写死了 `'../../src/core/sqlfill.js'`，spec 必须写成 `('src/core/sqlfill.js', 'src/core')` 保留相对位置。
+- 主包反向排除：Windows 的 `windows.spec` excludes 了 `p30_mcp`/`mcp`（windowed 用不上）；macOS/Linux 不排，它们就靠主程序跑 `--mcp`。
+- 打出来先跑 `<产物> --mcp --selftest`，确认 `tools` 数组里有新动作名，再谈端到端。
+
 ## 7. 自检
 
 ```bash
@@ -178,7 +192,7 @@ npx vitest run tests/unit/<新文件>.test.js
 npx vite build
 ```
 
-跑全量前端是 `npx vitest run --reporter=dot`（42 个文件，约 8 分钟，别以为卡死）。
+跑全量前端是 `npx vitest run --reporter=dot`（37 个文件，约 7 分钟，别以为卡死）。
 
 测试三件套，一个都不能少：
 
@@ -210,6 +224,10 @@ MCP 侧动过就补 `tests/python/test_mcp.py`：工具清单、确认单状态�
 | 没有弹框却执行了 | 模型以为跑过了 | 回 `NO_UI`，明说没做 |
 | 落盘路径写死 `~/.pyflow` | 切配置目录后两边读不同的库 | 走 `pyapp/p00_home.py` 的 `path()` |
 | 新增 Python 接口 | 前端调不到 | `pyapp/api.py` 里加同名方法即可，pywebview 自动暴露；命名与前端调用保持一致 |
+| 引擎参数写成 `{'profile': id}` | 报「主机不能为空」 | 连接参数的键是 `profileId`；`connection` 要摊平到顶层，别传嵌套对象 |
+| `CallToolResult(is_error=None)` | `1 validation error for CallToolResult`，工具直接失败 | 必须 `is_error=bool(...)` |
+| 打包后新工具 ImportError、打包时却不报错 | 漏了 `hiddenimports` | 见上面「打包」小节 |
+| 新增 mcp 动作后客户端看不到 | 没跑 `export-capabilities.py` | 快照 `mcp/contract.json` 要跟契约一起提交 |
 
 ## 范本
 

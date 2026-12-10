@@ -15,6 +15,7 @@ description: 用 pyinstaller spec 把 pyflow 打成 Windows 单文件 exe、文�
 | `npm run build:folder` | `windows-folder.spec` | `build\pyflow-<版本>\` | 文件夹版，启动快，整目录分发 |
 | `npm run pre` | `windows-pre.spec` | `build\pyflow-<版本>.exe` | 单文件 + 控制台，排错用 |
 | `npm run pre:folder` | `windows-folder-pre.spec` | `build\pyflow-<版本>\` | 文件夹 + 控制台 |
+| `npm run build:windows`（CI 用） | `windows.spec` + `mcp.spec` | 主 exe + `build\pyflow-mcp-<版本>.exe` | 发布用，两个入口串着打 |
 
 `build` / `build:folder` 自己会先 `shx rm -rf build && vite build`；`pre` / `pre:folder` 同样。macOS 对应 `macos*.spec`，但**本仓库尚未在 mac 上验证过**，别照搬 Windows 结论。
 
@@ -25,6 +26,36 @@ description: 用 pyinstaller spec 把 pyflow 打成 Windows 单文件 exe、文�
 3. **版本号只改 `pyapp/config.py` 的 `appVersion`**。版本号按发布日期 `YYYYMMDD`；同一天第二个及以后构建依次加 `-1`、`-2`。spec 用正则读它拼 `pyflow-<版本>`，`appName` 也跟着变；不要在 spec 或 package.json 里写第二份版本号。
 
 spec 内部要点：`datas=[(ROOT_DIR/dist, 'web')]`（运行时 `_MEIPASS/web`），`hiddenimports` 含 `webview.platforms.winforms` / `edgechromium`（mac 是 `cocoa`），`excludes=['tkinter','matplotlib','numpy','pandas']` 压体积。
+
+## 一个仓库两个入口：桌面主程序 + MCP 服务
+
+`pyflow` 有两个可执行入口：GUI（`main.py`）和 MCP stdio 服务（`p30_mcp.py`）。产物结构由平台的 stdio 行为决定：
+
+| 平台 | 主程序能不能跑 `--mcp` | 产物 |
+| --- | --- | --- |
+| Windows | **不能**。`console=False` 即 `/SUBSYSTEM:WINDOWS`，没有标准输出句柄，`sys.stdin/stdout/stderr` 全是 `None` | 主 exe（排掉 mcp 依赖）+ 专用 `pyflow-mcp-<版本>.exe` |
+| macOS | **能**。`console=False` 只是不开控制台窗口并打成 `.app`，stdio 照常 | 只有 `.app`，配 `Contents/MacOS/pyflow-<版本> --mcp` |
+| Linux | **能**。本来就是 `console=True` | 只有 onedir 主程序 |
+
+依据：PyInstaller 文档讲「`sys.stdout` 被设为 `None`」那一节，标题明确标着 **(Windows only)**。CI 有 `冒烟（macOS/Linux，主程序 --mcp 入口）` 钉住这个结论，真不行那条会红。
+
+### 四条纪律
+
+1. **两个 spec 的 workpath 必须分开**。`mcp.spec` 用 `build\.tmp-mcp`，主程序用 `build\.tmp`。`--clean` 会清空 workpath，串行跑时共用就把前一步的中间产物清了。
+2. **Windows 主包要 excludes `p30_mcp` 和 `mcp`**。`main.py` 里那句 `import p30_mcp` 在 `--mcp` 分支，但 PyInstaller 的静态分析照样会顺着收进整条 mcp 依赖链——实测把主包从 43.4MB 顶到 50MB。
+3. **`main.py` 的 `--mcp` 分支必须扛住模块缺失**。Windows 主包没有 mcp 依赖，`import p30_mcp` 直接 ImportError；而 windowed 下 `sys.stderr` 是 `None`，往它 `write` 会 `AttributeError`。先判空再写，然后 `sys.exit(2)`。
+4. **选产物时过滤掉 mcp 那个**。Windows 冒烟里 `Get-ChildItem *.exe | Select -First 1` 会选中 `pyflow-mcp-*.exe`（名字排序在前），必须 `-notlike '*mcp*'`。
+
+### 体积基线（2026-12 实测）
+
+| 产物 | 大小 |
+| --- | --- |
+| Windows 主 exe（排 mcp 后） | 44 MB |
+| `pyflow-mcp-<版本>.exe` | 25 MB |
+| macOS `.app`（解压 / zip） | 118 MB / 41 MB |
+| Linux onedir（解压 / tar.gz） | 706 MB / 245 MB |
+
+mcp 依赖链本身约 6MB。macOS/Linux 把它背在主包里换来「不用第二个文件」，Windows 则拆出去（stdio 本来也用不了）。
 
 ## Linux（onedir，Qt 后端）
 
@@ -172,6 +203,8 @@ Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue
 | SmartScreen 警告 / 杀软报毒 | pyinstaller 单文件未签名的正常现象，说明情况即可，不要为绕过告警改打包方式 |
 | 单文件启动要几秒 | 正常：运行时解压到临时目录。要快就发文件夹版 |
 | 打包版打不开页面且提示 WebView2 | 目标机缺 EdgeWebView2Runtime（Win10/11 一般自带），让用户装运行时而不是回退 CEF |
+| `--mcp` 输出「这个构建不含 MCP 入口」并以 2 退出 | 打的是 Windows 主包，mcp 依赖已被 excludes | 改用 `pyflow-mcp-<版本>.exe` |
+| macOS 上 `--mcp` 连上没反应 | 先单独跑 `<二进制> --mcp --selftest` 区分：导入失败还是 stdio 不通 | selftest 能出 JSON 就说明 stdio 没问题，问题在客户端配置 |
 
 ## 分发
 
