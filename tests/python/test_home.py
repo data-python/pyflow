@@ -90,3 +90,12 @@ def test_sqlfill_tabs_follow_home(tmp_path):
 
     p00_home.set_home(str(tmp_path / 'b'))
     assert sqlfill_store.list_tabs('mybatis')['tabs'] == []
+
+
+def test_argv_home_forms():
+    assert p00_home.from_argv(['main.py', '--dev']) == ''
+    assert p00_home.from_argv(['main.py', '--home=/tmp/h1']) == '/tmp/h1'
+    p00_home.reset()
+    assert p00_home.from_argv(['main.py', '--dev', '--home', '/tmp/h2']) == '/tmp/h2'
+    p00_home.reset()
+    assert p00_home.from_argv(['main.py', '--home']) == ''

@@ -14,6 +14,11 @@ import time
 import webview
 from webview.dom import DOMEventHandler
 
+import p00_home
+
+# 必须在 import api 之前：tinydb 这类模块一导入就会按当前根目录建文件
+p00_home.from_argv(sys.argv)
+
 from api import API
 from config import Config
 from utils.site_data_utils import purge_pending, storage_dir

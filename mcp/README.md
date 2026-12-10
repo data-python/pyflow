@@ -149,7 +149,7 @@ Windows 把 `command` 换成 `node.exe` 的绝对路径，`args` 用仓库绝对
 | 连接库 | `~/.pyflow/sqlfill.sqlite3` 的 `mysql_conns` 表（`id`、`name`、`host`、`port`、`user`、`password`、`database`、`ssl_mode`、`ssl_ca`） |
 | 主密钥 | `~/.pyflow/settings.key`：`RAW1\n` + 32 字节（Linux/macOS），`DPAPI1\n` + blob（Windows） |
 | 密文 | `v1:` + base64(nonce[12] + ciphertext + tag[16])，AES-256-GCM，AAD `pyflow.ai.settings.v1` |
-| 家目录覆盖 | 环境变量 `PYFLOW_HOME` 可指向别的目录，默认 `~/.pyflow`；桌面端（`pyapp/p00_home.py`）认同一个变量，两边必须指同一目录，否则各看各的库 |
+| 家目录覆盖 | 环境变量 `PYFLOW_HOME` 可指向别的目录，默认 `~/.pyflow`；桌面端（`pyapp/p00_home.py`）认同一个变量，也支持启动参数 `--home=/path`。两边必须指同一目录，否则各看各的库 |
 
 - **只读打开**连接库，不写、不回填、不缓存；密码解出来只进本次建连参数，确认页和返回值里都没有。
 - `profile` 与 `connection` 互斥，同时给回 `INVALID_CONNECTION`；`profile` 先按 id 精确匹配，再按名字匹配。

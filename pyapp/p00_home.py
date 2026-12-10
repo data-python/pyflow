@@ -92,3 +92,15 @@ def switch(value):
         return {'ok': False, 'code': 'INVALID_PATH', 'message': '目录不可写'}
     set_home(target)
     return describe()
+
+
+def from_argv(argv):
+    '''认 --home=PATH / --home PATH：启动前就定好根目录，赶在会落盘的模块 import 之前。'''
+    for index, arg in enumerate(argv or []):
+        if arg.startswith('--home='):
+            set_home(arg.split('=', 1)[1])
+            return home()
+        if arg == '--home' and index + 1 < len(argv):
+            set_home(argv[index + 1])
+            return home()
+    return ''

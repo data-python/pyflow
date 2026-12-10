@@ -334,6 +334,7 @@ profile 复用能跑，是因为 MCP 和桌面读同一个 `~/.pyflow`；但这�
   MCP 带 `PYFLOW_HOME=/tmp/pyflow-home-b` 时报 `PROFILE_NOT_FOUND`，不设变量时正常出确认页——两边确实同源。
 
 边界：MCP 是独立进程，`PYFLOW_HOME` 只能在启动时给，`set_home` 对它是 no-op；桌面切换后要提醒用户同步改 MCP 的启动环境。
+桌面自己另支持 `--home=/path`、`--home /path` 两种写法，在 `import api` 之前解析——`tinydb` 这类模块一导入就会按当前根目录建文件，晚一步就落到默认目录去了。
 
 切换后的重载：只改变量不够，页面里还留着旧目录的连接、页签、当前文件路径。所以切成功时广播 `pyflow:home-changed`：
 
