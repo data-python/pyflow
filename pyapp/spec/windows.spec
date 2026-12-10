@@ -20,6 +20,11 @@ a = Analysis(
     hiddenimports=[
         'webview.platforms.winforms',
         'webview.platforms.edgechromium',
+        # api.py 在 try/except 里装配 examples 层，静态分析未必跟得进去，
+        # 这里显式钉住；目录不存在时 PyInstaller 只告警，正好对应"没带示例"的构建
+        'core.api_base',
+        'core.api_core',
+        'samples.api_sample',
     ],
     hookspath=[],
     hooksconfig={},

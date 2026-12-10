@@ -52,6 +52,10 @@ a = Analysis(
         'PySide6.QtWebEngineCore',
         'PySide6.QtWebChannel',
         'PySide6.QtNetwork',
+        # api.py 在 try/except 里装配 examples 层，静态分析未必跟得进去
+        'core.api_base',
+        'core.api_core',
+        'samples.api_sample',
     ],
     hookspath=[],
     hooksconfig={},

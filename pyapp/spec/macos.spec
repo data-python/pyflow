@@ -27,7 +27,12 @@ a = Analysis(
     pathex=[APP_DIR],
     binaries=[],
     datas=[(FRONTEND_DIST, 'web'), (os.path.join(ROOT_DIR, 'LICENSE'), 'LICENSES')] + BRIDGE_DATAS,
-    hiddenimports=['webview.platforms.cocoa'],
+    hiddenimports=[
+        'webview.platforms.cocoa',
+        'core.api_base',
+        'core.api_core',
+        'samples.api_sample',
+    ],
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
