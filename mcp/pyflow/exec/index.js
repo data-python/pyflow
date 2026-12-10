@@ -10,6 +10,7 @@ import { resolveProfile } from './profiles.js'
 const MAX_SAMPLE_ROWS = 10
 const SUMMARY_CHARS = 2600
 const QUERY_TIMEOUT_MS = 30000
+const CONNECT_TIMEOUT_MS = 5000
 
 const fail = (code, message, extra = {}) => ({ ok: false, code, message, ...extra })
 
@@ -115,7 +116,7 @@ export async function defaultRun({ connection, sql, kind }) {
       password: connection.password,
       database: connection.database || undefined,
       ...(connection.ssl ? { ssl: connection.ssl } : {}),
-      connectTimeout: 5000,
+      connectTimeout: CONNECT_TIMEOUT_MS,
       multipleStatements: false,
       rowsAsArray: true,
       dateStrings: true,
@@ -145,7 +146,13 @@ export async function defaultRun({ connection, sql, kind }) {
     const cause = error || connectionError
     const code = MYSQL_ERRORS[cause?.code] || 'MYSQL_ERROR'
     const raw = String(cause?.message || cause || 'MySQL 执行失败').slice(0, 300)
-    const message = code === 'TIMEOUT' ? `查询超过 ${QUERY_TIMEOUT_MS / 1000} 秒，已被终止` : raw
+    // 建连超时和查询超时都会落到 ETIMEDOUT/TIMEOUT，文案要分开，否则「5 秒没连上」被说成「查询跑了 30 秒」
+    let message = raw
+    if (cause?.code === 'ER_QUERY_TIMEOUT') {
+      message = `查询超过 ${QUERY_TIMEOUT_MS / 1000} 秒，已被终止`
+    } else if (cause?.code === 'ETIMEDOUT') {
+      message = `连库超时（${CONNECT_TIMEOUT_MS / 1000} 秒）：${connection.host}:${connection.port}`
+    }
     return fail(code, message)
   } finally {
     if (conn) await closeQuietly(conn)
@@ -250,12 +257,37 @@ function summarize(result) {
   return body
 }
 
+// 探测 profile 是否连得上：借 defaultRun 跑一条 SELECT 1，
+// 这样错误码（AUTH_FAILED / CONNECT_FAILED / TIMEOUT）与真实执行完全一致。
+export async function probeProfile(runner, connection) {
+  const result = await runner.run({ connection, sql: 'SELECT 1', kind: 'read' })
+  if (result?.ok) return { ok: true }
+  return {
+    ok: false,
+    code: result?.code || 'CONNECT_FAILED',
+    message: String(result?.message || '连不上 MySQL').slice(0, 200),
+  }
+}
+
 export function createExecTool({
   runner = { run: defaultRun },
   store = createConfirmStore(),
   confirmServer,
+  probeProfiles = true,
+  probeTtlMs = 60000,
 } = {}) {
   const server = confirmServer || createConfirmServer({ store })
+  // 死了的 profile 每次都等满超时太亏，按 id 缓存一小会儿
+  const probeCache = new Map()
+
+  async function cachedProbe(profileId, connection) {
+    if (!probeProfiles) return null
+    const hit = probeCache.get(profileId)
+    if (hit && Date.now() - hit.at < probeTtlMs) return hit.result
+    const result = await probeProfile(runner, connection)
+    probeCache.set(profileId, { at: Date.now(), result })
+    return result
+  }
 
   async function resolveConnectionFromArgs(args) {
     const ref = typeof args.profile === 'string' ? args.profile.trim() : ''
@@ -266,10 +298,12 @@ export function createExecTool({
     if (ref) {
       const found = await resolveProfile(ref)
       if (!found.ok) return found
+      const probe = await cachedProbe(found.profile.id, found.connection)
       return {
         ok: true,
         connection: found.connection,
         profileLabel: found.profile.name || found.profile.id,
+        probe,
       }
     }
     const connection = normalizeConnection(args.connection)
@@ -299,7 +333,10 @@ export function createExecTool({
     const confirmId = typeof args.confirmId === 'string' ? args.confirmId.trim() : ''
 
     if (!confirmId) {
-      const created = store.create({ sql, connection, kind: info.kind, keyword: info.keyword, purpose, profileLabel })
+      const created = store.create({
+        sql, connection, kind: info.kind, keyword: info.keyword, purpose, profileLabel,
+        probe: resolved.probe,
+      })
       if (!created.ok) {
         const [code, message] = CONFIRM_ERRORS[created.reason] || CONFIRM_ERRORS.too_many
         return fail(code, message)
@@ -313,6 +350,9 @@ export function createExecTool({
         keyword: info.keyword,
         target: targetLabel(connection),
         ...(profileLabel ? { profile: profileLabel } : {}),
+        ...(resolved.probe && !resolved.probe.ok
+          ? { reachable: false, probe: { code: resolved.probe.code, message: resolved.probe.message } }
+          : {}),
         sqlPreview: sql.length > 400 ? `${sql.slice(0, 400)}…` : sql,
         expiresInSec: Math.round(store.ttlMs / 1000),
       })

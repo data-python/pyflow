@@ -158,6 +158,9 @@ Windows 把 `command` 换成 `node.exe` 的绝对路径，`args` 用仓库绝对
   同理，桌面换过主密钥（重装、删 `settings.key`）后旧密文也解不开，报同一个码，不做静默降级。
 - ssl 三档与桌面一致：`auto` 不带 ssl 参数；`require` 走 `{ rejectUnauthorized: false }`；`verify` 走 `{ ca, rejectUnauthorized: true }`，缺 `ssl_ca` 直接报错，不退回明文。
 - 确认单指纹包含 `sslMode` 与 ssl 配置的 sha256，连接被改动（换库、换账号、改密码、改 ssl）后旧确认单会 `CONFIRM_MISMATCH` 作废。
+- **首次调用会先探一下**：用 `SELECT 1` 走一遍真实建连（错误码与执行时一致），连不上就在返回体带
+  `reachable: false` 和 `probe: { code, message }`，确认页对应多一行红字「连不上（CODE）：原因」。
+  探测结果按 profile id 缓存 60 秒，死配置不会每次都等满 5 秒；直连 `connection` 不探测。
 
 ## 资源
 
@@ -210,6 +213,7 @@ MCP 层：
 - 扫描/渲染/CSV 不连库、不读文件、不写 SQLite。`sqlfill_exec_confirm` 只在用户批准后连用户指定的 MySQL；
   确认页只监听 `127.0.0.1`，不对外网开放。
 - `profile` 复用只在本机和 macOS/Linux 有效；Windows（DPAPI）与远端容器读不到桌面主密钥。
+- `profile` 首次调用多一次建连探测：活库约几十毫秒，死了的库要等满 5 秒建连超时（结果缓存 60 秒）。
 - 执行 SQL 最多 200000 字符；结果最多 500 行，模型样本最多 10 行。
 - 查询超时靠服务端 `SET SESSION max_execution_time = 30000` 掐断只读语句（MySQL 5.7.8+）；
   旧版本缺这个变量时降级为客户端判定。写语句没有服务端止损，只有客户端 inactivity 超时。

@@ -56,7 +56,7 @@ export function createConfirmStore({
   }
 
   return {
-    create({ sql, connection, kind, keyword, purpose, profileLabel }) {
+    create({ sql, connection, kind, keyword, purpose, profileLabel, probe }) {
       sweep()
       if (pendingCount() >= maxPending) return { ok: false, reason: 'too_many' }
       const id = randomUUID()
@@ -70,6 +70,8 @@ export function createConfirmStore({
         keyword,
         purpose: purpose || '',
         profileLabel: profileLabel || '',
+        // 只留结论，不留连接；确认页据此提醒「这条本机连接上次探测连不上」
+        probe: probe && !probe.ok ? { code: probe.code || 'CONNECT_FAILED', message: probe.message || '' } : null,
         status: 'pending',
         createdAt: now(),
         expiresAt: now() + ttlMs,

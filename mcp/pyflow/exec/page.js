@@ -83,6 +83,7 @@ export function renderConfirmPage(record) {
 <dl>
   <dt>目标</dt><dd>${escapeHtml(targetLabel(record.connection))}</dd>
   ${record.profileLabel ? `<dt>来源</dt><dd>本机连接「${escapeHtml(record.profileLabel)}」</dd>` : ''}
+  ${record.probe ? `<dt>探测</dt><dd class="warn">连不上（${escapeHtml(record.probe.code)}）：${escapeHtml(record.probe.message)}</dd>` : ''}
   <dt>用途</dt><dd>${escapeHtml(record.purpose || '未填写')}</dd>
   <dt>语句类型</dt><dd>${escapeHtml((record.keyword || '').toUpperCase())} · ${kindLabel(record.kind)}</dd>
   <dt>确认单</dt><dd><code>${escapeHtml(record.id)}</code></dd>

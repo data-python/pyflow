@@ -580,7 +580,7 @@ db.close()
       await decide(first.confirmUrl, 'approve')
       const done = await tool.sqlfill_exec_confirm({ profile: '本机验证库', sql: 'SELECT 1', confirmId: first.confirmId })
       expect(done.ok).toBe(true)
-      expect(runner.run.mock.calls[0][0].connection).toMatchObject({ user: 'deploy', password: 'local-pass' })
+      expect(runner.run.mock.calls.at(-1)[0].connection).toMatchObject({ user: 'deploy', password: 'local-pass' })
     })
   })
 
@@ -612,5 +612,67 @@ db.close()
       const out = await tool.sqlfill_exec_confirm({ profile: '本机验证库', sql: 'SELECT 1', confirmId: first.confirmId })
       expect(out.code).toBe('CONFIRM_MISMATCH')
     })
+  })
+
+  it('profile 连不上时首次调用就标出来，确认页也提醒', async () => {
+    const home = makeProfileHome()
+    const runner = { run: vi.fn(async () => ({ ok: false, code: 'CONNECT_FAILED', message: '连不上 127.0.0.1:3306' })) }
+    const tool = makeTool({ runner })
+
+    await withHome(home, async () => {
+      const first = await tool.sqlfill_exec_confirm({ profile: '本机验证库', sql: 'SELECT 1' })
+      expect(first.code).toBe('NEED_CONFIRM')
+      expect(first.reachable).toBe(false)
+      expect(first.probe.code).toBe('CONNECT_FAILED')
+
+      const page = await getPage(first.confirmUrl)
+      expect(page.html).toContain('连不上（CONNECT_FAILED）')
+      expect(page.html).not.toContain('local-pass')
+    })
+  })
+
+  it('探测结果按 profile 缓存，短时间内不重复连库', async () => {
+    const home = makeProfileHome()
+    const runner = readRunner()
+    const tool = makeTool({ runner })
+
+    await withHome(home, async () => {
+      await tool.sqlfill_exec_confirm({ profile: '本机验证库', sql: 'SELECT 1' })
+      await tool.sqlfill_exec_confirm({ profile: '本机验证库', sql: 'SELECT 2' })
+      expect(runner.run).toHaveBeenCalledTimes(1)
+    })
+  })
+
+  it('关闭探测时 profile 路径不多连一次', async () => {
+    const home = makeProfileHome()
+    const runner = readRunner()
+    const tool = makeTool({ runner, probeProfiles: false })
+
+    await withHome(home, async () => {
+      const first = await tool.sqlfill_exec_confirm({ profile: '本机验证库', sql: 'SELECT 1' })
+      expect(first.reachable).toBeUndefined()
+      expect(runner.run).not.toHaveBeenCalled()
+    })
+  })
+
+  it('建连超时报「连库超时」，不能说成「查询超过 30 秒」', async () => {
+    mysqlStub.factory = () => {
+      throw Object.assign(new Error('connect ETIMEDOUT 82.156.212.243:3306'), { code: 'ETIMEDOUT' })
+    }
+    const result = await defaultRun({ connection, sql: 'SELECT 1', kind: 'read' })
+    expect(result.ok).toBe(false)
+    expect(result.code).toBe('TIMEOUT')
+    expect(result.message).toContain('连库超时')
+    expect(result.message).toContain(`${connection.host}:${connection.port}`)
+    expect(result.message).not.toContain('查询超过')
+  })
+
+  it('服务端掐断的查询超时仍说「查询超过 30 秒」', async () => {
+    mysqlStub.factory = () => {
+      throw Object.assign(new Error('Query execution was interrupted'), { code: 'ER_QUERY_TIMEOUT' })
+    }
+    const result = await defaultRun({ connection, sql: 'SELECT SLEEP(35)', kind: 'read' })
+    expect(result.code).toBe('TIMEOUT')
+    expect(result.message).toBe('查询超过 30 秒，已被终止')
   })
 })

@@ -344,6 +344,28 @@ profile 复用能跑，是因为 MCP 和桌面读同一个 `~/.pyflow`；但这�
 
 测试：`settings-page.test.js` 断言切换后广播事件；`app.test.js` 用带 `onMounted` 计数的探针页断言重挂载（1→2）；`assistant-chat.test.js` 断言切换后旧回答消失、欢迎语回来、状态被重读。
 
+## 已落地（第十一步：profile 探测）
+
+`mysql_conns` 里留着指向已关机器的旧配置时，用户要等点完批准、真跑一次才知道连不上。改成建确认单时就探一次：
+
+- `probeProfile(runner, connection)` 复用 `defaultRun` 跑 `SELECT 1`，错误码与真实执行完全一致（`AUTH_FAILED` / `CONNECT_FAILED` / `TIMEOUT`），
+  不另外写一套建连逻辑。
+- 只在 `profile` 路径探测，直连 `connection` 不探——用户刚填的地址，多等一次没意义。
+- 结果按 profile id 缓存 60 秒（`probeTtlMs`），死配置不会每次调用都等满 5 秒；`probeProfiles: false` 可整体关掉。
+- 连不上时首次返回体带 `reachable: false` + `probe: { code, message }`，`store.create` 只留这两个字段（不留连接），
+  确认页多一行「连不上（CODE）：原因」红字。连得上就不加任何字段，报文不变。
+
+顺带修了个文案 bug：`ETIMEDOUT` 被统一写成「查询超过 30 秒」，但建连超时也是 `ETIMEDOUT`，
+5 秒没连上会被说成「查询跑了 30 秒」。现在按 `ER_QUERY_TIMEOUT` / `ETIMEDOUT` 分开：前者仍是「查询超过 30 秒，已被终止」，
+后者是「连库超时（5 秒）：host:port」。
+
+真机：死配置「ruoyi-boom 巡检库」首次 5.4 秒返回 `reachable:false` + `TIMEOUT` + 「连库超时（5 秒）：82.156.212.243:3306」，
+确认页红字一致、不含密码；第二次 35ms（缓存命中）；活库「本地验证库」不出现 `reachable` 字段。
+
+插曲：这台机器的 MySQL 起不来了，`ibdata1` 报 `Unable to lock ... error 11 (EAGAIN)`，`fuser` 查不到占用进程——
+是上次异常退出在 `hpvs_fs` 上留下的锁残留。新建 datadir 能正常起，于是换掉旧目录、重建库和 1200 行数据。
+以后再遇到同样报错，直接换 datadir 比查锁快。
+
 ## 能力接入规范（强制）
 
 分层职责，越界就在评审里打回：
