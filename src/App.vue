@@ -38,7 +38,7 @@
     </LayoutSider>
 
     <LayoutContent>
-      <router-view></router-view>
+      <router-view :key="routeKey"></router-view>
     </LayoutContent>
 
     <FloatingDrawer ref="assistantDrawer" title="PyFlow 助手" button-label="打开助手">
@@ -49,8 +49,8 @@
 </template>
 
 <script setup>
-import { ref } from "vue"
-import { useRouter } from 'vue-router';
+import { computed, onBeforeUnmount, onMounted, ref } from "vue"
+import { useRoute, useRouter } from 'vue-router';
 import { IconMoon, IconSun } from '@arco-design/web-vue/es/icon';
 
 import SideItem from "./components/SideItem.vue";
@@ -59,6 +59,18 @@ import AssistantChat from "./components/AssistantChat.vue";
 // Notification.info({ content: `You select ${key}`, showIcon: true });
 import menu from "./menu";
 const router = useRouter();
+const route = useRoute();
+// 配置目录切换后整页重建：页面里缓存的连接、页签、路径都是旧目录的
+const homeEpoch = ref(0)
+const routeKey = computed(() => `${route.fullPath}#${homeEpoch.value}`)
+
+const onHomeChanged = () => {
+  homeEpoch.value += 1
+  assistantDrawer.value?.close()
+}
+
+onMounted(() => window.addEventListener('pyflow:home-changed', onHomeChanged))
+onBeforeUnmount(() => window.removeEventListener('pyflow:home-changed', onHomeChanged))
 
 const isDark = ref(false)
 const collapsed = ref(false)

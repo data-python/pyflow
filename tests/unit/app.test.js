@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
+import { flushPromises } from '@vue/test-utils'
 import { render, screen } from '@testing-library/vue'
+import { defineComponent, h, onMounted } from 'vue'
 import userEvent from '@testing-library/user-event'
 import { createMemoryHistory, createRouter } from 'vue-router'
 import ArcoVue from '@arco-design/web-vue'
@@ -82,5 +84,45 @@ describe('App 外壳', () => {
 
     expect(open).toHaveBeenCalledWith('https://github.com/data-python/pyflow-releases/releases')
     open.mockRestore()
+  })
+})
+
+let probeMounts = 0
+const ProbePage = defineComponent({
+  name: 'ProbePage',
+  setup() {
+    onMounted(() => {
+      probeMounts += 1
+    })
+    return () => h('div', '探针页')
+  },
+})
+
+const makeProbeRouter = async () => {
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: '/', component: { template: '<div>首页内容</div>' } },
+      { path: '/Probe', component: ProbePage },
+    ],
+  })
+  await router.push('/')
+  await router.isReady()
+  return router
+}
+
+describe('App 外壳：配置目录切换', () => {
+  it('切换配置目录后当前页面重新挂载', async () => {
+    probeMounts = 0
+    const router = await makeProbeRouter()
+    render(App, { global: { plugins: [router, [ArcoVue, { componentPrefix: '' }]] } })
+
+    await router.push('/Probe')
+    await flushPromises()
+    expect(probeMounts).toBe(1)
+
+    window.dispatchEvent(new CustomEvent('pyflow:home-changed'))
+    await flushPromises()
+    expect(probeMounts).toBe(2)
   })
 })

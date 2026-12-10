@@ -335,6 +335,14 @@ profile 复用能跑，是因为 MCP 和桌面读同一个 `~/.pyflow`；但这�
 
 边界：MCP 是独立进程，`PYFLOW_HOME` 只能在启动时给，`set_home` 对它是 no-op；桌面切换后要提醒用户同步改 MCP 的启动环境。
 
+切换后的重载：只改变量不够，页面里还留着旧目录的连接、页签、当前文件路径。所以切成功时广播 `pyflow:home-changed`：
+
+- `App.vue` 给 `<router-view>` 挂 `:key="route.fullPath#epoch"`，收到事件 epoch+1，当前页整个重建，`onMounted` 里重新拉数据；
+- 同时关掉助手抽屉，避免用户对着旧目录的会话继续发；
+- `AssistantChat` 收到同一个事件，把 `messages` 退回欢迎语、清空 `wire`（发给后端的原始 tool_calls 历史）、清 `draft`/`loading`/`phase`/`error`，取消进行中的 collect/exec 桥，再重新读一次配置状态。
+
+测试：`settings-page.test.js` 断言切换后广播事件；`app.test.js` 用带 `onMounted` 计数的探针页断言重挂载（1→2）；`assistant-chat.test.js` 断言切换后旧回答消失、欢迎语回来、状态被重读。
+
 ## 能力接入规范（强制）
 
 分层职责，越界就在评审里打回：

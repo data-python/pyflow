@@ -114,4 +114,29 @@ describe('AssistantChat', () => {
       vi.useRealTimers()
     }
   })
+
+  it('切换配置目录后清空对话并重新读状态', async () => {
+    const aiStatus = vi.fn(async () => ({ ok: true, configured: true }))
+    window.pywebview = {
+      api: {
+        aiStatus,
+        aiChat: vi.fn(async () => ({ ok: true, content: '旧目录的回答' })),
+      },
+    }
+
+    const wrapper = mountChat()
+    await flushPromises()
+    await wrapper.get('textarea').setValue('你好')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(wrapper.text()).toContain('旧目录的回答')
+
+    const before = aiStatus.mock.calls.length
+    window.dispatchEvent(new CustomEvent('pyflow:home-changed'))
+    await flushPromises()
+
+    expect(wrapper.text()).not.toContain('旧目录的回答')
+    expect(wrapper.text()).toContain('PyFlow 助手')
+    expect(aiStatus.mock.calls.length).toBeGreaterThan(before)
+  })
 })

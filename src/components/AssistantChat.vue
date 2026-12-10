@@ -168,7 +168,24 @@ const applyCapabilities = (caps) => {
   }
 }
 
+const onHomeChanged = () => {
+  // 换配置目录等于换了整套数据：旧对话里的连接、页签引用全部作废
+  messages.value = [{ role: 'assistant', content: WELCOME }]
+  wire = []
+  draft.value = ''
+  loading.value = false
+  phase.value = ''
+  error.value = ''
+  configError.value = ''
+  collectBridge.cancel()
+  execBridge.cancel()
+  refreshStatus().catch((e) => {
+    configError.value = e?.message || String(e)
+  })
+}
+
 onMounted(async () => {
+  window.addEventListener('pyflow:home-changed', onHomeChanged)
   available.value = await waitApi()
   checking.value = false
   if (!available.value) return
@@ -188,6 +205,7 @@ onMounted(async () => {
 
 onBeforeUnmount(() => {
   window.removeEventListener('pyflow:ai-config-changed', onConfigChanged)
+  window.removeEventListener('pyflow:home-changed', onHomeChanged)
   collectBridge.cancel()
   execBridge.cancel()
 })

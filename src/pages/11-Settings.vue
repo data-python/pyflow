@@ -147,8 +147,8 @@ const switchHome = async () => {
     const result = await getApi()?.homeSet?.(homeForm.path.trim())
     if (!result?.ok) throw new Error(result?.message || '切换失败')
     applyHome(result)
-    notifyChanged()
-    Message.success('已切换；其它页面要刷新后才按新目录读数据')
+    notifyHomeChanged()
+    Message.success('已切到新目录，页面已按新配置重载')
   } catch (error) {
     Message.error(error?.message || String(error))
   } finally {
@@ -163,8 +163,8 @@ const resetHome = async () => {
     const result = await getApi()?.homeReset?.()
     if (!result?.ok) throw new Error(result?.message || '复位失败')
     applyHome(result)
-    notifyChanged()
-    Message.success('已复位到默认目录')
+    notifyHomeChanged()
+    Message.success('已复位到默认目录，页面已按新配置重载')
   } catch (error) {
     Message.error(error?.message || String(error))
   } finally {
@@ -249,6 +249,11 @@ const refresh = async () => {
 
 const notifyChanged = () => {
   window.dispatchEvent(new CustomEvent('pyflow:ai-config-changed'))
+}
+
+// 换目录不是「AI 配置变了」而是「整套数据换了」：外层据此重建路由与助手会话
+const notifyHomeChanged = () => {
+  window.dispatchEvent(new CustomEvent('pyflow:home-changed'))
 }
 
 const formatTime = (timestamp) => {
