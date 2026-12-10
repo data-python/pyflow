@@ -40,29 +40,41 @@
 │  capabilities.py 契约 + pyapp/p<NN>_*.py     │
 │  文件 / SQL / 脚本 / 图像 / 转换 …            │
 └───────────────┬─────────────────────────────┘
-                │ 声明式依赖：manifest.capabilities
+                │ postMessage：manifest.capabilities 声明
 ┌───────────────┴─────────────────────────────┐
-│ 插件（远程，GitHub Pages 托管，独立发版）      │
-│  纯 Web 页面，一个目录一个插件                 │
-│  不直接碰 Python，只能通过壳暴露的能力         │
+│ 插件（远程，GitHub Pages 独立部署）           │
+│  iframe 载入，一个目录一个站                   │
+│  拿不到本机对象，只能求壳代劳                   │
 └─────────────────────────────────────────────┘
 ```
 
-**关键约束：插件永远不直接调用 Python。** 它只能 `window.pyflow.invoke('excelmerge_merge', {...})`，由壳做三件事：查契约里这个能力存不存在、查这个插件有没有声明过要它、查用户有没有授权。少了任何一步，远程页面就等于拿到了本机 shell，这是不能开的口子。
+**关键约束：插件永远不直接调用 Python。** 它跨域跑在 iframe 里，手上只有一个 `postMessage`。壳收到请求先查三件事：能力在不在契约里、这个插件声明过没有、用户授权过没有。少了任何一步，远程页面就等于拿到了本机 shell，这是不能开的口子。
 
-## 三、插件的形态与协议
+选远程而不是打进包，理由就是安装包更新太慢：**插件改一次 push 一次，用户下次打开就是新的；壳半年不动也没关系。**
 
-一个插件就是一个静态目录，托管在 GitHub Pages 上：
+## 三、插件的形态与协议（参照 Coolma）
+
+### 形态：远程站点 + iframe
+
+插件不是装进壳里的目录，而是一个**独立部署在 GitHub Pages 上的静态站**。壳只负责嵌它。
+
+这个模式仓库里已经有先例：`src/pages/94-MdCoolma.vue` 就是一个 iframe 指向 `ui-javascript.github.io/demo-coolma-202205`。Coolma 那边更新，PyFlow 这边一行代码都不用改。插件就按这个来。
+
+托管布局参照 `coolma-all/scripts/build-pages.mjs` 的做法：**一个仓库挂多个站点，每包一个目录，base 设成 `/<包名>/`**。
 
 ```
-plugins/excel-merge/
-├── manifest.json
-├── index.html          # 入口，纯 Web，可以带自己的 Vue/React
-├── assets/…
-└── icon.svg
+data-python/pyflow-plugins（gh-pages）
+├── index.json                  # 市场索引，所有 manifest 的汇总
+├── excel-merge/                # 一个插件一个目录，构建时 base=/${id}/
+│   ├── index.html
+│   └── assets/…
+├── json-format/
+│   ├── index.html
+│   └── assets/…
+└── …
 ```
 
-`manifest.json`：
+每个目录自带 `manifest.json`，壳启动时拉一次 `index.json` 就拿到全部元信息，不用逐个探。
 
 ```json
 {
@@ -70,29 +82,85 @@ plugins/excel-merge/
   "name": "Excel 汇总",
   "version": "1.0.3",
   "description": "多份同模板表纵向接成一张明细，表头不一致整批拒绝",
-  "entry": "index.html",
-  "icon": "icon.svg",
-  "author": "…",
-  "homepage": "https://github.com/…",
-  "capabilities": ["excelmerge_merge"],
-  "permissions": ["fs.read", "fs.write"],
+  "url": "https://data-python.github.io/pyflow-plugins/excel-merge/",
+  "icon": "https://data-python.github.io/pyflow-plugins/excel-merge/icon.svg",
+  "capabilities": ["fs.pickDirectory", "excelmerge_merge"],
+  "permissions": ["fs.read"],
   "minShell": "20261210"
 }
 ```
 
-字段含义：
+### 通信：postMessage 桥
 
-| 字段 | 作用 | 缺失时 |
-| --- | --- | --- |
-| `id` | 全局唯一，收藏与配置靠它索引 | 拒绝加载 |
-| `version` | 插件自己的版本，与壳无关 | 拒绝加载 |
-| `capabilities` | 声明要用哪些壳能力，超出即拒绝 | 视为纯前端插件，一个能力都调不了 |
-| `permissions` | 粗粒度资源声明，给用户看 | 拒绝加载 |
-| `minShell` | 要求的最低壳版本，防止新插件跑在老壳上 | 视为无要求 |
+iframe 跨域，插件拿不到 `window.pyflow`，一切走消息。壳在每个插件的 iframe 里注入一段 bridge（通过 `srcdoc` 外壳页面或首次 `postMessage` 握手），插件侧只有两个 API：
 
-**插件不写 Python。** 它要么纯前端跑完（JSON 转 CSV 这种），要么声明能力让壳去干。这条是刻意设计的：一旦允许插件带 Python，就会出现「插件装进来往本机跑任意代码」的问题，比现在开放得多。
+```js
+// 插件里
+const rows = await pyflow.invoke('excelmerge_merge', { files, sheetName })
+pyflow.log('已合并 12 份')
+```
 
-如果某个需求确实需要新的 Python 能力，走的是「提 PR 到壳里加一个 capability」这条路，而不是插件自带。这是引擎和插件该有的分工。
+```js
+// 壳侧收到的消息
+{ type: 'pyflow:invoke', reqId: 'r-17', capability: 'excelmerge_merge', args: {...} }
+{ type: 'pyflow:log', level: 'info', text: '…' }
+```
+
+壳回：
+
+```js
+{ type: 'pyflow:result', reqId: 'r-17', ok: true, data: {...} }
+{ type: 'pyflow:result', reqId: 'r-17', ok: false, code: 'USER_CANCELLED', message: '用户取消了选择' }
+```
+
+**六条硬规则：**
+
+1. **`event.origin` 必须白名单校验**，只认 `https://data-python.github.io`。不校验等于任何页面都能让壳干活。
+2. **能力必须先在 manifest 里声明**，运行时调一个没声明的直接拒，回 `CAPABILITY_NOT_DECLARED`。
+3. **只允许调 `layer: 'core'` 的能力**，示例带来的能力不开放给外部插件——别人删了示例，插件会悬空。
+4. **`sandbox` 用 `allow-scripts allow-same-origin`**，不给 `allow-top-navigation`、不给 `allow-popups-to-escape-sandbox`。跨域情况下这个组合拿不到壳的 DOM。
+5. **每次调用留痕**：哪个插件、调了哪个能力、参数摘要、结果码，写本地日志，用户能查。
+6. **不传原始文件内容**，传路径或句柄。大文件走 postMessage 会卡死也占内存。
+
+### 文件能力必须由壳代理
+
+这条是架构级约束，决定哪些功能能搬出去、哪些不能：
+
+**iframe 里的 `<input type="file">` 只能拿到 `File` 对象，拿不到真实路径。** 而 PyFlow 一半的功能依赖真实路径——批量重命名要遍历目录、Excel 汇总要读多个文件、PDF 大纲要写回磁盘。
+
+所以文件操作是这样分工的：
+
+```
+插件：我要处理这个目录
+  ↓ pyflow.invoke('fs.pickDirectory')
+壳：弹系统目录选择框，用户选完
+  ↓ 返回 { path: 'D:\\报表\\2026-11' }
+插件：把这个目录下的 xlsx 合并（传路径，不传文件）
+  ↓ pyflow.invoke('excelmerge_merge', { dir, pattern: '*.xlsx' })
+壳：读文件、合并、写结果，返回摘要
+```
+
+插件全程只经手路径字符串，不碰二进制。这样既绕开了 iframe 的文件限制，也把「读哪个目录」这个决定权留在了壳这边（用户点过才算数）。
+
+### 哪些功能能搬、哪些搬不走
+
+| 能做成远程插件 | 理由 |
+| --- | --- |
+| JSON2CSV、文本转换、格式校验 | 输入输出都是字符串，纯计算 |
+| Markdown / JSON 编辑器 | 同上，最多加个下载 |
+| 二维码、编码解码、哈希 | 纯前端库能干 |
+| 翻译、分词、文本过滤 | 调外部 API，网络请求在 iframe 里也能发 |
+| 各类外链入口 | 本来就是个跳转 |
+
+| 搬不走，必须留在壳里 | 理由 |
+| --- | --- |
+| 批量重命名 | 要遍历目录、要原子性、要回滚 |
+| Excel 汇总、PDF 目录 | 要读多个真实文件、要写回磁盘 |
+| Python 执行器 | 直接跑本机代码，不能给远程页面 |
+| 去背景、手写字体 | 依赖本机文件与本地 Python 库 |
+| SQL 参数填充与执行 | 持有数据库凭据，绝不能进 iframe |
+
+结论：**远程插件负责「轻的、纯数据的、经常要改的」；壳负责「重的、碰文件的、碰凭据的」**。这条分界线比技术选型更重要，划错了要么白干，要么开个安全洞。
 
 ## 四、默认精简 + 收藏制
 
@@ -184,20 +252,22 @@ pyapp/
 3. 菜单默认精简 + 收藏制 + 首页快捷入口。
 4. 验收：删 `samples/` 能启动、能打包、MCP 能跑。
 
-**P1：插件契约（本地目录，不联网）**
+**P1：iframe 插件容器（直接远程，不做本地中间态）**
 
-1. 定 `manifest.json` 格式与校验规则。
-2. 壳实现「扫本地插件目录 → 读 manifest → 载入页面」。
-3. 能力路由与权限校验：插件只能调它声明过的 `core` 能力。
-4. 拿一个现有示例改造成插件（建议选纯前端的，比如 JSON 编辑器），验证链路。
-5. 验收：一个不在壳源码里的目录，放进去就能出现在菜单里，并能调一个能力。
+既然要的是「不发版」，就别先做本地目录插件再改远程，那是白做一遍。
 
-**P2：远程与搜索（接 Pages）**
+1. 壳里加一个 `<PluginFrame>`：按 id 打开一个 iframe，`sandbox="allow-scripts allow-same-origin"`，`event.origin` 白名单只认插件站。
+2. 实现 postMessage 双向桥：`pyflow:invoke` / `pyflow:result` / `pyflow:log`，带 `reqId` 配对与超时。
+3. 壳侧能力路由：查契约 → 查 manifest 声明 → 查 `layer === 'core'` → 执行 → 回结果。
+4. 第一个被测插件不用新写，直接拿 `94-MdCoolma` 那个 Coolma 站改造：给它加一段 bridge 脚本，调一次 `fs.pickDirectory`，跑通握手、调用、回传、拒绝四条路径。
+5. 验收：改 Coolma 站的 HTML 推到 Pages，PyFlow 不重新打包就能看到新版。
 
-1. 插件索引 `index.json` 托管到 Pages。
-2. 搜索框接远程索引，命中未安装的显示「可安装」。
-3. 下载 + 本地缓存 + 内容哈希校验。
-4. 验收：改一个插件的 HTML 推到 Pages，老用户刷新即见新版，壳没发版。
+**P2：索引与搜索（把市场接上）**
+
+1. `index.json` 托管到 Pages，汇总所有 manifest。
+2. 搜索框接远程索引，命中未装的显示「可安装」；装了的是「打开」。
+3. 缓存策略：按 `version` + 内容哈希，内容变了就刷。
+4. 验收：在搜索框输入一个新插件名，能装上并打开，全程没动壳。
 
 **P3：开放给别人用**
 
@@ -209,6 +279,8 @@ pyapp/
 ## 十、要认的代价
 
 - **性能**：Web 渲染在大数据量上不如原生，这是选型代价，不在优化范围。但设两条底线：单个插件首屏 < 2s，常驻内存 < 150MB。超了就说明这个插件不该做成 Web。
+- **iframe 的账**：每个 iframe 都是一套独立的 JS 上下文，开三个插件就是三份内存；跨域拿不到父页面 DOM，样式只能各管各的，做不出统一的观感；postMessage 是异步的，插件里没法「同步读一个值」。这些都不是 bug，是这条路本身的成本。
+- **网络**：远程插件意味着断网就没了。壳自带的功能必须能在完全离线时跑，插件是「有网才更好」的那部分，不能反过来。
 - **安全**：远程页面 + 本地能力是高危组合。P1 之前必须先有权限校验和白名单，不能先跑通再补。
 - **iOS / Android**：不在范围内。pywebview 理论上支持 Android，但 PyFlow 的打包链和 Qt 依赖都是桌面思路，碰这块会拖垮主线。
 - **插件质量**：开源市场没有审核，别人装到坏插件是常态。缓解手段是「能力声明可见 + 每次调用有记录」，不是审核。
@@ -223,6 +295,7 @@ pyapp/
 | 文档站（data-python/docs-pyflow） | 已有 |
 | `core/` / `samples/` 分层 | 未做，本文第七节 |
 | 菜单精简 + 收藏 | 未做（`menu.js` 有 `show` 字段，未启用） |
-| 插件协议与加载器 | 未做，本文第三节 |
-| 远程索引与搜索接入 | 未做，本文第五节 |
+| iframe 插件容器 + postMessage 桥 | 未做，本文第三节与 P1 |
+| 远程插件市场（`pyflow-plugins` 仓库） | 未做 |
+| 远程索引与搜索接入 | 未做，本文第五节与 P2 |
 | 裁剪器 / 工具生成器 | 未做 |
