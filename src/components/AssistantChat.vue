@@ -50,29 +50,30 @@
     </form>
 
     <CollectDialog
-      :visible="collectState.visible"
-      :schema="collectState.schema"
-      :defaults="collectState.defaults"
-      :title="collectState.title"
-      @update:visible="onCollectVisible"
-      @confirm="onCollectConfirm"
+      :visible="collectBridge.state.visible"
+      :schema="collectBridge.state.schema"
+      :defaults="collectBridge.state.defaults"
+      :title="collectBridge.state.title"
+      @update:visible="collectBridge.onVisible"
+      @confirm="collectBridge.settle"
     />
 
     <ExecDialog
-      :visible="execState.visible"
-      :sql="execState.sql"
-      :purpose="execState.purpose"
-      @update:visible="onExecVisible"
-      @settle="settleExec"
+      :visible="execBridge.state.visible"
+      :sql="execBridge.state.sql"
+      :purpose="execBridge.state.purpose"
+      @update:visible="execBridge.onVisible"
+      @settle="execBridge.settle"
     />
   </div>
 </template>
 
 <script setup>
-import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import CollectDialog from './CollectDialog.vue'
 import ExecDialog from './ExecDialog.vue'
 import { createCapabilityRuntime } from '../core/capabilityRuntime.js'
+import { createDialogBridge } from '../core/dialogBridge.js'
 import { runCapabilityLoop } from '../core/capabilityAgent.js'
 import { createSqlfillHandlers } from '../core/sqlfillActions.js'
 import { createJson2csvHandlers } from '../core/json2csvActions.js'
@@ -94,11 +95,29 @@ const checking = ref(true)
 const configError = ref('')
 const messagesRef = ref(null)
 
-const collectState = reactive({ visible: false, schema: null, defaults: null, title: '收集参数' })
-let collectResolve = null
+// ---- 弹框：两个弹框共用 dialogBridge（Promise 挂起 + 关掉即取消），组件只负责渲染 ----
+const collectBridge = createDialogBridge({
+  state: { schema: null, defaults: null, title: '收集参数' },
+  onOpen: () => { phase.value = '等待你填写参数…'; scrollToBottom() },
+  onClose: () => { phase.value = '' },
+})
 
-const execState = reactive({ visible: false, sql: '', purpose: '' })
-let execResolve = null
+const execBridge = createDialogBridge({
+  state: { sql: '', purpose: '' },
+  onOpen: () => { phase.value = '等待你确认执行…'; scrollToBottom() },
+  onClose: () => { phase.value = '' },
+})
+
+const askCollect = (payload) => collectBridge.ask({
+  schema: payload.schema,
+  defaults: payload.defaults,
+  title: payload.mode === 'beetlsql' ? '收集参数 · BeetlSQL' : '收集参数 · MyBatis',
+})
+
+const askExec = (payload) => execBridge.ask({
+  sql: String(payload?.sql || ''),
+  purpose: String(payload?.purpose || ''),
+})
 
 const canChat = computed(() => available.value && configured.value)
 
@@ -154,65 +173,12 @@ onMounted(async () => {
 
 onBeforeUnmount(() => {
   window.removeEventListener('pyflow:ai-config-changed', onConfigChanged)
-  settleCollect(null)
-  settleExec(null)
+  collectBridge.cancel()
+  execBridge.cancel()
 })
 
 const openSettings = () => {
   emit('settings')
-}
-
-// ---- 收集弹框：能力要参数时把 Promise 挂起，用户确认或取消后收口 ----
-const askCollect = (payload) =>
-  new Promise((resolve) => {
-    if (collectResolve) settleCollect(null)
-    collectResolve = resolve
-    collectState.schema = payload.schema
-    collectState.defaults = payload.defaults
-    collectState.title = payload.mode === 'beetlsql' ? '收集参数 · BeetlSQL' : '收集参数 · MyBatis'
-    collectState.visible = true
-    phase.value = '等待你填写参数…'
-    scrollToBottom()
-  })
-
-const settleCollect = (answer) => {
-  const resolve = collectResolve
-  collectResolve = null
-  collectState.visible = false
-  phase.value = ''
-  if (resolve) resolve(answer)
-}
-
-const onCollectVisible = (visible) => {
-  if (!visible) settleCollect(null)
-}
-
-const onCollectConfirm = (answer) => {
-  settleCollect(answer)
-}
-
-// ---- 执行弹框：用户选连接、点执行、写语句再确认，关掉弹框才算收口 ----
-const askExec = (payload) =>
-  new Promise((resolve) => {
-    if (execResolve) settleExec(null)
-    execResolve = resolve
-    execState.sql = String(payload?.sql || '')
-    execState.purpose = String(payload?.purpose || '')
-    execState.visible = true
-    phase.value = '等待你确认执行…'
-    scrollToBottom()
-  })
-
-const settleExec = (outcome) => {
-  const resolve = execResolve
-  execResolve = null
-  execState.visible = false
-  phase.value = ''
-  if (resolve) resolve(outcome)
-}
-
-const onExecVisible = (visible) => {
-  if (!visible) settleExec(null)
 }
 
 // ---- 工具事件：把每一步做成一行可读的记录 ----

@@ -129,6 +129,16 @@ Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Setti
 - 测试依赖口径与主依赖一致：前端写精确版本进 `devDependencies`，Python 写 `pyapp/requirements-dev.txt`，不要混进运行依赖。
 - Playwright 的 `baseURL` 保持 `http://localhost:3000`：dev server 监听的是 `localhost`（本机解析到 `::1`），写 `127.0.0.1` 会连不上。
 
+## AI 能力接入（强制）
+
+新增任何「AI 能自己调用的示例能力」，按 `_todo/20261210-capabilities.md` 的「能力接入规范」做，硬性要求：
+
+- 契约只有一处：`pyapp/capabilities.py`。模型看到的能力清单与 `tools` 声明都从它生成，不要在前端或 prompt 里另写一份。
+- 逻辑进 `src/core`，组件只渲染：弹框调用一律走 `createDialogBridge`（`src/core/dialogBridge.js`），危险动作一律走 `createConfirmGate`（`src/core/confirmGate.js`）；禁止在组件里自建 Promise/resolve 变量或“失败自动重发确认”。
+- 有副作用的步骤在 `steps` 里标 `readOnly=false` + `confirm=true`；二次确认必须由后端返回 `needConfirm` 触发、由用户点击完成。
+- 能力名、handler 名、常量名必须一致；`tests/python/test_capabilities.py` 会自动扫 `src/core/*Actions.js` 核对，漂了就红。
+- 每个能力至少三件套：契约与声明、handler 语义、一条界面或 E2E 完整链路。真机（真实 key / 真实 MySQL）用 `tests/python/test_capability_live.py`，靠环境变量开关，默认跳过。
+
 ## 临时试验代码
 
 - 一次性的验证脚本、抓包/截图、临时构建目录统一放仓库根 `_temp/`（已忽略），不要散落在 `src/`、`pyapp/` 里。

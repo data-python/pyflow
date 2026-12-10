@@ -133,6 +133,72 @@
 `tests/e2e/assistant-chat.spec.js`（+1 真浏览器无弹框用例）。
 `tests/python/test_capabilities.py` 的漂移守卫改为扫描 `src/core/*Actions.js`，新增能力时自动纳入核对。
 
+## 能力接入规范（强制）
+
+分层职责，越界就在评审里打回：
+
+| 层 | 文件 | 只做什么 |
+| --- | --- | --- |
+| 契约 | `pyapp/capabilities.py` | 能力 id / 触发 / 步骤 / 可调用工具与参数；不写业务逻辑 |
+| 逻辑 | `src/core/<id>.js` + `src/core/<id>Actions.js` | 纯函数与 handler；不碰 DOM、不写死文案 |
+| 交互 | `src/components/<Xxx>Dialog.vue` | 只渲染 schema/结果，把用户动作转成 bridge/gate 调用 |
+| 回路 | `src/core/capabilityAgent.js` | 模型↔工具多轮与错误收口，不含任何具体能力 |
+| 宿主 | `src/components/AssistantChat.vue` | 注册能力、装配 bridge、展示工具行 |
+
+硬规则：
+
+1. **弹框调用只走 `createDialogBridge`**（`src/core/dialogBridge.js`）。它负责：Promise 挂起、每次打开前重置字段、新请求顶掉旧请求（旧的按取消结算）、关掉即取消。
+   禁止在组件或宿主里再写一套 `resolve` 变量；这类重复正是上两轮踩坑的来源。
+2. **危险动作只走 `createConfirmGate`**（`src/core/confirmGate.js`）。状态机 `idle → running → confirming → running → done`：
+   `probe()` 只探测，`needConfirm` 就停在 `confirming`；必须用户点 `accept()` 才跑 `commit()`。
+   禁止在代码里自动重发确认、禁止把 `confirmWrite:true` 放进第一次请求。
+3. **是否需要二次确认由后端结果决定**，前端只能根据首关键字做提示文案（提示不代表承诺）。
+   handler 还要兜一道：拿到 `needConfirm` 一律报 `NEED_CONFIRM`，不许当成执行成功。
+4. **命名固定**：能力 id 小写；工具名 `snake_case`、`<能力>_<动词>`；handler 文件 `<id>Actions.js`；常量 `<ID>_ACTIONS`；
+   宿主入口 `ask<Xxx>`；测试文件同名 `tests/unit/<名>.test.js`。
+5. **结果收口固定**：handler 返回 `{ ok, content(JSON 字符串), declined? }`；content 必须自限长度并带截断标记
+   （`sqlTruncated` / `csvTruncated` / `rowsOmitted` 这类），不允许把整表整文件倒给模型。
+6. **错误码固定表**（新增要先登记在这里）：
+   `INVALID_INPUT` 入参不合法 · `NO_UI` 当前环境没有对应弹框 · `UI_ERROR` 弹框实现抛错 ·
+   `DECLINED` 用户取消 · `NEED_CONFIRM` 缺二次确认 · `SCAN_FAILED` 模板扫描失败 ·
+   `UNKNOWN_TOOL` 前端没实现该工具 · `HANDLER_ERROR` handler 抛错 · `BAD_HANDLER` handler 返回空 · `INVALID_JSON` 工具参数不是合法 JSON。
+7. **测试三件套**：契约/声明（Python）、handler 语义（Vitest）、完整链路（Vitest 组件级或 Playwright）。
+   契约与前端键名的漂移由 `tests/python/test_capabilities.py` 自动核对，新能力不用再补登记。
+
+## 真机验证（默认跳过，显式开开关）
+
+`tests/python/test_capability_live.py` 打真实 DeepSeek 与真实 MySQL，没有任何凭据时全部 skip：
+
+```
+# 真实模型：验证「模型会不会挑能力、挑的工具名是否合法」
+PYFLOW_LIVE_AI=1 DEEPSEEK_API_KEY=sk-xxx ./pyenv/bin/python -m pytest tests/python/test_capability_live.py -q
+
+# 真实 MySQL：先在 SQL 填充页保存一个连接，再跑
+PYFLOW_LIVE_MYSQL=1 ./pyenv/bin/python -m pytest tests/python/test_capability_live.py -q
+```
+
+Live 用例只做两件事：**只读查询**、**写语句被拦下要确认**（后者在建连之前就返回，绝不会误删数据）。
+真要执行写操作只走桌面端弹框，人点「确认并提交」，测试里不做。
+
+桌面端手工清单（一次跑完）：贴 MyBatis 模板 → 弹收集框填参 → 生成 SQL → 执行查询 → 换热数据执行写语句 → 出现红色确认条 → 点确认 → 看影响行数 → 关掉弹框后助手给出汇总。
+
+## 已落地（第六步：把弹框调用与危险动作抽成可复用地基）
+
+前两步的 `askCollect / settleCollect / onCollectVisible` 和 `askExec / settleExec / onExecVisible` 是同一套逻辑抄了两遍，
+ExecDialog 里“探测→确认→执行”也是手写状态。这轮收敛成两个 core 模块，组件只剩渲染：
+
+- `src/core/dialogBridge.js`：`createDialogBridge({ state, onOpen, onClose })` → `{ state(reactive), ask(payload), settle(value), cancel(), onVisible }`。
+  - 每次 `ask` 先重置字段再写入本次 payload；新请求进来把上一个按 `null` 结算（不会有悬空 await）；
+  - 关掉弹框（`onVisible(false)`）= 取消。
+- `src/core/confirmGate.js`：`createConfirmGate({ probe, commit })` → `{ state, start(), accept(), decline(), reset() }`。
+  - `start()` 走 `probe()`，`needConfirm` 就停在 `confirming`；`accept()` 才走 `commit()`；
+  - `accept()` 在非 `confirming` 状态下直接返回 `null`（从代码层面堵死“替用户确认”）；
+  - `probe/commit` 抛异常收口成 `state.error` 并回 `idle`，不冒到界面。
+- `ExecDialog.vue` 删掉手写状态，改用 gate，`running` 从 gate 派生；`AssistantChat.vue` 删掉两套 resolve 变量，改用两个 bridge。
+
+测试：`tests/unit/dialog-bridge.test.js`（5）、`tests/unit/confirm-gate.test.js`（9）；
+`ExecDialog` 与 `AssistantChat` 的既有用例在重构后不改断言即通过（证明行为等价）。
+
 ## 新增一个能力要改哪些地方（扩展清单）
 
 1. `pyapp/capabilities.py`：给能力加 `actions` 条目（`name` / `step` / `requiresUi` / `description` / `parameters`）。
@@ -141,9 +207,10 @@
    （`test_capabilities.py` 的漂移守卫会扫 `src/core/*Actions.js` 核对，名字打错立刻红）。
 3. 在 `AssistantChat.vue` 的 `createCapabilityRuntime({...})` 里加一行注册。
 4. 需要用户输入的，写一个弹框组件（参考 `CollectDialog.vue` / `ExecDialog.vue`）：
-   弹框自己有 `data-testid`，并把最终结果通过 `settle` 回传给 handler。
+   弹框自己有 `data-testid`，通过 `createDialogBridge` 挂 Promise，把结果 `settle` 回给 handler。
    Arco 弹框默认 z-index 1001，助手抽屉是 2002，弹框必须单独抬到 3000。
-5. 有副作用的步骤在 `steps` 里标 `readOnly=false` + `confirm=True`；前端绝不能「第一次失败就自动重发确认」。
+5. 有副作用的步骤在 `steps` 里标 `readOnly=false` + `confirm=True`，并让弹框走 `createConfirmGate`；
+   前端绝不能「第一次失败就自动重发确认」。
 6. 每个能力至少三件套测试：schema/声明、handler 语义、界面或 E2E 一条完整链路。
 
 ## 未做

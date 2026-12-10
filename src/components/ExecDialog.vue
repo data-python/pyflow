@@ -45,13 +45,13 @@
         <label class="exec-field exec-field--wide"><span>数据库</span><Input v-model="form.database" size="small" placeholder="可留空" :input-attrs="{ 'aria-label': '执行数据库' }" /></label>
       </div>
 
-      <div v-if="pendingConfirm" class="exec-confirm" data-testid="exec-confirm-bar">
+      <div v-if="gate.state.phase === 'confirming'" class="exec-confirm" data-testid="exec-confirm-bar">
         <span>
-          首关键字 {{ pendingConfirm.keyword.toUpperCase() }}：执行后立即提交、无法回滚，确认要执行吗？
+          首关键字 {{ gate.state.keyword.toUpperCase() }}：执行后立即提交、无法回滚，确认要执行吗？
         </span>
         <div class="exec-confirm-actions">
-          <Button size="mini" data-testid="exec-confirm-back" @click="pendingConfirm = null">再想想</Button>
-          <Button size="mini" type="primary" status="danger" data-testid="exec-confirm" @click="run(true)">确认并提交</Button>
+          <Button size="mini" data-testid="exec-confirm-back" @click="gate.decline()">再想想</Button>
+          <Button size="mini" type="primary" status="danger" data-testid="exec-confirm" @click="accept">确认并提交</Button>
         </div>
       </div>
 
@@ -64,7 +64,7 @@
           :loading="running"
           :disabled="running || !props.sql.trim()"
           data-testid="exec-run"
-          @click="run(false)"
+          @click="run"
         >
           执行
         </Button>
@@ -94,6 +94,7 @@
 <script setup>
 import { computed, reactive, ref, watch } from 'vue'
 import { Button, Input, Modal, Option, Select } from '@arco-design/web-vue'
+import { createConfirmGate } from '../core/confirmGate.js'
 
 const props = defineProps({
   visible: { type: Boolean, default: false },
@@ -108,11 +109,16 @@ const profiles = ref([])
 const loadingProfiles = ref(false)
 const selectedId = ref('')
 const keepPassword = ref(false)
-const running = ref(false)
 const done = ref(false)
 const result = ref(null)
-const pendingConfirm = ref(null)
 const form = reactive({ host: '', port: '3306', user: 'root', password: '', database: '' })
+
+// 两段式确认的逻辑放在 core/confirmGate：本组件只负责渲染与把用户动作转成 gate 调用。
+const gate = createConfirmGate({
+  probe: () => apiOf().mysqlExec(payload(false)),
+  commit: () => apiOf().mysqlExec(payload(true)),
+})
+const running = computed(() => gate.state.phase === 'running')
 
 const sqlText = computed(() => String(props.sql || '').trim())
 const sqlPreview = computed(() => {
@@ -184,35 +190,35 @@ const settle = () => {
 
 const close = () => settle()
 
-const run = async (confirmWrite) => {
+const run = async () => {
   if (!sqlText.value || running.value) return
-  pendingConfirm.value = null
-  running.value = true
-  try {
-    const res = await apiOf().mysqlExec(payload(confirmWrite))
-    if (res?.needConfirm) {
-      // 后端只认 confirmWrite=true；这里必须由用户再点一次，绝不自动重发
-      pendingConfirm.value = { keyword: String(res.keyword || '') }
-      result.value = null
-      return
-    }
-    result.value = res
-    done.value = Boolean(res?.ok)
-  } catch (error) {
-    result.value = { ok: false, error: String(error?.message || error) }
+  result.value = null
+  done.value = false
+  await gate.start()
+  applyState()
+}
+
+const accept = async () => {
+  await gate.accept()
+  applyState()
+}
+
+const applyState = () => {
+  if (gate.state.error) {
+    result.value = { ok: false, error: gate.state.error }
     done.value = false
-  } finally {
-    running.value = false
+    return
   }
+  result.value = gate.state.result
+  done.value = Boolean(gate.state.result?.ok)
 }
 
 watch(() => props.visible, async (visible) => {
   if (!visible) return
   hasApi.value = typeof apiOf()?.mysqlExec === 'function'
   result.value = null
-  pendingConfirm.value = null
   done.value = false
-  running.value = false
+  gate.reset()
   keepPassword.value = false
   selectedId.value = ''
   Object.assign(form, { host: '', port: '3306', user: 'root', password: '', database: '' })
