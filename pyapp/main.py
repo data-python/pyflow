@@ -19,7 +19,14 @@ p00_home.from_argv(sys.argv)
 # MCP 服务走 stdio，不能拉 GUI：必须在 import webview / api 之前分流，
 # 否则客户端刚连上就先弹一个窗口，stdout 也会被 GUI 日志污染。
 if '--mcp' in sys.argv:
-    import p30_mcp
+    try:
+        import p30_mcp
+    except ImportError:
+        # Windows 主包为省体积排掉了 mcp 依赖（见 spec/windows.spec 的 excludes），
+        # MCP 走 pyflow-mcp-<版本>.exe。windowed 下 stderr 是 None，不能直接 print。
+        if sys.stderr:
+            sys.stderr.write('这个构建不含 MCP 入口，请用 pyflow-mcp-<版本>.exe\n')
+        sys.exit(2)
     p30_mcp.main()
     sys.exit(0)
 

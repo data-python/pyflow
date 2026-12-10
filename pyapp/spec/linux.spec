@@ -27,11 +27,21 @@ with open(os.path.join(APP_DIR, 'config.py'), encoding='utf-8') as f:
     APP_VERSION = re.search(r'appVersion\s*=\s*["\'](.+?)["\']', f.read()).group(1)
 APP_NAME = 'pyflow-' + APP_VERSION
 
+# 动态 SQL 解析引擎是 ESM（src/pages/sqlDynamic.js），只在前端实时渲染里跑，
+# MCP 侧（--mcp）起 node 子进程复用同一份。目录层级必须原样保留：
+# mcp/bridge/sqlfill.mjs 里写的是 '../../src/core/sqlfill.js'。
+BRIDGE_DATAS = [
+    (os.path.join(ROOT_DIR, 'mcp', 'bridge'), 'mcp/bridge'),
+    (os.path.join(ROOT_DIR, 'src', 'core', 'sqlfill.js'), 'src/core'),
+    (os.path.join(ROOT_DIR, 'src', 'pages', 'sqlFill.js'), 'src/pages'),
+    (os.path.join(ROOT_DIR, 'src', 'pages', 'sqlDynamic.js'), 'src/pages'),
+]
+
 a = Analysis(
     [os.path.join(APP_DIR, 'main.py')],
     pathex=[APP_DIR],
     binaries=[],
-    datas=[(FRONTEND_DIST, 'web'), (LICENSES_DIR, 'LICENSES'), (os.path.join(ROOT_DIR, 'LICENSE'), 'LICENSES')],
+    datas=[(FRONTEND_DIST, 'web'), (LICENSES_DIR, 'LICENSES'), (os.path.join(ROOT_DIR, 'LICENSE'), 'LICENSES')] + BRIDGE_DATAS,
     # pywebview 在 Linux 走 Qt 后端：gtk 需要系统 PyGObject，CI 上装不干净，
     # Qt 一组 wheel 能直接 pip 装进 venv，所以这里只声明 qt。
     # 绑定固定 PySide6（LGPLv3）：PyQt5 是 GPLv3，打进二进制会传染整包。

@@ -24,7 +24,9 @@ a = Analysis(
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
-    excludes=['tkinter', 'matplotlib', 'numpy', 'pandas'],
+    # Windows 有专用的 console 版 MCP 入口（pyapp/spec/mcp.spec），主包排掉 mcp 依赖：
+    # main.py 里那句 import p30_mcp 在 windowed 下根本用不上，留着白占 6MB+。
+    excludes=['tkinter', 'matplotlib', 'numpy', 'pandas', 'p30_mcp', 'mcp'],
     noarchive=False,
 )
 

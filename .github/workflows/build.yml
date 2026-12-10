@@ -186,6 +186,27 @@ jobs:
           if ($out -notmatch '"ok": true') { throw 'MCP 自检失败' }
           if ($out -notmatch 'sqlfill_exec_confirm') { throw 'MCP 工具清单不完整' }
 
+      - name: 冒烟（macOS/Linux，主程序 --mcp 入口）
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          set -euo pipefail
+          # macOS 的 console=False 只是「不开控制台窗口」，不会像 Windows 那样把
+          # sys.stdout 设成 None（PyInstaller 文档里那节标题标着 Windows only），
+          # 所以主二进制带 --mcp 就能当 stdio 服务，不用再塞一个专用二进制。
+          # 这条冒烟就是来钉住这个结论的：真不行这里会红。
+          if [ "${{ runner.os }}" = "macOS" ]; then
+            BIN=$(find build -maxdepth 4 -type f -perm -u+x -path '*Contents/MacOS/*' | head -1)
+          else
+            BIN=$(find build -maxdepth 2 -type f -perm -u+x -name 'pyflow-*' | head -1)
+          fi
+          echo "bin=$BIN"
+          [ -n "$BIN" ] || { echo "没找到主二进制"; exit 1; }
+          OUT=$("$BIN" --mcp --selftest)
+          echo "$OUT"
+          echo "$OUT" | grep -q '"ok": true'
+          echo "$OUT" | grep -q 'sqlfill_exec_confirm'
+
       # 在构建机上直接产出分发件：artifact 上传会丢可执行位和符号链接，
       # 压缩必须在源机上做，不能让下载端重新打。
       - name: 打包分发件（macOS .app → zip）
