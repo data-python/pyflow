@@ -151,6 +151,8 @@
 - `describe_for_model()` 委托 `_describe(caps)`：校验坏样本时也能按「传进来的那份」算 prompt 体积，不维护第二份实现。
 - 新增 `src/core/capabilityRegistry.js`：能力 id → handler 工厂的唯一映射，`buildRuntime(ui)` 按注册表组装运行时；
   `AssistantChat.vue` 不再逐个 import 各能力的 handler，加能力只改「契约 + 注册表」两处。
+- 助手欢迎语改为契约驱动：启动时读 `listCapabilities()` 拼出「我可以帮你：…」，新增能力不用回来改文案；
+  契约拿不到就退回通用欢迎语。
 
 测试增量：
 
@@ -166,6 +168,7 @@
 - `tests/unit/json2csv-actions.test.js`（10）：CSV 超 2400 字截断、语法错误、空数组、无列、`json` 传对象。
 - `tests/unit/capability-runtime.test.js`（7）：真实注册表无重名且 action 全有实现、空运行时一律 `UNKNOWN_TOOL`。
 - `tests/unit/capability-registry.test.js`（4）：键与能力 id 对齐、组装后 action 全覆盖、只给部分 ui 也能跑、ui 透传。
+- `tests/unit/assistant-chat-tools.test.js`（8）：新增欢迎语按契约生成、契约抛错时退回通用文案。
 - `tests/python/test_capabilities.py`（12）：新增注册表双向守卫（契约有而注册表缺、注册表多出都红）。
 - `tests/e2e/assistant-chat.spec.js`（5）：新增「模型调未注册工具只标失败、对话不中断，还能继续追问」。
 

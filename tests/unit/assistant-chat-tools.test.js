@@ -250,3 +250,37 @@ describe('AssistantChat 无弹框能力', () => {
     expect(wrapper.text()).toContain('已转好，可以直接贴进表格。')
   })
 })
+
+describe('AssistantChat 欢迎语来自契约', () => {
+  it('启动时按能力 title 生成欢迎语，新增能力不用改组件', async () => {
+    window.pywebview = {
+      api: {
+        aiStatus: async () => ({ ok: true, configured: true }),
+        aiChat: async () => ({ ok: true, content: 'ok' }),
+        listCapabilities: async () => [
+          { id: 'sqlfill', title: 'SQL 挖空填充' },
+          { id: 'json2csv', title: 'JSON 转 CSV' },
+          { id: 'future', title: '未来能力' },
+        ],
+      },
+    }
+    const wrapper = mountChat()
+    await settle()
+    expect(wrapper.text()).toContain('我可以帮你：SQL 挖空填充、JSON 转 CSV、未来能力。')
+  })
+
+  it('契约拿不到或为空时退回通用欢迎语', async () => {
+    window.pywebview = {
+      api: {
+        aiStatus: async () => ({ ok: true, configured: true }),
+        aiChat: async () => ({ ok: true, content: 'ok' }),
+        listCapabilities: async () => {
+          throw new Error('boom')
+        },
+      },
+    }
+    const wrapper = mountChat()
+    await settle()
+    expect(wrapper.text()).toContain('把模板或数据贴给我')
+  })
+})

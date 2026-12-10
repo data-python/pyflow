@@ -76,7 +76,8 @@ import { createDialogBridge } from '../core/dialogBridge.js'
 import { runCapabilityLoop } from '../core/capabilityAgent.js'
 import { buildRuntime } from '../core/capabilityRegistry.js'
 
-const WELCOME = '你好，我是 PyFlow 助手。可以问我问题，也可以把 MyBatis 模板贴给我生成或执行 SQL，把 JSON 贴给我转成 CSV。'
+// 欢迎语里不写死能力清单：启动时从契约取，新增能力不用回来改文案。
+const WELCOME = '你好，我是 PyFlow 助手。可以问我问题，也可以把模板或数据贴给我，我会调用对应能力处理。'
 
 const emit = defineEmits(['settings'])
 
@@ -156,10 +157,26 @@ const onConfigChanged = () => {
   })
 }
 
+const applyCapabilities = (caps) => {
+  if (!Array.isArray(caps) || !caps.length) return
+  const titles = caps.map((cap) => String(cap?.title || '').trim()).filter(Boolean)
+  if (!titles.length) return
+  // 只在还没开聊时替换欢迎语，避免中途插一条助手消息打断对话
+  const first = messages.value[0]
+  if (messages.value.length === 1 && first.role === 'assistant') {
+    messages.value[0] = { role: 'assistant', content: `你好，我是 PyFlow 助手。我可以帮你：${titles.join('、')}。` }
+  }
+}
+
 onMounted(async () => {
   available.value = await waitApi()
   checking.value = false
   if (!available.value) return
+  try {
+    applyCapabilities(await getApi()?.listCapabilities?.())
+  } catch {
+    // 拿不到契约就退回通用欢迎语，不影响对话
+  }
   try {
     await refreshStatus()
     window.addEventListener('pyflow:ai-config-changed', onConfigChanged)
