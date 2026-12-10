@@ -38,6 +38,8 @@ CAPABILITIES = [
              'note': '只读：返回参数/条件/循环，不连库、不执行、不读文件'},
             {'id': 'render', 'name': '渲染', 'readOnly': True,
              'note': '只读：填参后生成 SQL 文本，不执行'},
+            {'id': 'connect', 'name': '选连接', 'readOnly': True,
+             'note': '只读：列出本机保存的 MySQL 连接元信息，不回显密码、不连库'},
             {'id': 'execute', 'name': '执行', 'readOnly': False, 'confirm': True,
              'note': '连接 MySQL 执行单条 SQL'},
         ],
@@ -165,6 +167,27 @@ CAPABILITIES = [
                         },
                     },
                     'required': ['mode', 'sql'],
+                },
+            },
+            {
+                'name': 'sqlfill_profiles',
+                'step': 'connect',
+                'requiresUi': False,
+                'channels': ['mcp'],
+                'description': (
+                    '列出本机「SQL 填充」里保存的 MySQL 连接，供 sqlfill_exec_confirm 选 profile。'
+                    '每条只给 id、名字、主机、端口、用户、默认库和 ssl 模式，不含密码。'
+                    '不要凭猜测拼 profile 名字：先调这个工具拿 id，再用 id 执行，名字重复时尤其要这样。'
+                    'probe=true 会顺便并发探一次连通性，死连接要等满建连超时，默认不探。'
+                ),
+                'parameters': {
+                    'type': 'object',
+                    'properties': {
+                        'probe': {
+                            'type': 'boolean',
+                            'description': '可选：是否探测连通性（默认 false）；传 true 会并发建连，慢但能提前发现死配置',
+                        },
+                    },
                 },
             },
             {

@@ -5,7 +5,7 @@ import { performance } from 'node:perf_hooks'
 import { cell, classifySql, MAX_ROWS, MAX_SQL_CHARS } from './sql.js'
 import { createConfirmStore } from './store.js'
 import { createConfirmServer } from './server.js'
-import { resolveProfile } from './profiles.js'
+import { listProfiles, resolveProfile } from './profiles.js'
 
 const MAX_SAMPLE_ROWS = 10
 const SUMMARY_CHARS = 2600
@@ -317,6 +317,28 @@ export function createExecTool({
     return { ok: true, connection, profileLabel: '' }
   }
 
+  async function sqlfill_profiles(args = {}) {
+    const wantProbe = args.probe === true
+    const listed = await listProfiles()
+    // 还没存过任何连接时不算错：回空列表，模型据此提示用户去桌面加一条
+    if (!listed.ok) {
+      if (listed.code === 'PROFILE_NOT_FOUND') return { ok: true, count: 0, profiles: [] }
+      return fail(listed.code, listed.message)
+    }
+
+    // 不探的时候是毫秒级；传 probe=true 会并发建连，死连接要等满建连超时
+    const withState = wantProbe
+      ? await Promise.all(listed.profiles.map(async (item) => {
+          const found = await resolveProfile(item.id)
+          if (!found.ok) return { ...item, probe: { code: found.code, message: found.message } }
+          const probe = await cachedProbe(item.id, found.connection)
+          return { ...item, probe: probe && !probe.ok ? { code: probe.code, message: probe.message } : null }
+        }))
+      : listed.profiles
+
+    return { ok: true, count: withState.length, profiles: withState }
+  }
+
   async function sqlfill_exec_confirm(args = {}) {
     const resolved = await resolveConnectionFromArgs(args)
     if (!resolved.ok) return fail(resolved.code, resolved.message, resolved.candidates ? { candidates: resolved.candidates } : {})
@@ -387,5 +409,5 @@ export function createExecTool({
     await server.close()
   }
 
-  return { sqlfill_exec_confirm, close }
+  return { sqlfill_profiles, sqlfill_exec_confirm, close }
 }

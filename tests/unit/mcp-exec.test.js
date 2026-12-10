@@ -675,4 +675,42 @@ db.close()
     expect(result.code).toBe('TIMEOUT')
     expect(result.message).toBe('查询超过 30 秒，已被终止')
   })
+
+  it('sqlfill_profiles 不探测时只回元信息，不建连', async () => {
+    const home = makeProfileHome()
+    const runner = readRunner()
+    const tool = makeTool({ runner })
+
+    await withHome(home, async () => {
+      const listed = await tool.sqlfill_profiles({})
+      expect(listed.ok).toBe(true)
+      expect(listed.count).toBe(1)
+      expect(listed.profiles[0]).toMatchObject({ name: '本机验证库', host: '127.0.0.1', user: 'deploy', database: 'ruoyicloud' })
+      expect(listed.profiles[0].probe).toBeUndefined()
+      expect(JSON.stringify(listed)).not.toContain('local-pass')
+      expect(runner.run).not.toHaveBeenCalled()
+    })
+  })
+
+  it('sqlfill_profiles 传 probe=true 时并发探一遍，死连接标出来', async () => {
+    const home = makeProfileHome()
+    const runner = { run: vi.fn(async () => ({ ok: false, code: 'CONNECT_FAILED', message: '连不上' })) }
+    const tool = makeTool({ runner })
+
+    await withHome(home, async () => {
+      const listed = await tool.sqlfill_profiles({ probe: true })
+      expect(listed.ok).toBe(true)
+      expect(listed.profiles[0].probe).toMatchObject({ code: 'CONNECT_FAILED' })
+      expect(runner.run).toHaveBeenCalledTimes(1)
+    })
+  })
+
+  it('一条连接都没有时回空列表，不当错误', async () => {
+    const home = mkdtempSync(path.join(tmpdir(), 'pyflow-empty-home-'))
+    const tool = makeTool({ runner: readRunner() })
+    await withHome(home, async () => {
+      const listed = await tool.sqlfill_profiles({})
+      expect(listed).toMatchObject({ ok: true, count: 0, profiles: [] })
+    })
+  })
 })

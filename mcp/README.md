@@ -65,6 +65,7 @@ Windows 把 `command` 换成 `node.exe` 的绝对路径，`args` 用仓库绝对
 | --- | --- | --- | --- |
 | `sqlfill_scan` | sqlfill | 是 | 扫描 MyBatis / BeetlSQL 模板，返回参数、条件、循环与稳定 key |
 | `sqlfill_render` | sqlfill | 是 | 按 values / decisions / rows 渲染 SQL，返回 SQL 与假设清单 |
+| `sqlfill_profiles` | sqlfill | 是 | 列出本机保存的连接（id / 名字 / host / user / 库 / ssl 模式），不含密码；`probe=true` 时并发探测 |
 | `sqlfill_exec_confirm` | sqlfill | 否 | 两阶段显式确认后执行单条 SQL；第一次只返回确认页，不连库；可传 `profile` 复用本机连接 |
 | `json2csv_convert` | json2csv | 是 | JSON 对象数组转 CSV，超长截断并标 `csvTruncated` |
 
@@ -78,6 +79,7 @@ Windows 把 `command` 换成 `node.exe` 的绝对路径，`args` 用仓库绝对
 工具的参数 schema 直接来自契约；`inputSchema` 就是 action 的 `parameters`。MCP `annotations` 由 step 的 `readOnly` 推导：
 
 - 扫描/渲染/CSV：`readOnlyHint: true`、`destructiveHint: false`
+- `sqlfill_profiles`：`readOnlyHint: true`、`destructiveHint: false`（只读，`probe` 会建连但只跑 `SELECT 1`）
 - `sqlfill_exec_confirm`：`readOnlyHint: false`、`destructiveHint: true`（可能写库）
 - `openWorldHint: false`：除用户明确给出的 MySQL 与本地确认页外，不访问其他网络资源
 
@@ -133,6 +135,20 @@ Windows 把 `command` 换成 `node.exe` 的绝对路径，`args` 用仓库绝对
 **确认 URL 会进入调用方 agent 的上下文，恶意或被注入的 agent 理论上可以自己打开并点批准。**
 确认页只监听 `127.0.0.1`，所以 **MCP 服务进程和用户浏览器必须在同一台机器**；如果把 MCP 跑在容器或远端，需要自己做端口转发，
 或者改用不依赖本地页面的确认通道。需要强隔离时改用 MCP URL elicitation（URL 不进入模型上下文），或让用户在独立设备上确认。
+
+### sqlfill_profiles
+
+执行前先问「有哪些连接可选」，不要凭猜测拼 profile 名字——同名或改过名的直接撞 `PROFILE_AMBIGUOUS` / `PROFILE_NOT_FOUND`。
+
+```json
+{ "name": "sqlfill_profiles", "arguments": {} }
+```
+
+返回 `{ ok, count, profiles: [{ id, name, host, port, user, database, sslMode }] }`，**没有密码字段**。
+
+- 一条都没存过时回 `count: 0`，不是错误——据此提示用户去桌面「SQL 填充」页加一条。
+- `probe: true` 会并发探一遍，每条多一个 `probe` 字段（只在不通时出现 `{ code, message }`）。
+  不探是几十毫秒，探了要等最慢那条的建连超时（死的远端一般 5 秒），日常调用别开。
 
 ### 复用本机连接（profile）
 

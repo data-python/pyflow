@@ -366,6 +366,23 @@ profile 复用能跑，是因为 MCP 和桌面读同一个 `~/.pyflow`；但这�
 是上次异常退出在 `hpvs_fs` 上留下的锁残留。新建 datadir 能正常起，于是换掉旧目录、重建库和 1200 行数据。
 以后再遇到同样报错，直接换 datadir 比查锁快。
 
+## 已落地（第十二步：让模型自己看有哪些连接）
+
+前一步只是「瞎猜名字时能提前发现连不上」，猜错名字本身还是白跑。补一个只读工具 `sqlfill_profiles`：
+
+- 契约新增 step `connect`（只读）与 action `sqlfill_profiles`（`channels=['mcp']`、`requiresUi=False`），
+  MCP 工具从 4 个变 5 个；`action_names('mcp')` 顺序为 scan / render / profiles / exec_confirm / json2csv。
+- 返回 `{ ok, count, profiles: [{ id, name, host, port, user, database, sslMode }] }`，**没有密码字段**，
+  从 `listProfiles()` 直接取，不碰解密路径。
+- 一条都没存过时 `PROFILE_NOT_FOUND` 降级成 `count: 0` 的空列表——首次使用不算错误。
+- `probe: true` 才并发探（复用 `cachedProbe`，命中 60 秒缓存）；不传就是几十毫秒的纯读。
+  探测结果只在不通时出现 `probe: { code, message }`，通了不加字段。
+
+真机：两条连接时纯读 45ms；`probe=true` 5.7 秒，死配置标 `TIMEOUT`、活库 `probe: null`。
+
+测试：`test_capabilities.py` 三处清单断言更新（steps / actions / action_names）；`mcp-pyflow.test.js` 工具清单加一项；
+`mcp-exec.test.js` +3（纯读不建连、probe 并发探测、空列表不报错）。
+
 ## 能力接入规范（强制）
 
 分层职责，越界就在评审里打回：

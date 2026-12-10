@@ -70,6 +70,10 @@ export function createMcpHandlers({ execTool = createExecTool() } = {}) {
       }
     },
 
+    async sqlfill_profiles(args = {}) {
+      return execTool.sqlfill_profiles(args)
+    },
+
     async sqlfill_exec_confirm(args = {}) {
       return execTool.sqlfill_exec_confirm(args)
     },

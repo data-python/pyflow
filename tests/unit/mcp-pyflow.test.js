@@ -176,7 +176,7 @@ describe('通用 MCP stdio 入口', () => {
     await client.connect(transport)
     try {
       const tools = await client.listTools()
-      expect(tools.tools.map((tool) => tool.name)).toEqual(['sqlfill_scan', 'sqlfill_render', 'sqlfill_exec_confirm', 'json2csv_convert'])
+      expect(tools.tools.map((tool) => tool.name)).toEqual(['sqlfill_scan', 'sqlfill_render', 'sqlfill_profiles', 'sqlfill_exec_confirm', 'json2csv_convert'])
     } finally {
       await client.close()
     }
