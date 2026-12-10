@@ -518,3 +518,25 @@ PYFLOW_LIVE_AI=1 PYFLOW_LIVE_MYSQL=1 PYFLOW_DEEPSEEK_KEY="$KEY" \
 测试：`test_home.py` 15 条（新增 5 条指针）、`mcp-profiles.test.js` 17 条（新增 4 条）、`settings-page.test.js` 6 条（新增 1 条）。
 
 代价（已知）：指针是全局单值，同时跑多套配置会互相覆盖。要并行就在 `PYFLOW_HOME` 里显式指定，环境变量优先于指针。
+
+## 第十四步：Windows DPAPI 主密钥（未真机验证）
+
+原来 Windows 上 `readMasterKey` 见到 `DPAPI1\n` 一律报 `PROFILE_UNREADABLE`，等于 Windows 用户存了连接也用不上。
+
+现在 `win32` 下调 `powershell.exe` 执行 `ProtectedData.Unprotect(blob, entropy, 'CurrentUser')`，entropy 与桌面 `p11_ai_settings.py` 的 `pyflow-settings-key-v1` 一致。结果按密文 sha256 缓存（解一次约几百毫秒，不能每次查连接都起进程）。
+
+- 注入点：`readMasterKey(home, { dpapi })`，测试用替身覆盖，不依赖真实 Windows。
+- 失败（PowerShell 缺失、权限拒绝、跨用户）仍回 `PROFILE_UNREADABLE`，不降级成明文。
+- 非 win32 保持原行为，Linux 上拿到 Windows 的 `settings.key` 依旧报错。
+
+**注意**：这条路径没有 Windows 真机验证，只验了分发逻辑（注入 32 字节成功、16 字节报错、抛错降级、第二次命中缓存）。
+
+## 第十五步：桌面执行确认复核（结论：不需要改）
+
+上一轮我把「桌面端没有确认环节」当成缺口，核查后发现判断错了：
+
+- `src/core/sqlfillActions.js` 的 `sqlfill_exec` 先 `ui.askExec()` 弹 `ExecDialog`，用户取消回 `DECLINED`，不执行。
+- `ExecDialog` 里写语句（`isWrite`）还要过一道 `gate`：「首关键字 X：执行后立即提交、无法回滚，确认要执行吗？」，再点红按钮才提交。
+- 没有弹框的环境（浏览器预览）直接回 `NO_UI`；弹框实现没走二次确认时回 `NEED_CONFIRM`，两者都不会让模型以为跑过了。
+
+也就是说桌面侧的确认只多不少，只是形态是内嵌弹框而不是浏览器确认页。**不改成 confirmId 状态机**：桌面进程是 Python、MCP 确认单在 Node，两边 store 不共享，硬统一要么起子进程要么在 Python 重写一遍 TTL/指纹，换来的只是形式一致，还会丢掉「不跳浏览器」的体验。

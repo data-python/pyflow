@@ -72,6 +72,59 @@ describe('本机连接复用：主密钥', () => {
     expect(result.message).toContain('DPAPI')
   })
 
+  it('Windows 上手上有 DPAPI 能力时能解出主密钥', () => {
+    const home = mkdtempSync(path.join(tmpdir(), 'pyflow-home-'))
+    homes.push(home)
+    writeFileSync(path.join(home, 'settings.key'), Buffer.concat([Buffer.from('DPAPI1\n'), Buffer.alloc(80, 3)]))
+    const seen = []
+    const result = readMasterKey(home, {
+      dpapi: (blob) => {
+        seen.push(blob.length)
+        return Buffer.alloc(32, 11)
+      },
+    })
+    expect(result.ok).toBe(true)
+    expect(result.key.length).toBe(32)
+    expect(seen).toEqual([80])
+  })
+
+  it('DPAPI 解出来的长度不对时报错', () => {
+    const home = mkdtempSync(path.join(tmpdir(), 'pyflow-home-'))
+    homes.push(home)
+    writeFileSync(path.join(home, 'settings.key'), Buffer.concat([Buffer.from('DPAPI1\n'), Buffer.alloc(64, 4)]))
+    const result = readMasterKey(home, { dpapi: () => Buffer.alloc(16, 1) })
+    expect(result.code).toBe('PROFILE_UNREADABLE')
+    expect(result.message).toContain('长度')
+  })
+
+  it('DPAPI 解密抛错时降级成明确报错，不抛出', () => {
+    const home = mkdtempSync(path.join(tmpdir(), 'pyflow-home-'))
+    homes.push(home)
+    writeFileSync(path.join(home, 'settings.key'), Buffer.concat([Buffer.from('DPAPI1\n'), Buffer.alloc(72, 6)]))
+    const result = readMasterKey(home, {
+      dpapi: () => {
+        throw new Error('ProtectedData 拒绝访问')
+      },
+    })
+    expect(result.ok).toBe(false)
+    expect(result.code).toBe('PROFILE_UNREADABLE')
+    expect(result.message).toContain('DPAPI')
+  })
+
+  it('解出来的密钥会缓存，同一个密文不再起第二次进程', () => {
+    const home = mkdtempSync(path.join(tmpdir(), 'pyflow-home-'))
+    homes.push(home)
+    writeFileSync(path.join(home, 'settings.key'), Buffer.concat([Buffer.from('DPAPI1\n'), Buffer.alloc(56, 8)]))
+    let calls = 0
+    const dpapi = () => {
+      calls += 1
+      return Buffer.alloc(32, 2)
+    }
+    expect(readMasterKey(home, { dpapi }).ok).toBe(true)
+    expect(readMasterKey(home, { dpapi }).ok).toBe(true)
+    expect(calls).toBe(1)
+  })
+
   it('密钥长度不对时报错', () => {
     const home = mkdtempSync(path.join(tmpdir(), 'pyflow-home-'))
     homes.push(home)

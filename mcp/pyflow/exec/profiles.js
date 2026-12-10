@@ -1,7 +1,8 @@
 // 复用桌面端「SQL 填充」页保存的 MySQL 连接：读 ~/.pyflow/sqlfill.sqlite3，
 // 用同一把主密钥（~/.pyflow/settings.key）解出密码。只读打开，不写回、不外传。
 
-import { createDecipheriv } from 'node:crypto'
+import { createDecipheriv, createHash } from 'node:crypto'
+import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { homedir } from 'node:os'
@@ -10,6 +11,8 @@ import path from 'node:path'
 // 与 pyapp/p11_ai_settings.py 保持一致
 const AAD = Buffer.from('pyflow.ai.settings.v1')
 const KEY_FILE = 'settings.key'
+// 与 pyapp/p11_ai_settings.py 的 DPAPI entropy 保持一致，少一字节都解不开
+const DPAPI_ENTROPY = 'pyflow-settings-key-v1'
 const DB_FILE = 'sqlfill.sqlite3'
 const TABLE = 'mysql_conns'
 // node:sqlite 是 Node 内置模块，用 createRequire 拿，避免被 Vite/Vitest 当依赖内联
@@ -41,7 +44,33 @@ function unreadable(message) {
   return { ok: false, code: 'PROFILE_UNREADABLE', message }
 }
 
-export function readMasterKey(home = pyflowHome()) {
+// DPAPI 解一次要起一个 PowerShell，按密文摘要缓存，别每次查连接都等半秒
+const dpapiCache = new Map()
+
+function dpapiScript(payload) {
+  return [
+    `$entropy = [Text.Encoding]::UTF8.GetBytes('${DPAPI_ENTROPY}')`,
+    `$blob = [Convert]::FromBase64String('${payload}')`,
+    "$plain = [Security.Cryptography.ProtectedData]::Unprotect($blob, $entropy, 'CurrentUser')",
+    '[Convert]::ToBase64String($plain)',
+  ].join('; ')
+}
+
+// Windows 上主密钥是 CryptProtectData 保护的，只有同一个用户能解。
+// 桌面用 ctypes 调 crypt32，这里借 PowerShell 走同一个 API，不再需要桌面先导出明文。
+function unprotectViaPowerShell(blob) {
+  if (process.platform !== 'win32') return null
+  const output = execFileSync(
+    'powershell.exe',
+    ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', dpapiScript(blob.toString('base64'))],
+    { encoding: 'utf8', timeout: 15000, windowsHide: true },
+  )
+  const text = String(output || '').trim()
+  if (!text) return null
+  return Buffer.from(text, 'base64')
+}
+
+export function readMasterKey(home = pyflowHome(), options = {}) {
   const file = path.join(home, KEY_FILE)
   if (!existsSync(file)) return unreadable('本机没有 settings.key，读不到连接密码')
 
@@ -57,8 +86,24 @@ export function readMasterKey(home = pyflowHome()) {
     return { ok: true, key: raw }
   }
   if (blob.subarray(0, 7).toString('latin1') === 'DPAPI1\n') {
-    // Windows 下主密钥由 DPAPI 保护，只有桌面进程能解
-    return unreadable('Windows 主密钥受 DPAPI 保护，MCP 解不开；请直接传 connection')
+    const sealed = blob.subarray(7)
+    const digest = createHash('sha256').update(sealed).digest('hex')
+    const cached = dpapiCache.get(digest)
+    if (cached) return { ok: true, key: cached }
+
+    const unprotect = options.dpapi || unprotectViaPowerShell
+    let key = null
+    try {
+      key = unprotect(sealed)
+    } catch {
+      key = null
+    }
+    if (!key) {
+      return unreadable('Windows 主密钥受 DPAPI 保护，只有同一个 Windows 用户能解；解不开就改传 connection')
+    }
+    if (key.length !== 32) return unreadable('本机主密钥长度不对')
+    dpapiCache.set(digest, key)
+    return { ok: true, key }
   }
   return unreadable('本机主密钥格式无法识别')
 }

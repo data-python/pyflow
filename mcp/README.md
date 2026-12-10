@@ -172,8 +172,10 @@ Windows 把 `command` 换成 `node.exe` 的绝对路径，`args` 用仓库绝对
 - **只读打开**连接库，不写、不回填、不缓存；密码解出来只进本次建连参数，确认页和返回值里都没有。
 - `profile` 与 `connection` 互斥，同时给回 `INVALID_CONNECTION`；`profile` 先按 id 精确匹配，再按名字匹配。
 - 同名多条回 `PROFILE_AMBIGUOUS` 并在 `candidates` 里列出 id/host，调用方改用 id 重试。
-- **Windows 不可用**：主密钥被 DPAPI 绑定当前用户，Node 解不开，固定回 `PROFILE_UNREADABLE`，请在 Windows 上改传 `connection`。
-  同理，桌面换过主密钥（重装、删 `settings.key`）后旧密文也解不开，报同一个码，不做静默降级。
+- **Windows**：主密钥是 `DPAPI1\n` + `CryptProtectData` 的结果，entropy 为 `pyflow-settings-key-v1`。
+  MCP 在 `win32` 上调 `powershell.exe` 走 `ProtectedData.Unprotect`（同一个 API、同一个当前用户），解出 32 字节主密钥后按密文摘要缓存，不会每次查连接都起进程。
+  起不来、被拒绝、或不是同一个 Windows 用户时回 `PROFILE_UNREADABLE`，不做静默降级。**这条路径只在单测里用注入替身验过，没有 Windows 真机跑过。**
+- 桌面换过主密钥（重装、删 `settings.key`）后旧密文也解不开，报 `PROFILE_UNREADABLE`。
 - ssl 三档与桌面一致：`auto` 不带 ssl 参数；`require` 走 `{ rejectUnauthorized: false }`；`verify` 走 `{ ca, rejectUnauthorized: true }`，缺 `ssl_ca` 直接报错，不退回明文。
 - 确认单指纹包含 `sslMode` 与 ssl 配置的 sha256，连接被改动（换库、换账号、改密码、改 ssl）后旧确认单会 `CONFIRM_MISMATCH` 作废。
 - **首次调用会先探一下**：用 `SELECT 1` 走一遍真实建连（错误码与执行时一致），连不上就在返回体带
@@ -202,7 +204,7 @@ MCP 层：
 | `INVALID_CONNECTION` | 连接字段缺失、端口越界、类型不对，或 `profile` 与 `connection` 同时给 |
 | `PROFILE_NOT_FOUND` | `profile` 的本机连接不存在，或连接库里没有 `mysql_conns` 表 |
 | `PROFILE_AMBIGUOUS` | 同名的本机连接不止一条，`candidates` 里给出 id，改用 id 重试 |
-| `PROFILE_UNREADABLE` | 主密钥读不到/长度不对/是 DPAPI（Windows），或密文被换过密钥解不开 |
+| `PROFILE_UNREADABLE` | 主密钥读不到、长度不对、DPAPI 解不开（非 Windows 或换过用户），或密文被换过密钥解不开 |
 | `SQL_TOO_LARGE` | SQL 超过 200000 字符 |
 | `MULTI_STATEMENT` | 一次传了多条语句 |
 | `NEED_CONFIRM` | 已生成确认页，等用户批准；不是失败，带 `confirmId` 再调 |
