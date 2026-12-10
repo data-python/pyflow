@@ -138,7 +138,7 @@ def WebViewApp():
         args=(window, api),
         debug=DEBUG,
         http_server=True,   # 本地静态资源走内置 http server，避免 file:// 限制
-        # 站点数据（cookie / localStorage / 缓存）固定放 ~/.pyflow/webview：
+        # 站点数据（cookie / localStorage / 缓存）默认放 <配置目录>/webview（见 p00_home）：
         # 不传时 Windows 落 %APPDATA%\pywebview、Linux 落 ~/.pywebview，都是公用的，
         # 「清除站点数据」一删就会误伤别的 pywebview 应用。macOS 不认这个参数，
         # 但它的 clear_cookies 会清全部站点数据类型。

@@ -25,7 +25,11 @@ import time
 import uuid
 from contextlib import closing
 
-DB_PATH = os.path.expanduser('~/.pyflow/sqlfill.sqlite3')
+import p00_home
+
+
+def db_path():
+    return p00_home.path('sqlfill.sqlite3')
 
 MAX_ROWS = 500
 MAX_CELL_CHARS = 2000
@@ -59,8 +63,9 @@ class SqlExecError(Exception):
 
 
 def _connect():
-    os.makedirs(os.path.dirname(DB_PATH), exist_ok=True)
-    db = sqlite3.connect(DB_PATH, timeout=5)
+    file = db_path()
+    os.makedirs(os.path.dirname(file), exist_ok=True)
+    db = sqlite3.connect(file, timeout=5)
     db.execute('PRAGMA journal_mode=WAL')
     db.execute('PRAGMA synchronous=NORMAL')
     db.execute('PRAGMA busy_timeout=5000')

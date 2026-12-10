@@ -24,11 +24,17 @@ from urllib.parse import urlparse
 
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
+import p00_home
+
 DEFAULT_BASE = 'https://api.deepseek.com'
 DEFAULT_MODEL = 'deepseek-chat'
 
-DB_PATH = os.path.expanduser('~/.pyflow/settings.sqlite3')
-KEY_PATH = os.path.expanduser('~/.pyflow/settings.key')
+def db_path():
+    return p00_home.path('settings.sqlite3')
+
+
+def key_path():
+    return p00_home.path('settings.key')
 
 MAX_KEY_CHARS = 512
 MAX_BASE_CHARS = 300
@@ -166,7 +172,7 @@ def _unwrap_master_key(blob):
 
 def _master_key():
     '''读取或生成 32 字节主密钥；密钥文件与 SQLite 分开存放。'''
-    path = KEY_PATH
+    path = key_path()
     with KEY_LOCK:
         if os.path.exists(path):
             with open(path, 'rb') as handle:
@@ -230,8 +236,9 @@ def open_secret(value):
 
 
 def _connect():
-    _ensure_dir(DB_PATH)
-    db = sqlite3.connect(DB_PATH, timeout=5)
+    file = db_path()
+    _ensure_dir(file)
+    db = sqlite3.connect(file, timeout=5)
     db.execute('PRAGMA journal_mode=WAL')
     db.execute('PRAGMA synchronous=NORMAL')
     db.execute('PRAGMA busy_timeout=5000')
@@ -257,7 +264,7 @@ def _open_db():
 
 def _harden_db():
     for suffix in ('', '-wal', '-shm'):
-        path = DB_PATH + suffix
+        path = db_path() + suffix
         if os.path.exists(path):
             _harden_file(path)
 

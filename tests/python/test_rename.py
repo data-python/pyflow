@@ -11,7 +11,8 @@ import p91_rename as rename
 @pytest.fixture(autouse=True)
 def isolated_undo_dir(tmp_path_factory, monkeypatch):
     '''每个用例用自己的日志目录，不碰真实 ~/.pyflow，也不污染 tmp_path 里的文件清单'''
-    monkeypatch.setattr(rename, 'UNDO_DIR', str(tmp_path_factory.mktemp('undo')))
+    undo = str(tmp_path_factory.mktemp('undo'))
+    monkeypatch.setattr(rename, 'undo_dir', lambda: undo)
 
 
 def touch(directory, name, content='x'):
@@ -23,7 +24,7 @@ def touch(directory, name, content='x'):
 
 def test_folder_selection_sqlite_roundtrip(tmp_path, monkeypatch):
     database = tmp_path / 'data' / 'rename.sqlite3'
-    monkeypatch.setattr(rename, 'SELECTION_DB', str(database))
+    monkeypatch.setattr(rename, 'selection_db', lambda: str(database))
     assert rename.selection()['folders'] == []
     folder = str(tmp_path / '照片')
     saved = rename.selection({'folders': [folder, folder + os.sep], 'recursive': True, 'include': '*.jpg', 'exclude': '*.tmp'})
@@ -39,7 +40,7 @@ def test_folder_selection_sqlite_roundtrip(tmp_path, monkeypatch):
 
 @pytest.mark.parametrize('payload', [[], 'invalid', 42, {'folders': None}, {'folders': [None]}, {'folders': [' ']}])
 def test_folder_selection_invalid_input_preserves_saved_state(tmp_path, monkeypatch, payload):
-    monkeypatch.setattr(rename, 'SELECTION_DB', str(tmp_path / 'rename.sqlite3'))
+    monkeypatch.setattr(rename, 'selection_db', lambda: str(tmp_path / 'rename.sqlite3'))
     saved = rename.selection({'folders': [str(tmp_path / 'first'), str(tmp_path / 'second')], 'recursive': True})
     assert rename.selection(payload)['ok'] is False
     assert rename.selection() == saved
@@ -48,14 +49,14 @@ def test_folder_selection_invalid_input_preserves_saved_state(tmp_path, monkeypa
 def test_folder_selection_corrupt_database_is_reported_without_overwrite(tmp_path, monkeypatch):
     database = tmp_path / 'rename.sqlite3'
     database.write_bytes(b'not a sqlite database')
-    monkeypatch.setattr(rename, 'SELECTION_DB', str(database))
+    monkeypatch.setattr(rename, 'selection_db', lambda: str(database))
     assert rename.selection()['ok'] is False
     assert rename.selection({'folders': []})['ok'] is False
     assert database.read_bytes() == b'not a sqlite database'
 
 
 def test_folder_selection_connection_error_is_reported(tmp_path, monkeypatch):
-    monkeypatch.setattr(rename, 'SELECTION_DB', str(tmp_path / 'rename.sqlite3'))
+    monkeypatch.setattr(rename, 'selection_db', lambda: str(tmp_path / 'rename.sqlite3'))
     def denied(*args, **kwargs):
         raise sqlite3.OperationalError('database is locked')
     monkeypatch.setattr(rename.sqlite3, 'connect', denied)
@@ -598,7 +599,7 @@ def test_prune_keeps_logs_with_pending_tmp(tmp_path, monkeypatch):
                            'state': 'done', 'entries': []})
     rename._prune_logs()
     assert os.path.exists(rename._log_path('keep'))
-    assert len([n for n in os.listdir(rename.UNDO_DIR) if n.endswith('.json')]) <= 2
+    assert len([n for n in os.listdir(rename.undo_dir()) if n.endswith('.json')]) <= 2
 
 
 def test_dispatch_unknown_action():
@@ -659,7 +660,7 @@ def test_plan_reports_missing_and_directory(tmp_path):
 
 
 def test_corrupted_log_rejected(tmp_path):
-    os.makedirs(rename.UNDO_DIR, exist_ok=True)
+    os.makedirs(rename.undo_dir(), exist_ok=True)
     with open(rename._log_path('broken'), 'w', encoding='utf-8') as fp:
         fp.write('{not json')
     out = rename.dispatch('undo', {'batchId': 'broken'})

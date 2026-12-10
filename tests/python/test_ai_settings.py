@@ -16,8 +16,6 @@ ENV_NAMES = (
 @pytest.fixture(autouse=True)
 def isolated_settings(tmp_path, monkeypatch):
     """每个用例独立数据库和主密钥，不碰开发者真实的 ~/.pyflow。"""
-    monkeypatch.setattr(ai_settings, 'DB_PATH', str(tmp_path / 'settings.sqlite3'))
-    monkeypatch.setattr(ai_settings, 'KEY_PATH', str(tmp_path / 'settings.key'))
     for name in ENV_NAMES:
         monkeypatch.delenv(name, raising=False)
 
@@ -39,13 +37,13 @@ def test_save_encrypts_key_and_status_never_exposes_it():
     assert cfg['key'] == 'sk-local-secret-1234'
     assert cfg['configured'] is True
 
-    with sqlite3.connect(ai_settings.DB_PATH) as db:
+    with sqlite3.connect(ai_settings.db_path()) as db:
         encrypted = db.execute('SELECT api_key FROM ai_settings WHERE id = 1').fetchone()[0]
     assert encrypted.startswith('v1:')
     assert 'sk-local-secret' not in encrypted
 
     for suffix in ('', '-wal', '-shm'):
-        path = ai_settings.DB_PATH + suffix
+        path = ai_settings.db_path() + suffix
         if os.path.exists(path):
             assert b'sk-local-secret' not in open(path, 'rb').read()
 
@@ -72,7 +70,7 @@ def test_blank_key_keeps_existing_and_clear_removes_it():
     assert cleared['ok'] is True
     assert cleared['configured'] is False
     assert cleared['keySource'] == 'none'
-    with sqlite3.connect(ai_settings.DB_PATH) as db:
+    with sqlite3.connect(ai_settings.db_path()) as db:
         assert db.execute('SELECT COUNT(*) FROM ai_settings').fetchone()[0] == 0
 
 
@@ -112,7 +110,7 @@ def test_validation_rejects_bad_base_model_and_key():
 
 def test_corrupt_ciphertext_reports_config_error_instead_of_crashing():
     save_key('sk-valid-1234')
-    with sqlite3.connect(ai_settings.DB_PATH) as db:
+    with sqlite3.connect(ai_settings.db_path()) as db:
         db.execute("UPDATE ai_settings SET api_key = 'v1:broken' WHERE id = 1")
         db.commit()
 
@@ -129,7 +127,7 @@ def test_corrupt_ciphertext_reports_config_error_instead_of_crashing():
 
 def test_master_key_file_is_private():
     save_key()
-    mode = os.stat(ai_settings.KEY_PATH).st_mode & 0o777
+    mode = os.stat(ai_settings.key_path()).st_mode & 0o777
     if os.name == 'posix':
         assert mode == 0o600
 

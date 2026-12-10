@@ -7,13 +7,14 @@ import requests
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 import ai_chat
-import p11_ai_settings as ai_settings
+import p00_home
 
 
 @pytest.fixture(autouse=True)
-def isolated_settings(tmp_path, monkeypatch):
-    monkeypatch.setattr(ai_settings, 'DB_PATH', str(tmp_path / 'settings.sqlite3'))
-    monkeypatch.setattr(ai_settings, 'KEY_PATH', str(tmp_path / 'settings.key'))
+def isolated_settings(tmp_path):
+    p00_home.set_home(str(tmp_path))
+    yield
+    p00_home.reset()
 
 
 def clear_env(monkeypatch):

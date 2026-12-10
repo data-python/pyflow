@@ -62,6 +62,29 @@
         <span v-if="status.updatedAt" class="settings-time">最近保存 {{ formatTime(status.updatedAt) }}</span>
       </div>
     </Card>
+
+    <Card class="settings-card" :bordered="false">
+      <template #title>
+        <div class="settings-title">
+          <span>配置目录</span>
+          <Tag :color="homeSourceColor" size="small">{{ homeSourceText }}</Tag>
+        </div>
+      </template>
+
+      <div class="settings-note">
+        <p>AI key、MySQL 连接、SQL 页签、重命名日志都在这个目录下，换目录就是换一整套配置。</p>
+        <p>MCP 读的是同一份数据：切换后要把它那边的 PYFLOW_HOME 指到同一路径再启动，否则两边各看各的库。</p>
+      </div>
+
+      <div class="home-row">
+        <Input v-model="homeForm.path" placeholder="/home/you/.pyflow" allow-clear :disabled="!available || homeSaving" />
+        <Button type="primary" :loading="homeSaving" :disabled="!available" @click="switchHome">切换</Button>
+        <Button :disabled="!available || homeSaving || homeInfo.source !== 'runtime'" @click="resetHome">复位</Button>
+      </div>
+      <div class="field-hint">
+        当前 {{ homeInfo.path }}；默认 {{ homeInfo.defaultPath }}<template v-if="homeInfo.envPath">，环境变量 {{ homeInfo.envPath }}</template>
+      </div>
+    </Card>
   </div>
 </template>
 
@@ -88,6 +111,66 @@ const available = ref(false)
 const checking = ref(true)
 const saving = ref(false)
 const clearing = ref(false)
+
+const homeInfo = reactive({ path: '', source: 'default', defaultPath: '', envPath: '', writable: true })
+const homeForm = reactive({ path: '' })
+const homeSaving = ref(false)
+
+const HOME_SOURCE = {
+  runtime: { text: '本进程切换', color: 'arcoblue' },
+  env: { text: '环境变量', color: 'orange' },
+  default: { text: '默认位置', color: 'gray' },
+}
+const homeSourceText = computed(() => HOME_SOURCE[homeInfo.source]?.text || '未知')
+const homeSourceColor = computed(() => HOME_SOURCE[homeInfo.source]?.color || 'gray')
+
+const applyHome = (data) => {
+  if (!data || typeof data !== 'object' || !data.ok) return
+  homeInfo.path = data.path || ''
+  homeInfo.source = data.source || 'default'
+  homeInfo.defaultPath = data.defaultPath || ''
+  homeInfo.envPath = data.envPath || ''
+  homeInfo.writable = data.writable !== false
+  homeForm.path = homeInfo.path
+}
+
+const refreshHome = async () => {
+  const data = await getApi()?.homeInfo?.()
+  if (!data?.ok) throw new Error(data?.message || '读取配置目录失败')
+  applyHome(data)
+}
+
+const switchHome = async () => {
+  if (homeSaving.value) return
+  homeSaving.value = true
+  try {
+    const result = await getApi()?.homeSet?.(homeForm.path.trim())
+    if (!result?.ok) throw new Error(result?.message || '切换失败')
+    applyHome(result)
+    notifyChanged()
+    Message.success('已切换；其它页面要刷新后才按新目录读数据')
+  } catch (error) {
+    Message.error(error?.message || String(error))
+  } finally {
+    homeSaving.value = false
+  }
+}
+
+const resetHome = async () => {
+  if (homeSaving.value) return
+  homeSaving.value = true
+  try {
+    const result = await getApi()?.homeReset?.()
+    if (!result?.ok) throw new Error(result?.message || '复位失败')
+    applyHome(result)
+    notifyChanged()
+    Message.success('已复位到默认目录')
+  } catch (error) {
+    Message.error(error?.message || String(error))
+  } finally {
+    homeSaving.value = false
+  }
+}
 
 const configured = computed(() => Boolean(status.configured))
 const statusText = computed(() => {
@@ -237,6 +320,11 @@ onMounted(async () => {
   } catch (error) {
     status.error = error?.message || String(error)
   }
+  try {
+    await refreshHome()
+  } catch {
+    // 老后端没有配置目录接口时静默降级，不影响 AI 设置
+  }
 })
 </script>
 
@@ -295,5 +383,18 @@ onMounted(async () => {
 .settings-time {
   color: var(--color-text-3);
   font-size: 12px;
+}
+
+.home-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  max-width: 620px;
+  margin-top: 8px;
+}
+
+.home-row :deep(.arco-input-wrapper) {
+  flex: 1 1 260px;
 }
 </style>

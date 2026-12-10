@@ -28,6 +28,7 @@ from utils.p93_pdf_outline_utils import gen_pdf_outlines
 from utils.p66_remove_bg_utils import remove_bg
 import ai_chat
 import capabilities
+import p00_home
 import p92_excel_merge as excel_merge
 import p22_mysql_exec as mysql_exec
 import p91_rename as rename
@@ -176,6 +177,17 @@ class API:
 
     def aiChat(self, payload=None):
         return ai_chat.chat(payload or {})
+
+    # ---- 配置根目录（AI key / 连接表 / 页签 / 重命名日志都跟着走）----
+
+    def homeInfo(self):
+        return p00_home.describe()
+
+    def homeSet(self, path=None):
+        return p00_home.switch(path)
+
+    def homeReset(self):
+        return p00_home.describe(reset_override=True)
 
     def listCapabilities(self):
         return capabilities.list_capabilities()

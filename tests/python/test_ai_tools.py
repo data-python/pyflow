@@ -152,8 +152,6 @@ class _Response:
 
 @pytest.fixture()
 def configured(monkeypatch, tmp_path):
-    monkeypatch.setattr(ai_settings, 'DB_PATH', str(tmp_path / 'settings.sqlite3'))
-    monkeypatch.setattr(ai_settings, 'KEY_PATH', str(tmp_path / 'settings.key'))
     ai_settings.save({'apiKey': 'sk-test-1234', 'baseUrl': 'https://api.deepseek.com', 'model': 'deepseek-chat'})
 
 
@@ -323,8 +321,6 @@ def test_network_error_is_mapped(monkeypatch, configured):
 
 
 def test_no_key_reports_config_error(monkeypatch, tmp_path):
-    monkeypatch.setattr(ai_settings, 'DB_PATH', str(tmp_path / 'empty.sqlite3'))
-    monkeypatch.setattr(ai_settings, 'KEY_PATH', str(tmp_path / 'empty.key'))
     monkeypatch.delenv('DEEPSEEK_API_KEY', raising=False)
     monkeypatch.delenv('PYFLOW_DEEPSEEK_KEY', raising=False)
     result = ai_chat.chat({'messages': [{'role': 'user', 'content': '在吗'}]})

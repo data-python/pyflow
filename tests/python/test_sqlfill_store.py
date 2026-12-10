@@ -6,10 +6,6 @@ import pytest
 import p22_sqlfill_store as sqlfill_store
 
 
-@pytest.fixture(autouse=True)
-def isolated_db(tmp_path, monkeypatch):
-    monkeypatch.setattr(sqlfill_store, 'DB_PATH', str(tmp_path / 'sqlfill.sqlite3'))
-
 
 def test_empty_list_and_active_fallback():
     assert sqlfill_store.list_tabs('mybatis') == {'ok': True, 'tabs': [], 'activeId': ''}
@@ -90,6 +86,6 @@ def test_beetl_alias_is_stored_as_beetlsql():
 
 def test_stored_payload_is_json_text():
     tab = sqlfill_store.create_tab('mybatis', '查', {'rawSql': "select '#{id}'"})['tab']
-    with sqlite3.connect(sqlfill_store.DB_PATH) as db:
+    with sqlite3.connect(sqlfill_store.db_path()) as db:
         raw = db.execute('SELECT payload FROM sqlfill_tabs WHERE id = ?', (tab['id'],)).fetchone()[0]
     assert json.loads(raw) == {'rawSql': "select '#{id}'"}

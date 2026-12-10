@@ -311,6 +311,30 @@ element-plus-x 的落点：桌面端聊天里可用 `ElBubble` / `ElBubbleList` 
 `dpkg-deb -x` 解到 `~/.pyflow/mysql`，`--initialize-insecure` 建 `~/.pyflow/mysql-data`，起在 `127.0.0.1:3306`。
 启停脚本 `/home/user/.pyflow/mysql-local.sh start|stop|status`（540 → 现在 700 权限），不再依赖 sudo。
 
+## 已落地（第十步：配置根目录统一）
+
+profile 复用能跑，是因为 MCP 和桌面读同一个 `~/.pyflow`；但这条路径在 Python 侧写了 9 处，全是模块级常量，
+`PYFLOW_HOME` 只有 MCP 认，切了就会两边各读各的库。这轮把它收成唯一出口。
+
+- 新增 `pyapp/p00_home.py`：`home()` / `path()` / `ensure()` / `set_home()` / `reset()` / `source()` / `describe()` / `switch()`。
+  优先级 `set_home` > `PYFLOW_HOME` > `~/.pyflow`，`set_home` 是进程内覆盖，写完立刻生效，不用重启。
+- 改成走 `p00_home` 的模块：`p11_ai_settings`（settings.sqlite3 / settings.key）、`p22_mysql_exec` 与 `p22_sqlfill_store`
+  （同一个 sqlfill.sqlite3，原来两处各写一份常量）、`p91_rename`（rename_undo / rename.sqlite3）、
+  `utils/tinydb_utils`（pyflow_data.json）、`utils/site_data_utils`（webview / .site-data-pending）。
+  常量一律换成函数，调用点取值时才解析——这样运行中切换才真的生效。
+- `site_data_utils` 顺手修掉老问题：`STORAGE_DIR` 认 `PYFLOW_STORAGE_DIR`，`PENDING_FLAG` 却写死，改完会分家；
+  现在两者都从 `home()` 派生，`PYFLOW_STORAGE_DIR` 只覆盖站点目录本身。
+- API：`homeInfo()` / `homeSet(path)` / `homeReset()`。`homeSet` 校验非空、必须绝对路径、能建目录、可写，四项任一不满足报 `INVALID_PATH`，
+  不落半截状态。设置页加「配置目录」卡片，显示来源（默认位置 / 环境变量 / 本进程切换）并可切换、复位。
+- 测试：`tests/python/test_home.py` 9 条——默认路径、`PYFLOW_HOME`、`set_home` 优先级、空串复位、`ensure` 建目录、
+  8 个模块同源、`PYFLOW_STORAGE_DIR` 仍优先、切换后 AI 配置与页签跟着走且互不串。
+  原有 `test_ai_settings` / `test_ai_tools` / `test_mysql_exec` / `test_sqlfill_store` / `test_rename` 改成 conftest 里的
+  autouse `isolated_pyflow_home`，不再逐个 monkeypatch 常量。`tests/unit/settings-page.test.js` 加 3 条（切换、失败提示、老后端无接口）。
+- 真机：切到 `/tmp/pyflow-home-b` 后 AI 配置为空、连接 0 条，写入 key 后 `configured=true`；复位回默认，连接回到 2 条。
+  MCP 带 `PYFLOW_HOME=/tmp/pyflow-home-b` 时报 `PROFILE_NOT_FOUND`，不设变量时正常出确认页——两边确实同源。
+
+边界：MCP 是独立进程，`PYFLOW_HOME` 只能在启动时给，`set_home` 对它是 no-op；桌面切换后要提醒用户同步改 MCP 的启动环境。
+
 ## 能力接入规范（强制）
 
 分层职责，越界就在评审里打回：

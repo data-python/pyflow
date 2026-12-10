@@ -105,4 +105,90 @@ describe('Settings 页面', () => {
       model: 'deepseek-chat',
     })
   })
+
+  it('配置目录：显示来源，切换后把新路径写回界面', async () => {
+    const homeSet = vi.fn(async (path) => ({
+      ok: true,
+      path,
+      source: 'runtime',
+      defaultPath: '/home/u/.pyflow',
+      envPath: '',
+      writable: true,
+    }))
+    window.pywebview = {
+      api: {
+        aiConfigStatus: vi.fn(async () => ({ ok: true, configured: false, keySource: 'none' })),
+        aiConfigSave: vi.fn(),
+        aiConfigClear: vi.fn(),
+        homeInfo: vi.fn(async () => ({
+          ok: true,
+          path: '/home/u/.pyflow',
+          source: 'default',
+          defaultPath: '/home/u/.pyflow',
+          envPath: '',
+          writable: true,
+        })),
+        homeSet,
+        homeReset: vi.fn(),
+      },
+    }
+
+    const wrapper = mountSettings()
+    await flushPromises()
+    expect(wrapper.text()).toContain('默认位置')
+    expect(wrapper.text()).toContain('/home/u/.pyflow')
+
+    await findButton(wrapper, '切换').trigger('click')
+    await flushPromises()
+    expect(homeSet).toHaveBeenCalledWith('/home/u/.pyflow')
+
+    const inputs = wrapper.findAll('input')
+    await inputs[inputs.length - 1].setValue('/data/pyflow-b')
+    await findButton(wrapper, '切换').trigger('click')
+    await flushPromises()
+    expect(homeSet).toHaveBeenLastCalledWith('/data/pyflow-b')
+    expect(wrapper.text()).toContain('本进程切换')
+  })
+
+  it('配置目录：切换失败时提示，不动当前路径', async () => {
+    window.pywebview = {
+      api: {
+        aiConfigStatus: vi.fn(async () => ({ ok: true, configured: false, keySource: 'none' })),
+        aiConfigSave: vi.fn(),
+        aiConfigClear: vi.fn(),
+        homeInfo: vi.fn(async () => ({
+          ok: true,
+          path: '/home/u/.pyflow',
+          source: 'default',
+          defaultPath: '/home/u/.pyflow',
+          envPath: '',
+          writable: true,
+        })),
+        homeSet: vi.fn(async () => ({ ok: false, code: 'INVALID_PATH', message: '必须是绝对路径' })),
+        homeReset: vi.fn(),
+      },
+    }
+
+    const wrapper = mountSettings()
+    await flushPromises()
+    const inputs = wrapper.findAll('input')
+    await inputs[inputs.length - 1].setValue('relative/x')
+    await findButton(wrapper, '切换').trigger('click')
+    await flushPromises()
+    expect(document.body.textContent).toContain('必须是绝对路径')
+    expect(wrapper.text()).toContain('默认位置')
+  })
+
+  it('配置目录：老后端没有 homeInfo 时不报错', async () => {
+    window.pywebview = {
+      api: {
+        aiConfigStatus: vi.fn(async () => ({ ok: true, configured: false, keySource: 'none' })),
+        aiConfigSave: vi.fn(),
+        aiConfigClear: vi.fn(),
+      },
+    }
+    const wrapper = mountSettings()
+    await flushPromises()
+    expect(wrapper.text()).toContain('配置目录')
+  })
 })

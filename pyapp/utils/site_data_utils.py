@@ -19,7 +19,7 @@ Description: 站点数据（cookie / localStorage / IndexedDB / 缓存）的清�
 - cocoa：同样直接调 WKWebsiteDataStore，线程归属未实测，先按「可调」处理，
   真机出问题就把它也挪进 CRASHY_COOKIE_BACKENDS。
 
-目录统一由 main.py 的 webview.start(storage_path=...) 指到 ~/.pyflow/webview：
+目录统一由 main.py 的 webview.start(storage_path=...) 指到 <配置目录>/webview：
 Windows 是 WebView2 的 user data folder，Linux 是 QWebEngineProfile 的持久化目录，
 两头实测都认这个参数（Qt 的 _profile_storage_path 在 start 里才定，不是 import 时）。
 不传时 Windows 落 %APPDATA%\\pywebview、Linux 落 ~/.pywebview，都是所有 pywebview
@@ -32,11 +32,17 @@ import os
 import shutil
 import sys
 
+import p00_home
+
 # 这些后端不能跨线程清 cookie，只做「重启前删目录」
 CRASHY_COOKIE_BACKENDS = ('qt',)
 
-PENDING_FLAG = os.path.join(os.path.expanduser('~'), '.pyflow', '.site-data-pending')
-STORAGE_DIR = os.path.join(os.path.expanduser('~'), '.pyflow', 'webview')
+def pending_flag():
+    return p00_home.path('.site-data-pending')
+
+
+def default_storage_dir():
+    return p00_home.path('webview')
 
 
 def active_backend():
@@ -48,7 +54,7 @@ def active_backend():
 
 def storage_dir():
     '''站点数据目录。显式读环境变量，方便测试与将来换路径'''
-    return os.environ.get('PYFLOW_STORAGE_DIR') or STORAGE_DIR
+    return os.environ.get('PYFLOW_STORAGE_DIR') or default_storage_dir()
 
 
 def _remove(path):
@@ -73,7 +79,7 @@ def clear_site_data(window, target=None, flag=None, backend=None):
     '''
     backend = backend or active_backend()
     target = target or storage_dir()
-    flag = flag or PENDING_FLAG
+    flag = flag or pending_flag()
 
     cookies = 'restart'
     if backend not in CRASHY_COOKIE_BACKENDS:
@@ -99,7 +105,7 @@ def clear_site_data(window, target=None, flag=None, backend=None):
 
 def purge_pending(target=None, flag=None):
     '''启动时清掉上次没删成的目录，返回是否做过清理'''
-    flag = flag or PENDING_FLAG
+    flag = flag or pending_flag()
     if not os.path.exists(flag):
         return False
     if not _remove(target or storage_dir()):

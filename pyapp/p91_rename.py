@@ -8,7 +8,7 @@ Description: 批量重命名（场景私有：同目录改基本名，两阶段�
 - 规则与文件操作全部在这里，前端只提交规则、显示计划；
 - 只改同一目录下的基本名，不移动、不改内容、不跟随符号链接；
 - 执行分两拍：先全部 src→临时名，再临时名→目标名，天然解掉链与环；
-- 执行前写批次日志（~/.pyflow/rename_undo），每步更新，崩溃后能对账恢复；
+- 执行前写批次日志（<配置目录>/rename_undo），每步更新，崩溃后能对账恢复；
 - 目标已存在、批内多对一、源文件在预览后被改，一律拒绝或整组回退，绝不覆盖。
 '''
 
@@ -23,8 +23,14 @@ import unicodedata
 import uuid
 import threading
 
-UNDO_DIR = os.path.expanduser('~/.pyflow/rename_undo')
-SELECTION_DB = os.path.expanduser('~/.pyflow/rename.sqlite3')
+import p00_home
+
+def undo_dir():
+    return p00_home.path('rename_undo')
+
+
+def selection_db():
+    return p00_home.path('rename.sqlite3')
 LOG_KEEP = 20
 
 PLACEHOLDER_RE = re.compile(r'{([^{}]*)}')
@@ -58,8 +64,8 @@ def selection(payload=None):
             state = {'folders': list(unique.values()), 'recursive': bool(payload.get('recursive')),
                      'include': str(payload.get('include') or ''), 'exclude': str(payload.get('exclude') or '')}
         with _selection_lock:
-            os.makedirs(os.path.dirname(SELECTION_DB), exist_ok=True)
-            with closing(sqlite3.connect(SELECTION_DB, timeout=5)) as db, db:
+            os.makedirs(os.path.dirname(selection_db()), exist_ok=True)
+            with closing(sqlite3.connect(selection_db(), timeout=5)) as db, db:
                 db.execute('CREATE TABLE IF NOT EXISTS rename_selection (id INTEGER PRIMARY KEY CHECK(id = 1), state TEXT NOT NULL)')
                 if state is not None:
                     db.execute('INSERT INTO rename_selection VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET state = excluded.state',
@@ -470,11 +476,11 @@ def _public_entries(entries):
 # ---------------------------------------------------------------- 日志
 
 def _log_path(batch_id):
-    return os.path.join(UNDO_DIR, f'{batch_id}.json')
+    return os.path.join(undo_dir(), f'{batch_id}.json')
 
 
 def _write_log(log):
-    os.makedirs(UNDO_DIR, exist_ok=True)
+    os.makedirs(undo_dir(), exist_ok=True)
     path = _log_path(log['id'])
     tmp = f'{path}.tmp'
     data = json.dumps(log, ensure_ascii=False, indent=1)
@@ -491,7 +497,7 @@ def _write_log(log):
 
 def _prune_logs():
     try:
-        files = [os.path.join(UNDO_DIR, name) for name in os.listdir(UNDO_DIR) if name.endswith('.json')]
+        files = [os.path.join(undo_dir(), name) for name in os.listdir(undo_dir()) if name.endswith('.json')]
     except OSError:
         return
     files.sort(key=lambda p: os.path.getmtime(p), reverse=True)
@@ -522,12 +528,12 @@ def _load_log(batch_id):
 
 def batches():
     logs = []
-    if os.path.isdir(UNDO_DIR):
-        for name in os.listdir(UNDO_DIR):
+    if os.path.isdir(undo_dir()):
+        for name in os.listdir(undo_dir()):
             if not name.endswith('.json'):
                 continue
             try:
-                with open(os.path.join(UNDO_DIR, name), encoding='utf-8') as fp:
+                with open(os.path.join(undo_dir(), name), encoding='utf-8') as fp:
                     log = json.load(fp)
             except (OSError, ValueError):
                 continue

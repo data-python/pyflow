@@ -6,16 +6,6 @@ import p11_ai_settings as ai_settings
 import p22_mysql_exec as mysql_exec
 
 
-@pytest.fixture(autouse=True)
-def isolated(tmp_path, monkeypatch):
-    # 连接配置与 AI 设置的主密钥都指到临时目录，别碰真实的 ~/.pyflow
-    monkeypatch.setattr(mysql_exec, 'DB_PATH', str(tmp_path / 'sqlfill.sqlite3'))
-    monkeypatch.setattr(ai_settings, 'DB_PATH', str(tmp_path / 'settings.sqlite3'))
-    monkeypatch.setattr(ai_settings, 'KEY_PATH', str(tmp_path / 'settings.key'))
-
-
-# ---------------------------------------------------------------- 语句判定
-
 
 def test_classify_read_and_write():
     assert mysql_exec.classify('SELECT 1') == {'kind': 'read', 'keyword': 'select', 'statements': 1}
@@ -68,7 +58,7 @@ def test_profile_roundtrip_encrypts_password():
     assert profile['hasPassword'] is True
     assert 'password' not in profile
     assert profile['name'] == 'root@127.0.0.1:3306'
-    with sqlite3.connect(mysql_exec.DB_PATH) as db:
+    with sqlite3.connect(mysql_exec.db_path()) as db:
         sealed = db.execute('SELECT password FROM mysql_conns WHERE id = ?', (saved['id'],)).fetchone()[0]
     assert sealed.startswith('v1:')
     assert 'p@ss' not in sealed
@@ -82,11 +72,11 @@ def test_empty_password_keeps_has_password_false():
 
 def test_keep_password_reuses_old_ciphertext():
     saved = mysql_exec.save_profile({'host': 'h', 'user': 'u', 'password': 'first'})
-    with sqlite3.connect(mysql_exec.DB_PATH) as db:
+    with sqlite3.connect(mysql_exec.db_path()) as db:
         before = db.execute('SELECT password FROM mysql_conns WHERE id = ?', (saved['id'],)).fetchone()[0]
     again = mysql_exec.save_profile({'id': saved['id'], 'host': 'h2', 'user': 'u', 'password': '', 'keepPassword': True})
     assert again['ok']
-    with sqlite3.connect(mysql_exec.DB_PATH) as db:
+    with sqlite3.connect(mysql_exec.db_path()) as db:
         after = db.execute('SELECT password FROM mysql_conns WHERE id = ?', (saved['id'],)).fetchone()[0]
     assert after == before
 
@@ -235,12 +225,11 @@ def test_ssl_fields_roundtrip_in_profile():
 
 
 def test_old_table_gets_ssl_columns(tmp_path, monkeypatch):
-    path = tmp_path / 'old.sqlite3'
+    path = tmp_path / 'sqlfill.sqlite3'
     with sqlite3.connect(path) as db:
         db.execute('CREATE TABLE mysql_conns (id TEXT PRIMARY KEY, name TEXT, host TEXT, port INTEGER,'
                    ' user TEXT, password TEXT, database TEXT, created_at INTEGER, updated_at INTEGER)')
         db.execute("INSERT INTO mysql_conns VALUES('x', 'n', 'h', 3306, 'u', '', 'db', 1, 1)")
-    monkeypatch.setattr(mysql_exec, 'DB_PATH', str(path))
     result = mysql_exec.list_profiles()
     assert result['ok']
     profile = result['profiles'][0]
