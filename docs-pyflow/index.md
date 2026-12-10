@@ -3,37 +3,37 @@ layout: home
 
 hero:
   name: PyFlow
-  text: 一个窗口装下常用的办公与数据工具
-  tagline: pywebview + Vue 3 + Python。SQL 参数填充、批量重命名、Excel 汇总、Python 执行器，外加一套能被 AI 助手和 MCP 客户端调用的能力契约。Windows 单文件 43MB，用户不用装 Python。
+  text: 一块能长出你自己工具的桌面底座
+  tagline: 外壳 pywebview，界面 Vue 3，脚本 Python，插件放在远程静态站上。仓库自带四十多个功能页当示例——不是为了让你直接用，是让你照着写自己的那个。
   image:
     src: /logo.svg
     alt: PyFlow
   actions:
     - theme: brand
-      text: 看有哪些功能
+      text: 写一个自己的插件
+      link: /guide/plugins
+    - theme: alt
+      text: 看内置功能
       link: /features/
     - theme: alt
       text: 安装与运行
       link: /guide/install
-    - theme: alt
-      text: 挂到 MCP 客户端
-      link: /guide/mcp
 
 features:
-  - title: 本地优先
-    details: 配置与数据落在 ~/.pyflow 的 TinyDB 单文件库，SQL 密码用 Windows DPAPI 加密；没有服务端，没有账号，文件读写都在本机。
+  - title: 插件不发版
+    details: 插件是远程网页，改完 push 一次，用户重开就是新版。安装包留在原地不动——这是分三层唯一的意义。
+    link: /guide/plugins
+  - title: Web 写界面，Python 写脚本
+    details: 前端 Vue 3，后端 Python。批量重命名、Excel 汇总、PDF 拆解这类活交给 Python，界面照常用前端那套改。
     link: /guide/architecture
-  - title: SQL 参数填充
-    details: MyBatis 与 BeetlSQL 的动态 SQL 解析，if / choose / where / set / trim / foreach / include 都认，输入即预览，执行前先确认。
-    link: /features/sql
-  - title: 写操作分两拍
-    details: 批量重命名先出原名到新名的对照计划，SQL 写操作先探后提交，MCP 侧走浏览器确认页——都不允许一步到位。
-    link: /guide/ai-capabilities
-  - title: AI 能真的动手
-    details: DeepSeek function calling 接 5 个桌面工具，参数由弹框收集、执行前人工确认，不是只会聊天的面板。
-    link: /guide/ai-capabilities
-  - title: MCP 只有一份实现
-    details: Python 官方 SDK 起的 stdio 服务，6 个工具；动态 SQL 解析复用前端同一份引擎，不复制第二套。
+  - title: 插件碰不到本机
+    details: 读写文件、弹目录框都要向壳申请，声明过才给。每张能调用什么，白名单在壳里，插件说了不算。
+    link: /guide/plugins
+  - title: 本地优先
+    details: 没有服务端，没有账号。配置落在 ~/.pyflow 的 TinyDB 单文件库，SQL 密码用系统凭据加密，文件读写都在本机。
+    link: /guide/architecture
+  - title: 能被 AI 调
+    details: 一套能力契约同时喂给窗口里的助手和 MCP 客户端。Claude Desktop 之类可以直接调到十个工具，写操作走浏览器确认页，不会闷头改你的文件。
     link: /guide/mcp
   - title: 单文件分发
     details: Windows 43MB 的 exe，macOS 47MB 的 zip，Linux 250MB 的 tar.gz（自带 Qt）。三端都不要求用户先装 Python。

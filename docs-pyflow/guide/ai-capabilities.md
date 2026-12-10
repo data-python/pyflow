@@ -1,6 +1,6 @@
 # AI 能力契约
 
-窗口里的助手面板接的是 DeepSeek，走 function calling。工具不是散着写的：全部从 `pyapp/capabilities.py` 派生，模型看到的声明、前端分派表、MCP 工具清单都从这一份生成。
+窗口里的助手面板接的是 DeepSeek，走 function calling。工具不是散着写的：全部从 `pyapp/core/capabilities.py` 派生，模型看到的声明、前端分派表、MCP 工具清单都从这一份生成。
 
 ## 为什么要有一份契约
 
@@ -31,7 +31,7 @@
 
 ## 加一个能力要动哪些层
 
-1. 在 `capabilities.py` 写契约（含 `channels`、`requiresUi`、`confirmation`）
+1. 在 `pyapp/core/capabilities.py` 写契约（含 `channels`、`requiresUi`、`confirmation`）
 2. 导出快照：`scripts/export-capabilities.py`，`mcp/contract.json` 一起提交
 3. 写桌面 handler：`src/core/<id>Actions.js`
 4. 注册：`src/core/capabilityRegistry.js`
