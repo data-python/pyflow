@@ -8,7 +8,7 @@ describe('buildRoutes', () => {
     const routes = buildRoutes({
       './pages/index.vue': stub('index'),
       './pages/12-SysInfo.vue': stub('SysInfo'),
-      './pages/111-JSON2CSV.vue': stub('JSON2CSV'),
+      './pages/95-JSON2CSV.vue': stub('JSON2CSV'),
     })
 
     expect(routes.map((route) => route.path)).toEqual([

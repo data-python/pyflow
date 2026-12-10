@@ -11,10 +11,10 @@ const pagesDir = path.join(process.cwd(), 'src/pages')
 const pagePrefixes = new Map(
   fs
     .readdirSync(pagesDir)
-    .filter((name) => /^\d+-.+\.vue$/.test(name))
+    .filter((name) => /^\d{2}-.+\.vue$/.test(name))
     .map((name) => [
-      name.replace(/^\d+-/, '').replace(/\.vue$/, ''),
-      name.match(/^(\d+)-/)[1],
+      name.replace(/^\d{2}-/, '').replace(/\.vue$/, ''),
+      name.match(/^(\d{2})-/)[1],
     ]),
 )
 

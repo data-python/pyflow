@@ -1,6 +1,6 @@
 import pytest
 
-from utils import p151_extract_urls_utils as extract_urls_utils
+from utils import p54_extract_urls_utils as extract_urls_utils
 
 
 class FakeResponse:

@@ -7,7 +7,7 @@ import { createRouter, createWebHashHistory } from 'vue-router'
 export function buildRoutes(pages) {
   const routes = Object.keys(pages).map((path) => {
     let name = path.match(/\/pages(.*)\.vue$/)[1]
-    // 文件名前的 11- / 101- 只是定位编号，路由仍用原名，避免旧链接失效
+    // 文件名前的 11- / 95- 只是两位定位编号，路由仍用原名，避免旧链接失效
     name = name.replace(/^\/\d+-/, '/')
     if (name.substring(name.length - 5) === 'index') {
       name = name.slice(0, -5)

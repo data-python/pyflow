@@ -77,7 +77,7 @@ pnpm run init
 
 # 页面编号 @pages
 
-功能页文件名统一带 `<组号><页号>-` 前缀，例如 `[3-1]` 对应 `31-BlindWatermark.vue`。完整对照表见 [src/pages/README.md](src/pages/README.md)。路由会自动剥掉前缀，URL 不变；新增页面要先登记编号再命名。
+功能页文件名统一带两位序号前缀，例如 `[3-1]` 对应 `31-BlindWatermark.vue`；同一功能下的多个页面共用同一序号，允许重复。完整对照表见 [src/pages/README.md](src/pages/README.md)。路由会自动剥掉前缀，URL 不变；新增页面要先登记编号再命名。
 
 # SQL 能力 MCP @mcp
 

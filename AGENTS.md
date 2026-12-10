@@ -19,14 +19,15 @@
 
 ## 功能页与场景脚本编号（强制）
 
-- `src/pages/` 下除 `index.vue`、`404.vue` 外，所有功能页文件名一律为 `<组号><页号>-原名.vue`。`[3-1]` 对应 `31-BlindWatermark.vue`。
-- 组号取 `src/menu.js` 侧栏一级分类的编号，页号取该组内展示顺序，从 1 开始；组号到 10 及以后前缀变三位，`[10-1]` 对应 `101-PicMin.vue`。
+- `src/pages/` 下除 `index.vue`、`404.vue` 外，所有功能页文件名一律为 `<两位序号>-原名.vue`。序号就是菜单 `[组-页]` 的组号与页号直接拼接：`[3-1]` 对应 `31-BlindWatermark.vue`。
+- 序号固定两位，组号和页号都只取 1-9，不得出现 `101-` 这类三位前缀。一个功能下可以有多个页面或脚本，它们共用同一个序号，**允许重复，不要求唯一**。
 - 菜单标题同步写成 `[组-页]名称`，例如 `[2-2]MyBatis参数填充`；只给已经落到页面上的菜单项编号，纯占位分组不硬凑。
 - 路由由 `src/router.js` 自动剥掉文件名数字前缀，**URL 始终是原名**，改名不能让 `/Settings`、`/MybatisSqlFillPage` 这类旧地址失效。
-- Python 场景模块统一为 `p<组><页>_原名.py`，例如 `p22_mysql_exec.py` 对应 `[2-2]`。Python 文件名不能以数字开头，`p` 是固定前缀，不是可省的分组字母。
+- Python 场景模块统一为 `p<两位序号>_原名.py`，例如 `p22_mysql_exec.py` 对应 `[2-2]`。Python 文件名不能以数字开头，`p` 是固定前缀，不是可省的分组字母。
+- 旧页按功能并入现有 1-9 组，不另开 10 组以上；组内页号超过 9 时，共用已有功能号或拆组，不扩成三位。
 - 共享模块按主要使用页编号，不单独造号；纯基础模块（`ai_chat.py`、`api.py`、`main.py`、`config.py`、`utils/tinydb_utils.py`、`utils/site_data_utils.py`、`utils/open_path_utils.py`）保持原名。
-- 新增页面或脚本**先登记** [`src/pages/README.md`](src/pages/README.md)，再按编号命名，并同步 `src/menu.js`、导入路径、测试与文档。编号只增不改，删页留空号，不复用旧号。
-- `tests/unit/page-naming.test.js` 与 `tests/unit/menu.test.js` 会校验页面前缀唯一、README 映射齐全、Python 模块存在、菜单标题编号一致；不要绕开测试手改文件名。
+- 新增页面或脚本**先登记** [`src/pages/README.md`](src/pages/README.md)，再按编号命名，并同步 `src/menu.js`、导入路径、测试与文档。编号一旦定下不改；新增优先共用现有功能号或取本组下一个空号，删页留空号，不复用。
+- `tests/unit/page-naming.test.js` 与 `tests/unit/menu.test.js` 会校验前缀固定两位、README 映射齐全、Python 模块存在、菜单标题编号一致；不再校验前缀唯一。
 
 ## 软件定调（强制）
 
