@@ -25,6 +25,14 @@
       </div>
     </div>
 
+    <!-- 执行确认常驻在气泡下方：不弹框、不遮对话，点一下就执行 -->
+    <ExecBar
+      :visible="execBridge.state.visible"
+      :sql="execBridge.state.sql"
+      :purpose="execBridge.state.purpose"
+      @settle="execBridge.settle"
+    />
+
     <p v-if="error" class="assistant-chat__error" role="alert">{{ error }}</p>
 
     <form class="assistant-chat__composer" @submit.prevent="send">
@@ -56,14 +64,6 @@
       :title="collectBridge.state.title"
       @update:visible="collectBridge.onVisible"
       @confirm="collectBridge.settle"
-    />
-
-    <ExecDialog
-      :visible="execBridge.state.visible"
-      :sql="execBridge.state.sql"
-      :purpose="execBridge.state.purpose"
-      @update:visible="execBridge.onVisible"
-      @settle="execBridge.settle"
     />
 
     <RenameDialog
@@ -103,7 +103,7 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import CollectDialog from './CollectDialog.vue'
-import ExecDialog from './ExecDialog.vue'
+import ExecBar from './ExecBar.vue'
 import ExcelMergeDialog from './ExcelMergeDialog.vue'
 import HandwriteDialog from './HandwriteDialog.vue'
 import RenameDialog from './RenameDialog.vue'

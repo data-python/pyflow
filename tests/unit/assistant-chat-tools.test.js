@@ -127,7 +127,7 @@ describe('AssistantChat 能力回路', () => {
 })
 
 describe('AssistantChat 执行回路', () => {
-  it('模型发起 sqlfill_exec 时弹执行框，执行并关闭后把结果作为 tool 消息回给模型', async () => {
+  it('模型发起 sqlfill_exec 时在气泡下常驻「确认执行」，点一次就执行并把结果回给模型', async () => {
     const aiChat = vi.fn()
       .mockResolvedValueOnce({
         ok: true,
@@ -135,15 +135,18 @@ describe('AssistantChat 执行回路', () => {
         toolCalls: [toolCall('c2', 'sqlfill_exec', { sql: 'DELETE FROM sys_user WHERE id = 1', purpose: '清测试数据' })],
       })
       .mockResolvedValueOnce({ ok: true, content: '已执行完成。', toolCalls: [] })
-    const mysqlExec = vi.fn()
-      .mockResolvedValueOnce({ ok: false, needConfirm: true, keyword: 'delete' })
-      .mockResolvedValueOnce({ ok: true, kind: 'write', keyword: 'delete', applied: true, columns: [], rows: [], rowCount: 0, affectedRows: 2 })
+    const mysqlExec = vi.fn(async (payload) => (payload.confirmWrite
+      ? { ok: true, kind: 'write', keyword: 'delete', applied: true, columns: [], rows: [], rowCount: 0, affectedRows: 2 }
+      : { ok: false, needConfirm: true, keyword: 'delete' }))
 
     window.pywebview = {
       api: {
         aiStatus: vi.fn(async () => ({ ok: true, configured: true })),
         aiChat,
-        mysqlProfiles: vi.fn(async () => ({ ok: true, profiles: [] })),
+        mysqlProfiles: vi.fn(async () => ({
+          ok: true,
+          profiles: [{ id: 'p1', name: '本地库', host: 'db.local', port: 3306, user: 'root', database: 'demo', hasPassword: true }],
+        })),
         mysqlExec,
       },
     }
@@ -155,20 +158,16 @@ describe('AssistantChat 执行回路', () => {
     await settle()
 
     expect(wrapper.text()).toContain('等待你确认执行')
+    // 不弹框：确认条就在气泡下面
+    expect(document.querySelector('[data-testid="exec-bar"]')).toBeTruthy()
 
-    button('执行').click()
+    button('确认执行').click()
     await settle()
-    // 写语句先停在二次确认
-    expect(document.querySelector('[data-testid="exec-confirm-bar"]')).toBeTruthy()
+
     expect(mysqlExec).toHaveBeenCalledTimes(1)
-
-    button('确认并提交').click()
-    await settle()
-    expect(mysqlExec).toHaveBeenCalledTimes(2)
-    expect(mysqlExec.mock.calls[1][0].confirmWrite).toBe(true)
-
-    button('关闭').click()
-    await settle()
+    expect(mysqlExec.mock.calls[0][0].confirmWrite).toBe(true)
+    // 成功即收口，不用再点关闭
+    expect(document.querySelector('[data-testid="exec-bar"]')).toBeFalsy()
 
     const toolMessage = aiChat.mock.calls[1][0].messages.at(-1)
     expect(toolMessage.role).toBe('tool')
@@ -182,7 +181,7 @@ describe('AssistantChat 执行回路', () => {
     expect(wrapper.text()).toContain('已执行完成。')
   })
 
-  it('用户在执行框里没执行就关掉时回传 declined，界面标为已取消', async () => {
+  it('用户点取消时回传 declined，界面标为已取消', async () => {
     const aiChat = vi.fn()
       .mockResolvedValueOnce({ ok: true, content: '', toolCalls: [toolCall('c3', 'sqlfill_exec', { sql: 'SELECT id FROM t' })] })
       .mockResolvedValueOnce({ ok: true, content: '好，先不执行。', toolCalls: [] })

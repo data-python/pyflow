@@ -77,7 +77,7 @@ test('模型发起能力调用时弹出收集框，确认后把结果回给模�
   await expect(dialog.getByText('SQL 已生成，可以直接复制。')).toBeVisible()
 })
 
-test('模型发起执行调用：弹框里二次确认后才执行，结果回给模型', async ({ page }) => {
+test('模型发起执行调用：气泡下的「确认执行」点一次就落库，结果回给模型', async ({ page }) => {
   await page.addInitScript(() => {
     let turn = 0
     window.__execCalls = []
@@ -129,26 +129,21 @@ test('模型发起执行调用：弹框里二次确认后才执行，结果回�
   await dialog.getByPlaceholder('输入问题，Enter 发送，Shift+Enter 换行').fill('帮我把这条删了并执行')
   await dialog.getByRole('button', { name: '发送' }).click()
 
-  // 执行弹框出现：SQL、目的、写语句提示
-  await expect(page.getByTestId('exec-run')).toBeVisible({ timeout: 10_000 })
+  // 确认条常驻在气泡下方：SQL、目的、写语句提示都在，且没有弹框遮住对话
+  await expect(page.getByTestId('exec-bar')).toBeVisible({ timeout: 10_000 })
   await expect(page.getByTestId('exec-purpose')).toContainText('删掉这个测试用户')
-  await expect(page.getByTestId('exec-kind')).toContainText('需二次确认')
+  await expect(page.getByTestId('exec-kind')).toContainText('需确认')
+  await expect(page.getByTestId('exec-write-warn')).toContainText('无法回滚')
 
-  // 第一次点击只拿 needConfirm，不执行
+  // 一次点击就是确认：直接带 confirmWrite 落库（这里没有真实 MySQL，按 mock 语义验证调用形状）
   await page.getByTestId('exec-run').click()
-  await expect(page.getByTestId('exec-confirm-bar')).toBeVisible()
-  expect(await page.evaluate(() => window.__execCalls.length)).toBe(1)
-
-  // 二次确认后才真的落库（这里没有真实 MySQL，按 mock 语义验证调用形状）
-  await page.getByTestId('exec-confirm').click()
-  await expect(page.getByTestId('exec-result')).toContainText('已提交')
   const calls = await page.evaluate(() => window.__execCalls)
-  expect(calls).toHaveLength(2)
-  expect(calls[1].confirmWrite).toBe(true)
-  expect(calls[1].sql).toContain('DELETE FROM sys_user')
+  expect(calls).toHaveLength(1)
+  expect(calls[0].confirmWrite).toBe(true)
+  expect(calls[0].sql).toContain('DELETE FROM sys_user')
 
-  // 关掉弹框才算收口，结果回给模型
-  await page.getByTestId('exec-cancel').click()
+  // 成功后条自己收口，结果回给模型
+  await expect(page.getByTestId('exec-bar')).toBeHidden()
   await expect(dialog.getByText('sqlfill_exec · 已完成')).toBeVisible()
   await expect(dialog.getByText('已删除 2 行，提交完成。')).toBeVisible()
 })

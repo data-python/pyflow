@@ -655,3 +655,14 @@ Linux 同样通过。Windows 主 exe 回落到 43.4MB，MCP exe 24.4MB。
 代价（发版 v20261210-1 实测）：macOS zip 41.4MB → 47.1MB，Linux tar.gz 244.8MB → 250.8MB，都在 mcp 依赖链的 6MB 量级上。
 
 **遗留未验证**：macOS 上如果客户端从 Finder 启动，PATH 只有 `/usr/bin:/bin:/usr/sbin:/sbin`，`node` 通常在 `/opt/homebrew/bin`，此时 `sqlfill_scan` / `render` 会回 `NO_NODE`。代码里 `PYFLOW_NODE` 环境变量优先于 `shutil.which`，客户端配置加 `"env": {"PYFLOW_NODE": "/opt/homebrew/bin/node"}` 应该能绕过去，但没在真机 macOS 上复现和验证。**用户已决定 macOS 端先不管，这条挂着。**
+
+## 二十、执行确认改内嵌：气泡下常驻「确认执行」，不再开弹框（2026-12-11）
+
+原来桌面端执行 SQL 要开 `ExecDialog` 弹框：选连接、点「执行」、写语句再点一次「确认并提交」，弹框压在抽屉上还要靠 z-index 3000 顶着。用户口径是「二次确认直接做成对话气泡下的固定按钮」，所以改成常驻确认条：
+
+- 新增 `src/components/ExecBar.vue`，删掉 `ExecDialog.vue`。确认条挂在消息列表与输入框之间（`flex: none`），不随消息滚动、不遮对话。
+- 交互只有一次点击：按钮固定叫「确认执行」。前端已知是写语句时 `probe()` 直接带 `confirmWrite: true`，点击即二次确认，按钮上方常显「非查询语句：执行后立即提交，无法回滚」。
+- 前端判成读、后端 `classify()` 判成写时，`createConfirmGate` 停在 `confirming`，条上换成「首关键字 X：执行后立即提交，无法回滚」，按钮原地再点一次才 `accept()`。不自动重发。
+- 连接选择用已保存的 profile（默认带上次用的，记在 `localStorage` 的 `pyflow.exec.profile`）；没有 profile 时直接露出手填主机/端口/用户/密码/库，不另开弹框。密码沿用已保存的就不回显。
+- 成功后条自己收口，结果经 `askExec` 回给能力回路，由模型把行数/影响面讲给用户；失败则把错误留在条上允许重试，取消回 `DECLINED`。
+- 测试：`tests/unit/exec-bar.test.js` 11 条替换原 `exec-dialog.test.js`；`assistant-chat-tools.test.js` 的执行回路改成「点一次就执行」；e2e `assistant-chat.spec.js` 同步改成校验 `exec-bar` 常驻与单次调用。
