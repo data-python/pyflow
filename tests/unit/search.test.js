@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { defaultEntries, flattenMenuWithGroup, searchAll, textScore } from '../../src/store/search'
+import { CAPABILITY_LABELS, capabilityLabel, describeCapabilities } from '../../src/plugins/capabilities'
+import { OPEN_CAPABILITIES } from '../../src/plugins/bridge'
 
 /** 照着 menu.js 的形状造一小份，够覆盖分组/叶子/不可用三种情况 */
 const menu = [
@@ -141,5 +143,68 @@ describe('defaultEntries', () => {
     })
     expect(entries.filter((e) => e.kind === 'menu')).toHaveLength(3)
     expect(entries.filter((e) => e.kind === 'plugin')).toHaveLength(2)
+  })
+})
+
+
+describe('能力反查', () => {
+  const leaves = flattenMenuWithGroup(menu)
+  const withCaps = [
+    {
+      id: 'json-merge',
+      name: 'JSON 合并',
+      description: '拼成一个数组',
+      capabilities: ['fs.pickFiles', 'fs.readFile', 'fs.saveFile', 'fs.writeFile'],
+    },
+    {
+      id: 'demo-json2csv',
+      name: 'JSON 转 CSV',
+      description: '表格化',
+      capabilities: ['fs.saveFile', 'fs.writeFile'],
+    },
+    { id: 'plain', name: '什么也不碰', description: '纯前端' },
+  ]
+
+  it('搜能力中文名能列出用到它的插件', () => {
+    const hits = searchAll({ menuLeaves: leaves, plugins: withCaps, query: '写入文件' })
+    const ids = hits.filter((h) => h.kind === 'plugin').map((h) => h.payload.id)
+    expect(ids).toContain('json-merge')
+    expect(ids).toContain('demo-json2csv')
+  })
+
+  it('只声明了读取的不会被「写入」带出来', () => {
+    const onlyRead = [{ id: 'r', name: '只读', description: '', capabilities: ['fs.readFile'] }]
+    const hits = searchAll({ menuLeaves: [], plugins: onlyRead, query: '写入文件' })
+    expect(hits).toHaveLength(0)
+  })
+
+  it('靠能力命中时，副标题说明原因', () => {
+    const hits = searchAll({ menuLeaves: [], plugins: withCaps, query: '读取文件' })
+    const hit = hits.find((h) => h.payload.id === 'json-merge')
+    expect(hit.subtitle).toBe('会用到：读取文件')
+  })
+
+  it('名字命中时副标题还是原来的描述，不被能力覆盖', () => {
+    const hits = searchAll({ menuLeaves: [], plugins: withCaps, query: 'JSON 合并' })
+    const hit = hits.find((h) => h.payload.id === 'json-merge')
+    expect(hit.subtitle).toBe('拼成一个数组')
+  })
+
+  it('没有 capabilities 字段也不炸', () => {
+    const hits = searchAll({ menuLeaves: [], plugins: [{ id: 'x', name: '无声明' }], query: '无声明' })
+    expect(hits).toHaveLength(1)
+  })
+
+  it('词典覆盖了壳开放的全部能力', () => {
+    const missing = OPEN_CAPABILITIES.filter((name) => !(name in CAPABILITY_LABELS))
+    expect(missing).toEqual([])
+  })
+
+  it('不认识的能力退回标识符，不会变空串', () => {
+    expect(capabilityLabel('fs.somethingNew')).toBe('fs.somethingNew')
+  })
+
+  it('describeCapabilities 用顿号连起来', () => {
+    expect(describeCapabilities(['fs.readFile', 'fs.writeFile'])).toBe('读取文件、写入文件')
   })
 })

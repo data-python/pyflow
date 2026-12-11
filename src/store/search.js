@@ -7,6 +7,7 @@
  * 不做拼音和模糊匹配：内置菜单四十来项、插件目前的量级，子串匹配够用，
  * 上模糊反而会出现"输什么都能搜到"的噪音。
  */
+import { capabilityLabel, describeCapabilities } from '../plugins/capabilities'
 
 /**
  * 菜单树拍平，保留所属分组。
@@ -80,15 +81,26 @@ export function searchAll({ menuLeaves = [], plugins = [], query = '', limit = 1
   })
 
   const pluginHits = plugins.map((plugin) => {
-    const score =
-      textScore(plugin.name, q) * 3 +
-      textScore(plugin.id, q) * 2 +
-      textScore(plugin.description, q)
+    // 能力反查：插件的 manifest 声明了它要用哪些壳能力，把那些能力翻成中文再匹配一遍。
+    // 这样搜「写入文件」能列出所有会写盘的插件 —— 插件能碰本机，用户有权先看清楚。
+    const capabilities = plugin.capabilities || []
+    const matchedCaps = capabilities.filter((name) => textScore(capabilityLabel(name), q) > 0)
+    const capScore = capabilities.reduce((sum, name) => sum + textScore(capabilityLabel(name), q), 0)
+
+    const nameScore = textScore(plugin.name, q) * 3 + textScore(plugin.id, q) * 2
+    const score = nameScore + capScore * 2 + textScore(plugin.description, q)
+
+    // 名字没命中、靠能力命中的，副标题要说清"是因为它要用这个能力"，
+    // 否则用户看到一个牛头不对马嘴的插件会以为搜错了
+    const byCapability = nameScore === 0 && matchedCaps.length > 0
+
     return {
       kind: 'plugin',
       key: `plugin:${plugin.id}`,
       title: plugin.name,
-      subtitle: plugin.description || plugin.id,
+      subtitle: byCapability
+        ? `会用到：${describeCapabilities(matchedCaps)}`
+        : plugin.description || plugin.id,
       score,
       payload: plugin,
     }
