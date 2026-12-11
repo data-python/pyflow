@@ -77,19 +77,27 @@ function attachRawBridge() {
 
   const handler = async (e) => {
     if (e.source !== win) return
-    if (allowed && e.origin !== allowed) return
+
+    // sandbox 没开 allow-same-origin 时，iframe 是 opaque origin，
+    // postMessage 的 e.origin 会是字符串 "null" —— 拿它跟插件地址比永远不等，
+    // 结果是消息全被丢掉。这种场景只能靠 e.source 认身份：
+    // 它精确指向这个 iframe 实例，比 origin 更窄，不是放宽。
+    const opaque = e.origin === 'null'
+    if (!opaque && allowed && e.origin !== allowed) return
+
     const data = e.data
     if (!data || data.__pyflow !== true || data.type !== 'invoke') return
+
+    // 回发同理：目标若是 opaque origin，指定具体 origin 会被浏览器直接丢弃，
+    // 只能用 '*'
+    const reply = (payload) => win.postMessage(payload, opaque ? '*' : allowed || '*')
 
     try {
       const bridge = createBridge(props.plugin)
       const result = await bridge.invoke(data.name, data.args)
-      win.postMessage({ __pyflow: true, type: 'result', id: data.id, ok: true, data: result }, allowed || '*')
+      reply({ __pyflow: true, type: 'result', id: data.id, ok: true, data: result })
     } catch (err) {
-      win.postMessage(
-        { __pyflow: true, type: 'result', id: data.id, ok: false, code: err.code, error: err.message },
-        allowed || '*',
-      )
+      reply({ __pyflow: true, type: 'result', id: data.id, ok: false, code: err.code, error: err.message })
       emit('bridge-error', err)
     }
   }

@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>通道自检 · PyFlow 插件</title>
+    <style>
+      :root { --bg: #fff; --fg: #1d2129; --muted: #86909c; --line: #e5e6eb; --ok: #00b42a; --bad: #f53f3f; }
+      @media (prefers-color-scheme: dark) {
+        :root { --bg: #17171a; --fg: #e5e6eb; --line: #2e2e32; }
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        padding: 16px;
+        background: var(--bg);
+        color: var(--fg);
+        font: 14px/1.6 -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+      }
+      h1 { margin: 0 0 4px; font-size: 16px; font-weight: 600; }
+      .hint { margin: 0 0 14px; color: var(--muted); font-size: 12px; }
+      .row { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+      button {
+        padding: 6px 12px;
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        background: transparent;
+        color: inherit;
+        font-size: 13px;
+        cursor: pointer;
+      }
+      button:hover { border-color: var(--muted); }
+      pre {
+        margin: 0;
+        padding: 10px;
+        max-height: 300px;
+        overflow: auto;
+        border: 1px solid var(--line);
+        border-radius: 6px;
+        font: 12px/1.6 ui-monospace, Consolas, monospace;
+        white-space: pre-wrap;
+        word-break: break-word;
+      }
+      .ok { color: var(--ok); }
+      .bad { color: var(--bad); }
+    </style>
+  </head>
+  <body>
+    <h1>通道自检</h1>
+    <p class="hint">
+      这个插件的 trust 是 <code>community</code>，壳会用跨域裸 iframe 装它，
+      能力调用全程走 postMessage。这个页面就是用来确认那条路真的通。
+    </p>
+
+    <div class="row">
+      <button id="declared">调 app.info（已声明）</button>
+      <button id="undeclared">调 fs.writeFile（没声明）</button>
+      <button id="clear">清空</button>
+    </div>
+
+    <pre id="out"></pre>
+
+    <script type="module" src="./main.js"></script>
+  </body>
+</html>
