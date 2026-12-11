@@ -58,6 +58,8 @@ _plugins/
 
 `trust` 没有默认值。不写就按不可信处理，走裸 iframe。
 
+两种容器的差别不只是观感：官方插件跑在同域，能拿到 `props` 里的能力桥；社区插件是 opaque origin，能力调用全程走 postMessage，并且**看不到主应用的 CSS 变量**（暗色模式要自己处理）。
+
 ## 能力表
 
 目前对外开放的就这些。表里没有的一律拒绝——不是"暂不支持"，是壳里根本没有这条路。
@@ -213,6 +215,7 @@ node _plugins/publish.mjs
 
 说清楚免得踩空：
 
-- **裸 iframe 那条通道没有验证过。** 代码在，`trust` 不是 `official` 就分流过去，但目前所有插件都是官方的，等于这条路没被真正打开过。社区插件上线前得先验它。
+- **裸 iframe 是浏览器硬隔离，代价是拿不到主应用的主题。** iframe 的 origin 是 `null`，父窗口的 document、localStorage、location 一律 SecurityError，连自己的 cookie 都写不了。好处是安全边界硬；坏处是它看不见壳的 CSS 变量，暗色模式下你得自己处理。`_plugins/raw-echo` 是这条路的工作样本。
+- **SDK 收响应时没有校验来源。** 它只认 `__pyflow` 标记和请求 id，理论上别的窗口能伪造一个 result。实际很难触发（拿不到那个 iframe 的 window 引用），但这是个缺口。
 - **没有版本协商。** 壳不比较 `version`，也不管插件要不要更新。清单里有什么就加载什么。
 - **没有权限提示。** 插件声明了 `fs.writeFile` 就能写盘，用户看不到"这个插件要写文件"的确认框。
