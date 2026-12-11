@@ -338,7 +338,7 @@ pyapp/
 | 删掉 `samples/` 仍能打包 | **已验证**。本地补上 `libxcb-cursor0` 后打包 126 秒通过、产物启动 200；CI 新增 `no-samples` job，实测方法数 57、产物无 samples 目录、端口起来、index.html 200 |
 | 菜单精简 + 收藏 | 已做：`src/store/favorites.js` 过滤，功能库勾选（含 Esc 关闭），首页快捷入口，开关走 `store/ui.js` |
 | Wujie 微前端容器 | 已做：`wujie-vue3` 2.1.1，`PluginFrame.vue` 按 `trust` 分派，Chromium 下多插件切换与共存实测通过 |
-| 裸 iframe 容器（社区插件用） | 代码已写，**从未被打开过** —— 目前只有官方插件，没有可信度低的样本可测 |
+| 裸 iframe 容器（社区插件用） | **已验**。加了 `raw-echo`（trust=community）当探针，修了 opaque origin 的两处判定；本地和线上跨域都通，隔离是浏览器硬隔离（origin=null，父窗口 document/localStorage/location 全 SecurityError） |
 | 远程插件市场（`pyflow-plugins` 仓库 + Pages） | 已建，2 个插件在线（`demo-json2csv`、`json-merge`），五路径实测 200 |
 | 全局搜索（Ctrl+K，菜单 + 插件两段） | 已做。`store/search.js` 纯函数打分，`plugins/index.js` 共享清单缓存；插件命中直接跳 `PluginHost?id=`，不做「安装」这一步 |
 | 搜索第三段：能力反查 | 已做。`plugins/capabilities.js` 把 11 个能力翻成中文，搜「写入文件」列出声明了它全部插件，副标题标「会用到：…」；有守卫断言词典覆盖全部开放能力 |
