@@ -340,6 +340,7 @@ pyapp/
 | Wujie 微前端容器 | 已做：`wujie-vue3` 2.1.1，`PluginFrame.vue` 按 `trust` 分派，Chromium 下多插件切换与共存实测通过 |
 | 裸 iframe 容器（社区插件用） | 代码已写，**从未被打开过** —— 目前只有官方插件，没有可信度低的样本可测 |
 | 远程插件市场（`pyflow-plugins` 仓库 + Pages） | 已建，2 个插件在线（`demo-json2csv`、`json-merge`），五路径实测 200 |
-| 远程索引（`index.json` 拉清单） | 已做，搜索接入未做 |
+| 全局搜索（Ctrl+K，菜单 + 插件两段） | 已做。`store/search.js` 纯函数打分，`plugins/index.js` 共享清单缓存；插件命中直接跳 `PluginHost?id=`，不做「安装」这一步 |
+| 搜索第三段：能力反查 | 未做。输入「重命名」「SQL」反查哪些插件提供了该能力 |
 | 裁剪器 / 工具生成器 | 未做 |
 | 文档站内容对齐新定位 | 已做。首页/介绍/架构改成"造工具的底座"口径，新增 `guide/plugins.md`（manifest、能力表、拒绝码、最小插件、两条硬规矩、未就绪项），发布脚本 `docs-pyflow/publish.mjs` |
