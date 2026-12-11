@@ -39,56 +39,34 @@
  * 清单从远程 index.json 拉，插件本身也从远程站点加载 —— 这一页就是"不发版"的落点：
  * 改插件只需 push 到 pyflow-plugins，用户重开就是这个版本。
  *
- * 开发时指向本地插件服务（node _plugins/serve.mjs），打包后指向 Pages。
- * 两边返回的 index.json 结构一致，解析逻辑只有一套。
+ * 清单的拉取和缓存放在 plugins/index.js，因为全局搜索也要用它。
  */
 import { onMounted, ref } from 'vue'
+import { useRoute } from 'vue-router'
 import PluginFrame from '../components/PluginFrame.vue'
+import { loadPluginIndex } from '../plugins/index'
 
-/**
- * 清单地址优先级：
- *   1. VITE_PLUGIN_INDEX —— 调试线上插件时用它顶掉默认值
- *   2. dev 走本地插件服务（node _plugins/serve.mjs）
- *   3. 打包后走 Pages
- */
-const INDEX_URL =
-  import.meta.env.VITE_PLUGIN_INDEX ||
-  (import.meta.env.DEV
-    ? 'http://localhost:5180/index.json'
-    : 'https://data-python.github.io/pyflow-plugins/index.json')
+const route = useRoute()
 
 const plugins = ref([])
 const current = ref(null)
 const loading = ref(false)
 const error = ref('')
 
-/**
- * 把索引里的 base 和插件 id 拼成完整地址。
- *
- * base 可能写成绝对 URL（线上）或 /path/（同源部署），两种都要认。
- * 拼出来的必须能直接喂给 Wujie —— 它要一个完整地址自己去 fetch。
- */
-function entryUrl(base, id) {
-  const abs = /^https?:\/\//.test(base) ? base : new URL(base, window.location.origin).href
-  return `${abs.endsWith('/') ? abs : `${abs}/`}${id}/`
-}
-
 async function load() {
   loading.value = true
   error.value = ''
 
   try {
-    const res = await fetch(INDEX_URL, { cache: 'no-store' })
-    if (!res.ok) throw new Error(`清单返回 ${res.status}`)
+    plugins.value = await loadPluginIndex({ force: true })
 
-    const data = await res.json()
-    if (!Array.isArray(data.plugins)) throw new Error('清单格式不对，缺 plugins')
-
-    plugins.value = data.plugins.map((p) => ({ ...p, url: entryUrl(data.base || '', p.id) }))
-
-    // 已选中的插件还在就保留，否则回到第一个，避免刷新后白屏
-    const keep = plugins.value.find((p) => p.id === current.value?.id)
-    current.value = keep || plugins.value[0] || null
+    // 从搜索跳进来时带着 ?id=，优先选它；否则保留当前选中，再否则选第一个
+    const wanted = String(route.query.id || '')
+    current.value =
+      plugins.value.find((p) => p.id === wanted) ||
+      plugins.value.find((p) => p.id === current.value?.id) ||
+      plugins.value[0] ||
+      null
   } catch (err) {
     error.value = `拉不到插件清单：${err.message}`
     plugins.value = []

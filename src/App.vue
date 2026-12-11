@@ -28,6 +28,13 @@
       </div>
 
 
+      <!-- 搜索入口。做成整行的假输入框而不是第四个按钮：
+           四个按钮挤在 280px 里会换行，而搜索需要一眼看见 -->
+      <button v-if="!collapsed" class="search-entry" type="button" @click="searchOpen = true">
+        <span class="search-entry__text">搜索功能或插件</span>
+        <kbd class="search-entry__kbd">Ctrl K</kbd>
+      </button>
+
       <Menu :style="{ width: '100%' }" @menu-item-click="onClickMenuItem">
 
         <SideItem :menu="menuList" />
@@ -46,6 +53,8 @@
     </FloatingDrawer>
 
     <FeatureLibrary v-model:open="libraryOpen" :menu="menu" />
+
+    <GlobalSearch v-model:open="searchOpen" />
   </Layout>
 
 </template>
@@ -58,6 +67,7 @@ import { IconMoon, IconSun } from '@arco-design/web-vue/es/icon';
 import SideItem from "./components/SideItem.vue";
 import FeatureLibrary from "./components/FeatureLibrary.vue";
 import FloatingDrawer from "./components/FloatingDrawer.vue";
+import GlobalSearch from "./components/GlobalSearch.vue";
 import { filterMenu, useFavorites } from "./store/favorites";
 import { libraryOpen, openLibrary } from "./store/ui";
 import AssistantChat from "./components/AssistantChat.vue";
@@ -86,6 +96,20 @@ const collapsed = ref(false)
 const { favorites } = useFavorites()
 const menuList = computed(() => filterMenu(menu, favorites.value))
 const assistantDrawer = ref(null)
+const searchOpen = ref(false)
+
+// Ctrl/Cmd + K 唤起搜索。mac 上习惯用 Cmd，两边都认。
+// 在输入框里也允许触发 —— 搜索本身就是"从任何地方跳走"，
+// 判断焦点反而会让用户在编辑器里按了没反应。
+const onSearchHotkey = (event) => {
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+    event.preventDefault()
+    searchOpen.value = true
+  }
+}
+
+onMounted(() => window.addEventListener('keydown', onSearchHotkey))
+onBeforeUnmount(() => window.removeEventListener('keydown', onSearchHotkey))
 
 const onClickMenuItem = (key) => {
   // Notification.info({ content: `You select ${key}`, showIcon: true });
@@ -136,6 +160,38 @@ body {
 
 .layout-demo :deep(.arco-layout-sider) {
   /*min-width: 300px;*/
+}
+
+.search-entry {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: calc(100% - 16px);
+  margin: 0 8px 6px;
+  padding: 6px 10px;
+  border: 1px solid var(--color-border-2, #e5e6eb);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--color-text-3, #86909c);
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.search-entry:hover {
+  border-color: var(--color-border-3, #c9cdd4);
+}
+
+.search-entry__text {
+  flex: 1;
+}
+
+.search-entry__kbd {
+  padding: 1px 5px;
+  border: 1px solid var(--color-border-2, #e5e6eb);
+  border-radius: 4px;
+  font-family: inherit;
+  font-size: 11px;
 }
 
 .layout-demo :deep(.arco-layout-sider) .logo {
