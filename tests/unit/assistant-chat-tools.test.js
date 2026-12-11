@@ -127,7 +127,7 @@ describe('AssistantChat 能力回路', () => {
 })
 
 describe('AssistantChat 执行回路', () => {
-  it('模型发起 sqlfill_exec 时在气泡下常驻「确认执行」，点一次就执行并把结果回给模型', async () => {
+  it('模型发起 sqlfill_exec 时先探测，写语句才在气泡下摆「确认执行」，点了才执行并把结果回给模型', async () => {
     const aiChat = vi.fn()
       .mockResolvedValueOnce({
         ok: true,
@@ -158,14 +158,16 @@ describe('AssistantChat 执行回路', () => {
     await settle()
 
     expect(wrapper.text()).toContain('等待你确认执行')
-    // 不弹框：确认条就在气泡下面
+    // 不弹框：探测拿到 needConfirm 后，确认条才出现在气泡下面
     expect(document.querySelector('[data-testid="exec-bar"]')).toBeTruthy()
+    expect(mysqlExec).toHaveBeenCalledTimes(1)
+    expect(mysqlExec.mock.calls[0][0].confirmWrite).toBe(false)
 
     button('确认执行').click()
     await settle()
 
-    expect(mysqlExec).toHaveBeenCalledTimes(1)
-    expect(mysqlExec.mock.calls[0][0].confirmWrite).toBe(true)
+    expect(mysqlExec).toHaveBeenCalledTimes(2)
+    expect(mysqlExec.mock.calls[1][0].confirmWrite).toBe(true)
     // 成功即收口，不用再点关闭
     expect(document.querySelector('[data-testid="exec-bar"]')).toBeFalsy()
 
@@ -209,6 +211,39 @@ describe('AssistantChat 执行回路', () => {
     const toolMessage = aiChat.mock.calls[1][0].messages.at(-1)
     expect(JSON.parse(toolMessage.content).code).toBe('DECLINED')
     expect(wrapper.text()).toContain('sqlfill_exec · 已取消')
+  })
+
+  it('查询语句不问人：跑完直接回给模型，气泡下面不出现确认条', async () => {
+    const aiChat = vi.fn()
+      .mockResolvedValueOnce({ ok: true, content: '', toolCalls: [toolCall('c5', 'sqlfill_exec', { sql: 'SELECT id FROM t' })] })
+      .mockResolvedValueOnce({ ok: true, content: '一共 2 行。', toolCalls: [] })
+    const mysqlExec = vi.fn(async () => ({
+      ok: true, kind: 'read', keyword: 'select', applied: false,
+      columns: [{ name: 'id' }], rows: [[1], [2]], rowCount: 2, affectedRows: 0,
+    }))
+
+    window.pywebview = {
+      api: {
+        aiStatus: vi.fn(async () => ({ ok: true, configured: true })),
+        aiChat,
+        mysqlProfiles: vi.fn(async () => ({
+          ok: true,
+          profiles: [{ id: 'p1', name: '本地库', host: 'db.local', port: 3306, user: 'root', database: 'demo', hasPassword: true }],
+        })),
+        mysqlExec,
+      },
+    }
+
+    const wrapper = mountChat()
+    await flushPromises()
+    await wrapper.get('textarea').setValue('查一下')
+    await wrapper.get('form').trigger('submit')
+    await settle()
+
+    expect(mysqlExec).toHaveBeenCalledTimes(1)
+    expect(document.querySelector('[data-testid="exec-bar"]')).toBeFalsy()
+    expect(wrapper.text()).toContain('sqlfill_exec · 已完成')
+    expect(JSON.parse(aiChat.mock.calls[1][0].messages.at(-1).content).rowCount).toBe(2)
   })
 })
 

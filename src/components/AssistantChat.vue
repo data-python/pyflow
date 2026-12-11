@@ -25,11 +25,12 @@
       </div>
     </div>
 
-    <!-- 执行确认常驻在气泡下方：不弹框、不遮对话，点一下就执行 -->
+    <!-- 需要二次确认时才出现：读语句直接跑完，不留条 -->
     <ExecBar
       :visible="execBridge.state.visible"
       :sql="execBridge.state.sql"
       :purpose="execBridge.state.purpose"
+      @phase="onExecPhase"
       @settle="execBridge.settle"
     />
 
@@ -138,9 +139,15 @@ const collectBridge = createDialogBridge({
 
 const execBridge = createDialogBridge({
   state: { sql: '', purpose: '' },
-  onOpen: () => { phase.value = '等待你确认执行…'; scrollToBottom() },
+  onOpen: () => { phase.value = '正在执行 SQL…'; scrollToBottom() },
   onClose: () => { phase.value = '' },
 })
+
+// 读语句直接跑完，只有后端说要确认才停在条上；文案由执行条回推，宿主不猜
+const onExecPhase = (text) => {
+  phase.value = text
+  scrollToBottom()
+}
 
 const askCollect = (payload) => collectBridge.ask({
   schema: payload.schema,

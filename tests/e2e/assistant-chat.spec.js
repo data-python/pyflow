@@ -77,7 +77,7 @@ test('模型发起能力调用时弹出收集框，确认后把结果回给模�
   await expect(dialog.getByText('SQL 已生成，可以直接复制。')).toBeVisible()
 })
 
-test('模型发起执行调用：气泡下的「确认执行」点一次就落库，结果回给模型', async ({ page }) => {
+test('模型发起执行调用：写语句探测后气泡下才摆「确认执行」，点了才落库，结果回给模型', async ({ page }) => {
   await page.addInitScript(() => {
     let turn = 0
     window.__execCalls = []
@@ -129,23 +129,81 @@ test('模型发起执行调用：气泡下的「确认执行」点一次就落�
   await dialog.getByPlaceholder('输入问题，Enter 发送，Shift+Enter 换行').fill('帮我把这条删了并执行')
   await dialog.getByRole('button', { name: '发送' }).click()
 
-  // 确认条常驻在气泡下方：SQL、目的、写语句提示都在，且没有弹框遮住对话
+  // 探测先跑一遍（不落库），后端说需要确认，条才出现在气泡下方
   await expect(page.getByTestId('exec-bar')).toBeVisible({ timeout: 10_000 })
   await expect(page.getByTestId('exec-purpose')).toContainText('删掉这个测试用户')
   await expect(page.getByTestId('exec-kind')).toContainText('需确认')
-  await expect(page.getByTestId('exec-write-warn')).toContainText('无法回滚')
-
-  // 一次点击就是确认：直接带 confirmWrite 落库（这里没有真实 MySQL，按 mock 语义验证调用形状）
-  await page.getByTestId('exec-run').click()
-  const calls = await page.evaluate(() => window.__execCalls)
+  await expect(page.getByTestId('exec-confirm-bar')).toContainText('无法回滚')
+  let calls = await page.evaluate(() => window.__execCalls)
   expect(calls).toHaveLength(1)
-  expect(calls[0].confirmWrite).toBe(true)
-  expect(calls[0].sql).toContain('DELETE FROM sys_user')
+  expect(calls[0].confirmWrite).toBe(false)
+
+  // 点「确认执行」才是二次确认：这一下带 confirmWrite 落库（这里没有真实 MySQL，按 mock 语义验证调用形状）
+  await page.getByTestId('exec-run').click()
+  calls = await page.evaluate(() => window.__execCalls)
+  expect(calls).toHaveLength(2)
+  expect(calls[1].confirmWrite).toBe(true)
+  expect(calls[1].sql).toContain('DELETE FROM sys_user')
 
   // 成功后条自己收口，结果回给模型
   await expect(page.getByTestId('exec-bar')).toBeHidden()
   await expect(dialog.getByText('sqlfill_exec · 已完成')).toBeVisible()
   await expect(dialog.getByText('已删除 2 行，提交完成。')).toBeVisible()
+})
+
+test('查询语句不问人：直接跑完，气泡下面不出现确认条', async ({ page }) => {
+  await page.addInitScript(() => {
+    let turn = 0
+    window.__execCalls = []
+    window.pywebview = {
+      api: {
+        aiStatus: async () => ({ ok: true, configured: true }),
+        mysqlProfiles: async () => ({
+          ok: true,
+          profiles: [{ id: 'p1', name: '本地库', host: 'db.local', port: 3306, user: 'root', database: 'demo', hasPassword: true }],
+        }),
+        mysqlExec: async (payload) => {
+          window.__execCalls.push({ confirmWrite: Boolean(payload.confirmWrite), sql: payload.sql })
+          return {
+            ok: true, kind: 'read', keyword: 'select', applied: false,
+            columns: [{ name: 'id' }], rows: [[1]], rowCount: 1, affectedRows: 0,
+            truncated: false, maxRows: 500, elapsedMs: 4,
+          }
+        },
+        aiChat: async () => {
+          turn += 1
+          if (turn === 1) {
+            return {
+              ok: true,
+              content: '',
+              toolCalls: [{
+                id: 'call_read',
+                type: 'function',
+                function: { name: 'sqlfill_exec', arguments: JSON.stringify({ sql: 'SELECT id FROM sys_user' }) },
+              }],
+            }
+          }
+          return { ok: true, content: '查到 1 行。' }
+        },
+      },
+    }
+  })
+
+  await page.goto('/')
+  await page.getByRole('button', { name: '打开助手' }).click()
+  const dialog = page.getByRole('dialog')
+  await expect(dialog).toBeVisible()
+
+  await dialog.getByPlaceholder('输入问题，Enter 发送，Shift+Enter 换行').fill('查一下用户表')
+  await dialog.getByRole('button', { name: '发送' }).click()
+
+  await expect(dialog.getByText('sqlfill_exec · 已完成')).toBeVisible({ timeout: 10_000 })
+  await expect(dialog.getByText('查到 1 行。')).toBeVisible()
+  await expect(page.getByTestId('exec-bar')).toBeHidden()
+
+  const calls = await page.evaluate(() => window.__execCalls)
+  expect(calls).toHaveLength(1)
+  expect(calls[0].confirmWrite).toBe(false)
 })
 
 test('纯转换能力不弹窗：模型调 json2csv_convert 直接拿到 CSV', async ({ page }) => {

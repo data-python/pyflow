@@ -1,18 +1,18 @@
 <template>
-  <section v-if="visible" class="execbar" data-testid="exec-bar" aria-label="确认执行">
+  <section v-if="visible && bar !== 'hidden'" class="execbar" data-testid="exec-bar" aria-label="确认执行">
     <div v-if="!hasApi" class="execbar__note" data-testid="exec-no-desktop">
       当前不是桌面端（没有 pywebview），SQL 不会执行；取消后自己复制走别的客户端。
     </div>
     <template v-else>
       <div class="execbar__head">
-        <span class="execbar__title">要执行的 SQL</span>
+        <span class="execbar__title">{{ confirming ? '这条要你点头才执行' : '执行 SQL' }}</span>
         <span class="execbar__kind" :class="{ 'is-write': writeSql }" data-testid="exec-kind">{{ kindLabel }}</span>
       </div>
       <p v-if="purpose" class="execbar__purpose" data-testid="exec-purpose">{{ purpose }}</p>
       <pre class="execbar__sql" data-testid="exec-sql-preview">{{ sqlPreview }}</pre>
 
       <div class="execbar__conn">
-        <select v-model="selectedId" class="execbar__select" data-testid="exec-profile-select" @change="applyProfile(selectedId)">
+        <select v-model="selectedId" class="execbar__select" data-testid="exec-profile-select" @change="onPick">
           <option value="">手动填连接</option>
           <option v-for="profile in profiles" :key="profile.id" :value="profile.id">{{ profile.name }}</option>
         </select>
@@ -35,9 +35,6 @@
 
       <p v-if="confirming" class="execbar__warn" data-testid="exec-confirm-bar">
         首关键字 {{ gate.state.keyword.toUpperCase() }}：执行后立即提交，无法回滚。
-      </p>
-      <p v-else-if="writeSql" class="execbar__warn" data-testid="exec-write-warn">
-        非查询语句：执行后立即提交，无法回滚。
       </p>
 
       <p v-if="errorText" class="execbar__error" data-testid="exec-error">{{ errorText }}</p>
@@ -68,10 +65,12 @@ const props = defineProps({
   sql: { type: String, default: '' },
   purpose: { type: String, default: '' },
 })
-const emit = defineEmits(['settle'])
+const emit = defineEmits(['settle', 'phase'])
 
 const LAST_KEY = 'pyflow.exec.profile'
 const READ_KEYWORDS = /^(select|show|desc|describe|explain|help|with)\b/i
+// 后端按首关键字判读，`SELECT … INTO OUTFILE` 会被当成查询直接跑；这里先拦住问一句
+const RISKY = /\binto\s+(outfile|dumpfile)\b/i
 
 const apiOf = () => window.pywebview?.api
 const hasApi = ref(false)
@@ -80,6 +79,8 @@ const loadingProfiles = ref(false)
 const selectedId = ref('')
 const keepPassword = ref(false)
 const errorText = ref('')
+// hidden：读语句探测时已经跑完，不留痕迹；confirm：等用户点头；error / setup：要人处理
+const bar = ref('hidden')
 const form = reactive({ host: '', port: '3306', user: 'root', password: '', database: '' })
 
 const sqlText = computed(() => String(props.sql || '').trim())
@@ -91,9 +92,9 @@ const sqlPreview = computed(() => {
   if (!sqlText.value) return '（没有可执行的 SQL）'
   return sqlText.value.length > 300 ? `${sqlText.value.slice(0, 300)}…` : sqlText.value
 })
-// 只做提示用：权威判定仍在后端 classify()，猜成读而后端说写时还会再停一次
+// 只做文案提示：要不要确认看 gate 状态，读语句根本走不到确认条上
 const writeSql = computed(() => Boolean(sqlBody.value) && !READ_KEYWORDS.test(sqlBody.value))
-const kindLabel = computed(() => (writeSql.value ? '非查询语句 · 需确认' : '查询语句'))
+const kindLabel = computed(() => (confirming.value || writeSql.value ? '非查询语句 · 需确认' : '查询语句'))
 
 const payload = (confirmWrite) => ({
   profileId: selectedId.value || '',
@@ -106,18 +107,28 @@ const payload = (confirmWrite) => ({
   confirmWrite,
 })
 
-// 写语句（前端提示）时 probe 就带 confirmWrite：用户在「确认执行」上的这一下点击就是二次确认。
-// 猜成读而后端回 needConfirm 时，gate 停在 confirming，按钮原地再点一次才提交，绝不自动重发。
+// 读语句不打扰人：探测这一下就把结果跑完；只有后端回 needConfirm 才把按钮摆到气泡下面。
 const gate = createConfirmGate({
-  probe: () => apiOf().mysqlExec(payload(writeSql.value)),
+  probe: () =>
+    RISKY.test(sqlBody.value)
+      ? Promise.resolve({ needConfirm: true, keyword: 'select … into outfile' })
+      : apiOf().mysqlExec(payload(false)),
   commit: () => apiOf().mysqlExec(payload(true)),
 })
 const busy = computed(() => gate.state.phase === 'running')
-const confirming = computed(() => gate.state.phase === 'confirming')
+const confirming = computed(() => bar.value === 'confirm' && gate.state.phase === 'confirming')
 const canExec = computed(() => hasApi.value && Boolean(sqlText.value) && Boolean(selectedId.value || form.host.trim()))
 
+const settle = (result) => {
+  bar.value = 'hidden'
+  emit('settle', {
+    result,
+    connection: { host: form.host, database: result.currentDatabase || form.database },
+  })
+}
+
 const loadProfiles = async () => {
-  if (typeof apiOf()?.mysqlProfiles !== 'function') return
+  if (typeof apiOf()?.mysqlProfiles !== 'function') return profiles.value
   loadingProfiles.value = true
   try {
     const res = await apiOf().mysqlProfiles()
@@ -127,10 +138,7 @@ const loadProfiles = async () => {
   } finally {
     loadingProfiles.value = false
   }
-  const last = selectedId.value || localStorage.getItem(LAST_KEY) || ''
-  const pick = profiles.value.find((item) => item.id === last) || profiles.value[0]
-  if (pick) applyProfile(pick.id)
-  else applyProfile('')
+  return profiles.value
 }
 
 const applyProfile = (id) => {
@@ -153,45 +161,82 @@ const applyProfile = (id) => {
   localStorage.setItem(LAST_KEY, profile.id)
 }
 
-const cancel = () => emit('settle', null)
-
-const finish = () => {
+/** 先探一次：读语句直接跑完收口，后端说需要确认才把条露出来 */
+const begin = async () => {
+  errorText.value = ''
+  bar.value = 'hidden'
+  await gate.start()
   if (gate.state.error) {
     errorText.value = gate.state.error
+    bar.value = 'error'
     return
   }
-  if (gate.state.phase === 'confirming') return
+  if (gate.state.phase === 'confirming') {
+    bar.value = 'confirm'
+    emit('phase', '等待你确认执行…')
+    return
+  }
   const result = gate.state.result
-  if (!result) return
-  if (!result.ok) {
+  if (result?.ok) return settle(result)
+  if (result) {
     errorText.value = result.error || '执行失败'
-    return
+    bar.value = 'error'
   }
-  // 成功即收口：结果回给能力回路，由模型把行数/影响面讲给用户，气泡条不再挡着对话
-  emit('settle', {
-    result,
-    connection: { host: form.host, database: result.currentDatabase || form.database },
-  })
+}
+
+const cancel = () => {
+  bar.value = 'hidden'
+  emit('settle', null)
 }
 
 const run = async () => {
   if (busy.value || !canExec.value) return
+  if (!confirming.value) return begin()
+
   errorText.value = ''
-  if (confirming.value) await gate.accept()
-  else await gate.start()
-  finish()
+  await gate.accept()
+  if (gate.state.error) {
+    errorText.value = gate.state.error
+    bar.value = 'error'
+    return
+  }
+  const result = gate.state.result
+  if (result?.ok) return settle(result)
+  errorText.value = result?.error || '执行失败'
+  bar.value = 'error'
+}
+
+// 换连接要把探测重来一遍：写语句的探测不落库，读语句直接按新连接跑
+const onPick = async () => {
+  applyProfile(selectedId.value)
+  if (bar.value === 'hidden' || bar.value === 'setup') return
+  await begin()
 }
 
 watch(() => props.visible, async (visible) => {
   if (!visible) return
-  hasApi.value = typeof apiOf()?.mysqlExec === 'function'
   gate.reset()
   errorText.value = ''
+  bar.value = 'hidden'
   keepPassword.value = false
   selectedId.value = ''
   Object.assign(form, { host: '', port: '3306', user: 'root', password: '', database: '' })
   profiles.value = []
-  if (hasApi.value) await loadProfiles()
+  hasApi.value = typeof apiOf()?.mysqlExec === 'function'
+  if (!hasApi.value) {
+    bar.value = 'setup'
+    return
+  }
+  await loadProfiles()
+  const last = localStorage.getItem(LAST_KEY) || ''
+  const pick = profiles.value.find((item) => item.id === last) || profiles.value[0]
+  if (!pick) {
+    // 一条连接都没有：这时候必须让人填，否则连探测都发不出去
+    bar.value = 'setup'
+    return
+  }
+  applyProfile(pick.id)
+  await begin()
 }, { immediate: true })
 </script>
 

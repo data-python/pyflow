@@ -15,7 +15,7 @@ description: 给 pyflow 新增一个「AI 能自己调用的能力/示例」时�
 | --- | --- | --- | --- |
 | 纯计算 | 否 | `json2csv_convert` | 无 |
 | 收集参数再继续 | 是 | `sqlfill_collect` | `askCollect` |
-| 执行前人工确认 | 是 | `sqlfill_exec` | `askExec` + `createConfirmGate`（气泡下常驻确认条，不弹框） |
+| 执行前人工确认 | 是 | `sqlfill_exec` | `askExec` + `createConfirmGate`（只有 needConfirm 才在气泡下摆确认条） |
 | 后台执行 | 否 | `sqlfill_exec_confirm` | 浏览器确认页（MCP） |
 
 桌面通道（`channels: ['desktop']`）可以有弹框，`requiresUi: true`；MCP 通道没有 UI，写操作必须 `confirmation: 'explicit'`。两者不能混：`requiresUi: true` 一旦带 `mcp`，`validate()` 直接报错。
@@ -149,7 +149,7 @@ const askXxx = (payload) => xxxBridge.ask({ sql: String(payload?.sql || '') })
 
 执行类动作再加一道 `createConfirmGate`（`src/core/confirmGate.js`）：`probe()` 先试、后端回 `needConfirm` 就停在 `confirming`、必须用户点 `accept()` 才跑 `commit()`。**不许失败自动重发确认。**
 
-执行确认不弹框：`ExecBar.vue` 常驻在对话气泡下方（`visible` 由 bridge 控制，塞在消息列表和输入框之间），按钮就是「确认执行」。前端已知是写语句时，`probe()` 直接带 `confirmWrite: true`——用户在「确认执行」上那一下点击就是二次确认，按钮旁常显「执行后立即提交，无法回滚」。前端猜成读、后端回 `needConfirm` 时 gate 停在 `confirming`，按钮原地再点一次才提交。**读语句永远先 `confirmWrite: false`；任何情况下都不许脚本替人点第二次。**
+执行确认不弹框：`ExecBar.vue` 挂在对话气泡下方（`visible` 由 bridge 控制，塞在消息列表和输入框之间），**但只在需要二次确认时才出现**。流程是 `probe()` 先跑一遍（`confirmWrite: false`）：后端回 `ok` 就当没这回事，结果直接回能力回路，气泡下面不留任何条；回 `needConfirm` 才展开确认条，用户点「确认执行」= `accept()` → `commit()`。条上常显「首关键字 X：执行后立即提交，无法回滚」。**`probe()` 绝不许带 `confirmWrite: true`，任何情况下都不许脚本替人点第二次。** 另外 `SELECT … INTO OUTFILE / DUMPFILE` 后端按首关键字会判成读，`ExecBar` 自己拦一道先问，别让它被静默执行。
 
 ## 6. 挂 MCP（只在动作声明了 mcp 通道时）
 
@@ -238,7 +238,7 @@ MCP 侧动过就补 `tests/python/test_mcp.py`：工具清单、确认单状态�
 
 - 纯计算：`src/core/json2csvActions.js`（49 行，最短）
 - 收集弹框：`src/core/sqlfillActions.js` + `src/components/CollectDialog.vue`
-- 执行确认：`src/core/sqlfillActions.js` 的 `sqlfill_exec` + `src/components/ExecBar.vue`（气泡下常驻确认条）+ `createConfirmGate`
+- 执行确认：`src/core/sqlfillActions.js` 的 `sqlfill_exec` + `src/components/ExecBar.vue`（只在 needConfirm 时出现在气泡下）+ `createConfirmGate`
 - MCP 显式确认：`pyapp/p30_mcp.py` 的 `sqlfill_exec_confirm` + `ConfirmStore` + `ConfirmServer`（本地 `http.server`）
 - 产出文件 + 两阶段确认（最贴近新增能力）：`src/core/excelmergeActions.js` + `src/components/ExcelMergeDialog.vue` + `excelmerge_merge_confirm`；只产一张图的小号版本是 `handwrite`
 - 只读、不需要弹框：`src/core/pdfoutlineActions.js` + `pdfoutline_read`（双通道，最短的对照片）
