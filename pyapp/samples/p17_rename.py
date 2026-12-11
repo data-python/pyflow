@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 '''
-FilePath: pyapp/p91_rename.py
+FilePath: pyapp/p17_rename.py
 Description: 批量重命名（场景私有：同目录改基本名，两阶段执行、可撤销、可恢复）
 
 口径（_todo/20261207-rn.md）：

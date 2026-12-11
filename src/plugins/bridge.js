@@ -45,7 +45,7 @@ const PRIMITIVES = {
  * 插件自己就是界面，不需要壳再弹一次，所以这里直接映射到底层方法，
  * 跳过 requiresUi 那一层。参数校验由各 api 方法自己做。
  *
- * 只收 core 层。excelMerge 那组在 samples/p92_excel_merge.py，属于示例，
+ * 只收 core 层。excelMerge 那组在 samples/p17_excel_merge.py，属于示例，
  * 曾经放过一版，等于把示例能力开给了外部插件，已经拿掉。
  */
 const ACTIONS = {

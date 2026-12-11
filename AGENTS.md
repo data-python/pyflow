@@ -19,15 +19,17 @@
 
 ## 功能页与场景脚本编号（强制）
 
-- `src/pages/` 下除 `index.vue`、`404.vue` 外，所有功能页文件名一律为 `<两位序号>-原名.vue`。序号就是菜单 `[组-页]` 的组号与页号直接拼接：`[3-1]` 对应 `31-BlindWatermark.vue`。
-- 序号固定两位，组号和页号都只取 1-9，不得出现 `101-` 这类三位前缀。一个功能下可以有多个页面或脚本，它们共用同一个序号，**允许重复，不要求唯一**。
-- 菜单标题同步写成 `[组-页]名称`，例如 `[2-2]MyBatis参数填充`；只给已经落到页面上的菜单项编号，纯占位分组不硬凑。
+- 编号来自 `luo0412/note` 的 `idx` 目录：9 个一级大类 × 9 个二级小类，`[大类-小类]` 的两个数字直接拼成两位。`[1-7]office-media-办公媒介` → `17`，`[8-6]movie-poster-电影剧作` → `86`。
+- `src/pages/` 下除 `index.vue`、`404.vue`、`PluginHost.vue` 外，所有功能页文件名一律为 `<两位序号>-原名.vue`，例如 `17-BatchFileRenamePage.vue`。
+- 序号固定两位，N 和 M 都只取 1-9，不得出现 `101-` 这类三位前缀。一个分类下可以有多个页面或脚本，它们共用同一个序号，**允许重复，不要求唯一**。
+- 菜单标题同步写成 `[大类-小类]名称`，例如 `[1-7]批量重命名`；只给已经落到页面上的菜单项编号，纯占位项按它将来会落的分类先写编号也行。
+- 菜单顶层按 9 个大类组织（`[0]计算机基础` … `[8]生活`），空分类暂时不建组，等有页面再加。
 - 路由由 `src/router.js` 自动剥掉文件名数字前缀，**URL 始终是原名**，改名不能让 `/Settings`、`/MybatisSqlFillPage` 这类旧地址失效。
-- Python 场景模块统一为 `p<两位序号>_原名.py`，例如 `p22_mysql_exec.py` 对应 `[2-2]`。Python 文件名不能以数字开头，`p` 是固定前缀，不是可省的分组字母。
-- 旧页按功能并入现有 1-9 组，不另开 10 组以上；组内页号超过 9 时，共用已有功能号或拆组，不扩成三位。
-- 共享模块按主要使用页编号，不单独造号；纯基础模块（`ai_chat.py`、`api.py`、`main.py`、`config.py`、`utils/tinydb_utils.py`、`utils/site_data_utils.py`、`utils/open_path_utils.py`）保持原名。
-- 新增页面或脚本**先登记** [`src/pages/README.md`](src/pages/README.md)，再按编号命名，并同步 `src/menu.js`、导入路径、测试与文档。编号一旦定下不改；新增优先共用现有功能号或取本组下一个空号，删页留空号，不复用。
-- `tests/unit/page-naming.test.js` 与 `tests/unit/menu.test.js` 会校验前缀固定两位、README 映射齐全、Python 模块存在、菜单标题编号一致；不再校验前缀唯一。
+- Python 场景模块统一为 `p<两位序号>_原名.py`，例如 `p33_mysql_exec.py` 对应 `[3-3]`。Python 文件名不能以数字开头，`p` 是固定前缀，不是可省的分类字母。
+- 页面该落哪个分类拿不准时，先读 [`.agents/skills/num/SKILL.md`](.agents/skills/num/SKILL.md) 里的 9×9 全表和三步判定，别自己拍一个组。
+- 共享模块按主要使用页编号，不单独造号；纯基础模块（`ai_chat.py`、`api.py`、`main.py`、`config.py`、`p00_home.py`、`p30_mcp.py`）保持原名。
+- 新增页面或脚本**先登记** [`src/pages/README.md`](src/pages/README.md)，再按编号命名，并同步 `src/menu.js`、导入路径、测试与文档。编号一旦定下不改；新增优先共用现有分类号。
+- `tests/unit/page-naming.test.js` 与 `tests/unit/menu.test.js` 会校验前缀固定两位、README 映射齐全、Python 模块存在、菜单标题编号一致；不校验前缀唯一。
 
 ## 软件定调（强制）
 

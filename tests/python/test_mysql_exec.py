@@ -2,8 +2,8 @@ import sqlite3
 
 import pytest
 
-import p11_ai_settings as ai_settings
-from samples import p22_mysql_exec as mysql_exec
+import p16_ai_settings as ai_settings
+from samples import p33_mysql_exec as mysql_exec
 
 
 

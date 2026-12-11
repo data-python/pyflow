@@ -5,7 +5,7 @@ FilePath: pyapp/p30_mcp.py
 Description: PyFlow 能力 MCP 服务（stdio）。
 
 工具名、标题、描述、参数 schema 全部来自 capabilities.py，本文件不手写第二份。
-能直接 import 后端引擎的一律直连：执行走 p22_mysql_exec，改名走 p91_rename。
+能直接 import 后端引擎的一律直连：执行走 p33_mysql_exec，改名走 p17_rename。
 只有「MyBatis / BeetlSQL 动态 SQL 解析」不在 Python 侧——那份引擎是前端的
 src/pages/sqlDynamic.js，浏览器里实时渲染要用，所以通过子进程桥复用同一份，
 不在 Python 里再写一套。
@@ -37,15 +37,15 @@ from core.registry import Missing
 # "壳是底座、示例可删"的验收条件。缺了就用 Missing 顶替，工具清单里把
 # 依赖它们的几个剔掉，剩下的照常工作。
 try:
-    from samples import p22_mysql_exec as mysqlexec
-    from samples import p91_rename as rename_engine
-    from samples import p92_excel_merge as excel_merge
+    from samples import p33_mysql_exec as mysqlexec
+    from samples import p17_rename as rename_engine
+    from samples import p17_excel_merge as excel_merge
 
     SAMPLES = True
 except ImportError:
-    mysqlexec = Missing('samples.p22_mysql_exec')
-    rename_engine = Missing('samples.p91_rename')
-    excel_merge = Missing('samples.p92_excel_merge')
+    mysqlexec = Missing('samples.p33_mysql_exec')
+    rename_engine = Missing('samples.p17_rename')
+    excel_merge = Missing('samples.p17_excel_merge')
     SAMPLES = False
 
 # 依赖 samples 的工具。samples 不在时这些既不该出现在清单里（模型看到就会调），
@@ -57,7 +57,7 @@ SAMPLE_ACTIONS = frozenset({
     'excelmerge_preview',
     'excelmerge_merge_confirm',
 })
-from utils.p93_pdf_outline_utils import read_pdf_outlines
+from utils.p17_pdf_outline_utils import read_pdf_outlines
 
 try:
     from mcp.server import Server
@@ -671,7 +671,7 @@ def _normalize_connection(raw):
 def _handwrite_engine():
     '''handright 按独立 requirements 安装，缺包时返回 None，只让这一个工具降级。'''
     try:
-        from utils import p61_handright_utils as engine
+        from utils import p15_handright_utils as engine
     except Exception:  # noqa: BLE001 - ImportError / Pillow 编译问题都归为一类
         return None
     return engine

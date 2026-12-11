@@ -7,8 +7,8 @@ describe('buildRoutes', () => {
   it('把 glob key 转成路由，index 映射到根路径', () => {
     const routes = buildRoutes({
       './pages/index.vue': stub('index'),
-      './pages/12-SysInfo.vue': stub('SysInfo'),
-      './pages/95-JSON2CSV.vue': stub('JSON2CSV'),
+      './pages/62-SysInfo.vue': stub('SysInfo'),
+      './pages/17-JSON2CSV.vue': stub('JSON2CSV'),
     })
 
     expect(routes.map((route) => route.path)).toEqual([

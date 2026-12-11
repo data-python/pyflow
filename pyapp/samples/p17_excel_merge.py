@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 '''
-FilePath: pyapp/p92_excel_merge.py
+FilePath: pyapp/p17_excel_merge.py
 Description: 同表头 XLSX 纵向汇总（office.md 的 B1，场景私有，不做通用合并平台）
 
 口径（都是硬规则，宁可报错也不静默改数据）：

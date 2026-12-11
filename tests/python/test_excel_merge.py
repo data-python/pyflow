@@ -5,7 +5,7 @@ import time
 import pytest
 from openpyxl import Workbook, load_workbook
 
-from samples import p92_excel_merge as excel_merge
+from samples import p17_excel_merge as excel_merge
 
 
 def save_book(path, headers, rows, title='明细', sheets=None):

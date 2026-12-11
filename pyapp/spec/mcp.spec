@@ -38,24 +38,24 @@ a = Analysis(
         # 引擎按需 import 的模块，静态分析看不到，显式钉住
         'pymysql',
         'cryptography',
-        'p11_ai_settings',
+        'p16_ai_settings',
         'core',
         'core.capabilities',
         'core.registry',
         'samples',
-        'samples.p22_mysql_exec',
-        'samples.p91_rename',
-        'samples.p92_excel_merge',
+        'samples.p33_mysql_exec',
+        'samples.p17_rename',
+        'samples.p17_excel_merge',
         # handwrite 是可选依赖，且是函数内延迟 import，静态分析看不到：
         # 不钉住的话打包出来的 MCP 端一调就 MISSING_DEPS。
         'handright',
-        'utils.p61_handright_utils',
+        'utils.p15_handright_utils',
     ],
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
     # MCP 不碰界面、不画图、不算数：把 GUI 与科学计算栈全排掉。
-    # 业务侧的 tinydb / paramiko / openpyxl 不排：p11_ai_settings 与 p91_rename
+    # 业务侧的 tinydb / paramiko / openpyxl 不排：p16_ai_settings 与 p17_rename
     # 是间接依赖，排错了是运行期 ImportError，省下的体积不值这个风险。
     excludes=[
         'tkinter', 'matplotlib', 'numpy', 'pandas',

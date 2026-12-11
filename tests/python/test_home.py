@@ -3,10 +3,10 @@ import os
 import pytest
 
 import p00_home
-import p11_ai_settings as ai_settings
-from samples import p22_mysql_exec as mysql_exec
-from samples import p22_sqlfill_store as sqlfill_store
-from samples import p91_rename as rename
+import p16_ai_settings as ai_settings
+from samples import p33_mysql_exec as mysql_exec
+from samples import p33_sqlfill_store as sqlfill_store
+from samples import p17_rename as rename
 from utils import site_data_utils
 
 

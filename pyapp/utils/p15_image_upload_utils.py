@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 '''
-FilePath: pyapp/utils/p62_image_upload_utils.py
+FilePath: pyapp/utils/p15_image_upload_utils.py
 Description: 图片拖拽/选择上传的落盘逻辑（纯本地，无远端服务）
 usage: 前端把文件内容转成 base64 传进来，或直接传本地路径，统一落到指定目录
 '''

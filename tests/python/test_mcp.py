@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'pyapp'))
 
 from core import capabilities
-from samples import p22_mysql_exec as mysqlexec  # noqa: E402
+from samples import p33_mysql_exec as mysqlexec  # noqa: E402
 import p30_mcp as mcp  # noqa: E402
 
 

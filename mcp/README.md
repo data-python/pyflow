@@ -12,9 +12,9 @@ pyapp/capabilities.py          唯一事实来源（能力 / 步骤 / 动作 / �
         ▼
 pyapp/p30_mcp.py               通用 MCP 服务（Python，stdio）：按 channels 过滤、注册工具、转发调用
         │
-        ├── 执行   ──► pyapp/p22_mysql_exec.py       （MySQL 连接、profile、SSL、写确认）
-        ├── 改名   ──► pyapp/p91_rename.py           （预览算名，只读）
-        ├── 密钥   ──► pyapp/p11_ai_settings.py      （主密钥、AES-GCM、Windows DPAPI）
+        ├── 执行   ──► pyapp/p33_mysql_exec.py       （MySQL 连接、profile、SSL、写确认）
+        ├── 改名   ──► pyapp/p17_rename.py           （预览算名，只读）
+        ├── 密钥   ──► pyapp/p16_ai_settings.py      （主密钥、AES-GCM、Windows DPAPI）
         └── 解析   ──► mcp/bridge/sqlfill.mjs  ──►  src/core/sqlfill.js
                                                     src/pages/sqlDynamic.js
 ```
@@ -116,7 +116,7 @@ macOS（`.app` 里的主二进制，**要带 `--mcp`**）：
 
 ## Excel 汇总
 
-同一表头的多个 `.xlsx` 合成一张（`pyapp/p92_excel_merge.py`，桌面端对应 92 号页面），MCP 侧两步：
+同一表头的多个 `.xlsx` 合成一张（`pyapp/p17_excel_merge.py`，桌面端对应 92 号页面），MCP 侧两步：
 
 1. `excelmerge_preview`：只读预检，回 `planId`、合并后的列、总行数、每个文件的表头/行数，以及表头不一致、重复列、公式文本这类问题。
 2. `excelmerge_merge_confirm`：第一次调用不带 `confirmId`，建确认单并回 `NEED_CONFIRM` + `confirmUrl`；用户在确认页点批准后，带同一个 `confirmId` 再调才真正写文件，回输出路径与写入行数。

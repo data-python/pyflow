@@ -4,7 +4,7 @@ import sqlite3
 import pytest
 
 import ai_chat
-import p11_ai_settings as ai_settings
+import p16_ai_settings as ai_settings
 
 ENV_NAMES = (
     'PYFLOW_DEEPSEEK_KEY', 'DEEPSEEK_API_KEY',

@@ -1,5 +1,5 @@
 // pdfoutline 能力的桌面端实现：读 PDF 书签（只读），解析与层级还原都在 Python
-// （pyapp/utils/p93_pdf_outline_utils.py）。这里只做入参校验与结果摘要。
+// （pyapp/utils/p17_pdf_outline_utils.py）。这里只做入参校验与结果摘要。
 // 键名必须与 pyapp/capabilities.py 的 actions 一致，tests/python/test_capabilities.py 会核对。
 
 export const PDFOUTLINE_ACTIONS = ['pdfoutline_read']

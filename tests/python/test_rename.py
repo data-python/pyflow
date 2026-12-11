@@ -5,7 +5,7 @@ import sqlite3
 
 import pytest
 
-from samples import p91_rename as rename
+from samples import p17_rename as rename
 
 
 @pytest.fixture(autouse=True)

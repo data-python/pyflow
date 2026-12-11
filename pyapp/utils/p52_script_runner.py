@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 '''
-FilePath: pyapp/utils/p73_script_runner.py
+FilePath: pyapp/utils/p52_script_runner.py
 Description: 用户脚本的执行层：解释器探测 + 有界输出 + 超时/取消/回收
 
 设计口径见 _todo/20261207-pyscript.md「待实施」三项：

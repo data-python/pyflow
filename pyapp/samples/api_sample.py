@@ -8,20 +8,20 @@ Description: 示例方法 —— 48 个功能页的入口，整包可以删掉
 导入失败就当这层不存在：不是崩溃，是"这份构建没带示例"。
 '''
 
-from utils.p15_deploy_fe_project_utils import deploy_fe_project
+from utils.p45_deploy_fe_project_utils import deploy_fe_project
 from utils.p54_extract_urls_utils import extract_url
-from utils.p55_extract_news_utils import extract_html, extract_news
-from utils.p61_handright_utils import get_handwrite
-from utils.p66_remove_bg_utils import remove_bg
-from utils.p93_pdf_outline_utils import gen_pdf_outlines, read_pdf_outlines
-from utils.p95_convert_json_to_csv_utils import convert_json_to_csv
+from utils.p54_extract_news_utils import extract_html, extract_news
+from utils.p15_handright_utils import get_handwrite
+from utils.p15_remove_bg_utils import remove_bg
+from utils.p17_pdf_outline_utils import gen_pdf_outlines, read_pdf_outlines
+from utils.p17_convert_json_to_csv_utils import convert_json_to_csv
 
 from core.api_base import ApiBase
 
-from samples import p22_mysql_exec as mysql_exec
-from samples import p22_sqlfill_store as sqlfill_store
-from samples import p91_rename as rename
-from samples import p92_excel_merge as excel_merge
+from samples import p33_mysql_exec as mysql_exec
+from samples import p33_sqlfill_store as sqlfill_store
+from samples import p17_rename as rename
+from samples import p17_excel_merge as excel_merge
 
 
 class ApiSample(ApiBase):

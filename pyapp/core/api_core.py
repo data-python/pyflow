@@ -20,9 +20,9 @@ import ai_chat
 import p00_home
 from core.api_base import ApiBase, python_executable
 from core import capabilities
-from utils import p73_script_runner as script_runner
+from utils import p52_script_runner as script_runner
 from utils.open_path_utils import open_path
-from utils.p62_image_upload_utils import (default_dir, list_images, open_dir,
+from utils.p15_image_upload_utils import (default_dir, list_images, open_dir,
                                           preview_data_url, save_base64_images,
                                           save_local_images)
 from utils.site_data_utils import active_backend, clear_site_data, storage_dir

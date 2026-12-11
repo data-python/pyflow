@@ -2,7 +2,7 @@ from pathlib import Path
 
 from pypdf import PdfWriter
 
-from utils.p93_pdf_outline_utils import _walk, gen_pdf_outlines
+from utils.p17_pdf_outline_utils import _walk, gen_pdf_outlines
 
 
 class FakeOutlineItem:

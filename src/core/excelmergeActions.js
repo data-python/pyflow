@@ -1,5 +1,5 @@
 // excelmerge 能力的桌面端实现：预检直连桌面接口，落盘交给弹窗（选输出 + 确认），
-// 这一层只做入参校验与结果摘要，合并规则全在 Python（pyapp/p92_excel_merge.py）。
+// 这一层只做入参校验与结果摘要，合并规则全在 Python（pyapp/p17_excel_merge.py）。
 // 键名必须与 pyapp/capabilities.py 的 actions 一致，tests/python/test_capabilities.py 会核对。
 
 export const EXCELMERGE_ACTIONS = ['excelmerge_preview', 'excelmerge_merge']

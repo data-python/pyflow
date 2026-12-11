@@ -2,7 +2,7 @@ import pytest
 
 pytest.importorskip('handright', reason='handright 按独立 requirements 安装，缺包时跳过')
 
-from utils.p61_handright_utils import _safe_name
+from utils.p15_handright_utils import _safe_name
 
 
 @pytest.mark.parametrize(

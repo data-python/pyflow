@@ -1,4 +1,4 @@
-// rename 能力的桌面端实现：模板与冲突校验都在 Python（p91_rename.plan），
+// rename 能力的桌面端实现：模板与冲突校验都在 Python（p17_rename.plan），
 // 这一层只做入参校验、把请求交给弹框、把结果收成模型能读的摘要。
 // 键名必须与 pyapp/capabilities.py 的 actions 一致，tests/python/test_capabilities.py 会核对。
 

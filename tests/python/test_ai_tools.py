@@ -8,7 +8,7 @@ import pytest
 
 import ai_chat
 from core import capabilities
-import p11_ai_settings as ai_settings
+import p16_ai_settings as ai_settings
 
 
 # ---------------------------------------------------------------- 工具声明

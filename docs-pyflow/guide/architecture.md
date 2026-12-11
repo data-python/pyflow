@@ -36,7 +36,7 @@
 | 位置 | 形式 | 例子 |
 | --- | --- | --- |
 | 页面文件 | `src/pages/<组><页>-原名.vue` | `22-MybatisSqlFillPage.vue` |
-| 后端模块 | `pyapp/samples/p<组><页>_原名.py` | `p22_mysql_exec.py` |
+| 后端模块 | `pyapp/samples/p<组><页>_原名.py` | `p33_mysql_exec.py` |
 | 菜单标题 | `[组-页]名称` | `[2-2]MyBatis参数填充` |
 
 Python 文件名不能以数字开头，否则普通 `import` 会失效，所以统一加 `p` 前缀。一个功能号可以对应多个脚本，序号允许重复、删页留空号不复用。台账在 `src/pages/README.md`，改页面前先改那张表。
@@ -49,7 +49,7 @@ Python 文件名不能以数字开头，否则普通 `import` 会失效，所以
 
 `~/.pyflow` 下的 TinyDB 单文件库。路径统一走 `pyapp/p00_home.py` 的 `path()`——不要在别处手拼 `~`，切换配置目录后两边会读到不同的库。
 
-SQL 连接密码不明文存：Windows 走 DPAPI，凭据与 `pyflow-settings-key-v1` 这个 entropy 绑定。相关实现在 `pyapp/p11_ai_settings.py`，用 ctypes 直接调系统接口，不依赖第三方库。
+SQL 连接密码不明文存：Windows 走 DPAPI，凭据与 `pyflow-settings-key-v1` 这个 entropy 绑定。相关实现在 `pyapp/p16_ai_settings.py`，用 ctypes 直接调系统接口，不依赖第三方库。
 
 这两个文件留在 `pyapp/` 根目录，没有进 `core/`——`core/` 装的是"暴露给前端的 API 方法"，而它们是模块级的工具函数，被各处直接 import。
 

@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from utils import p73_script_runner as script_runner
+from utils import p52_script_runner as script_runner
 
 
 def wait_done(job_id, timeout=20):

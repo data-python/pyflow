@@ -1,5 +1,5 @@
 // handwrite 能力的桌面端实现：文本→手写图，确认与选目录交给弹窗，
-// 渲染全在 Python（pyapp/utils/p61_handright_utils.py + handright）。
+// 渲染全在 Python（pyapp/utils/p15_handright_utils.py + handright）。
 // 键名必须与 pyapp/capabilities.py 的 actions 一致，tests/python/test_capabilities.py 会核对。
 //
 // 只输出第一页：handright 会把长文拆成多张，引擎只落第一张。这个限制必须写进
