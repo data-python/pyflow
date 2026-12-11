@@ -68,7 +68,12 @@ async function load() {
       plugins.value[0] ||
       null
   } catch (err) {
-    error.value = `拉不到插件清单：${err.message}`
+    // Pages 的 CDN 在同步期会返回不带 CORS 头的 503，浏览器统一报成
+    // "Failed to fetch"，看起来像代码坏了。这里把它翻成人话。
+    const syncHint = /failed to fetch|networkerror/i.test(err.message)
+      ? '。如果刚发布过插件，等一两分钟再点刷新——CDN 同步完成前就是这个报错'
+      : ''
+    error.value = `拉不到插件清单：${err.message}${syncHint}`
     plugins.value = []
     current.value = null
   } finally {
