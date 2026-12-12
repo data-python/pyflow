@@ -437,3 +437,113 @@ def test_real_failure_propagates_through_flow(tmp_path):
     assert result['ok'] is False
     assert result['node'] == 'plan'
     assert result['code'], '真实失败要带出具体 code，不能只剩 NODE_FAILED'
+
+
+def test_real_scan_defaults_render_chain():
+    '''scan → defaults → render 真链路：中间不手工转换，靠 $from 直接连。'''
+    sql = 'select * from t where id = #{id}'
+    flow = {
+        'version': '1',
+        'id': 'realchain',
+        'title': '真链路',
+        'inputs': {
+            'type': 'object',
+            'properties': {'sql': {'type': 'string', 'description': 'MyBatis 模板'}},
+            'required': ['sql'],
+        },
+        'nodes': [
+            {'id': 'scan', 'op': 'sqlfill_scan', 'args': {'mode': 'mybatis', 'sql': {'$in': 'sql'}}},
+            {'id': 'defaults', 'op': 'sqlfill_defaults', 'args': {'mode': 'mybatis', 'sql': {'$in': 'sql'}}},
+            {
+                'id': 'render',
+                'op': 'sqlfill_render',
+                'args': {
+                    'mode': 'mybatis',
+                    'sql': {'$in': 'sql'},
+                    'values': {'$from': 'defaults.values'},
+                },
+            },
+        ],
+    }
+    result = flow_contract.run_flow(flow, {'sql': sql}, real_dispatch())
+    assert result['ok'] is True, result
+    assert result['results']['defaults']['count'] == 1
+    assert result['results']['render']['sql'] == "select * from t where id = ''"
+
+
+def test_cancel_stops_between_nodes():
+    '''取消探针在节点之间生效：已经跑完的节点结果保留，后续节点不跑。'''
+    calls = []
+
+    def dispatch(op, args):
+        calls.append(op)
+        return {'ok': True, 'n': len(calls)}
+
+    flow = {
+        'version': '1',
+        'id': 'cancel',
+        'title': '取消',
+        'nodes': [
+            {'id': 'a', 'op': 'json2csv_convert', 'args': {'json': '[]'}},
+            {'id': 'b', 'op': 'json2csv_convert', 'args': {'json': '[]'}},
+        ],
+    }
+    asked = {'n': 0}
+
+    def should_cancel():
+        asked['n'] += 1
+        return asked['n'] > 1
+
+    result = flow_contract.run_flow(flow, {}, dispatch, should_cancel=should_cancel)
+    assert result['ok'] is False
+    assert result['code'] == 'CANCELLED'
+    assert result['node'] == 'b'
+    assert calls == ['json2csv_convert'], '第二个节点不该被执行'
+
+
+def test_cancel_callback_raising_does_not_break_flow():
+    '''取消回调自己抛异常时按「没取消」处理，不能把正常执行带崩。'''
+
+    def dispatch(op, args):
+        return {'ok': True, 'n': 1}
+
+    def should_cancel():
+        raise RuntimeError('探针坏了')
+
+    flow = {
+        'version': '1',
+        'id': 'badprobe',
+        'title': '坏探针',
+        'nodes': [{'id': 'a', 'op': 'json2csv_convert', 'args': {'json': '[]'}}],
+    }
+    result = flow_contract.run_flow(flow, {}, dispatch, should_cancel=should_cancel)
+    assert result['ok'] is True, result
+
+
+def test_cancel_emits_event_with_done_list():
+    '''取消要带 done 列表，界面才知道哪些节点已经出了结果。'''
+    events = []
+
+    def dispatch(op, args):
+        return {'ok': True}
+
+    flow = {
+        'version': '1',
+        'id': 'cancelev',
+        'title': '取消事件',
+        'nodes': [
+            {'id': 'a', 'op': 'json2csv_convert', 'args': {'json': '[]'}},
+            {'id': 'b', 'op': 'json2csv_convert', 'args': {'json': '[]'}},
+        ],
+    }
+    asked = {'n': 0}
+
+    def should_cancel():
+        asked['n'] += 1
+        return asked['n'] > 1
+
+    flow_contract.run_flow(flow, {}, dispatch, on_event=events.append, should_cancel=should_cancel)
+    cancel_events = [event for event in events if event['type'] == 'flow_cancel']
+    assert len(cancel_events) == 1
+    assert cancel_events[0]['done'] == ['a']
+    assert cancel_events[0]['node'] == 'b'

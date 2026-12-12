@@ -48,16 +48,19 @@ def test_describe_for_model_mentions_ids():
 
 
 def test_sqlfill_actions_declared():
-    '''桌面端两个入口 + MCP 三个无弹框入口，参数形状稳定。'''
+    '''桌面端两个入口 + MCP 五个无弹框入口，参数形状稳定。'''
     by_id = {cap['id']: cap for cap in capabilities.list_capabilities()}
     actions = {item['name']: item for item in by_id['sqlfill']['actions']}
 
-    assert set(actions) == {'sqlfill_collect', 'sqlfill_exec', 'sqlfill_scan', 'sqlfill_render', 'sqlfill_profiles', 'sqlfill_exec_confirm'}
+    assert set(actions) == {
+        'sqlfill_collect', 'sqlfill_exec', 'sqlfill_scan', 'sqlfill_render',
+        'sqlfill_defaults', 'sqlfill_profiles', 'sqlfill_exec_confirm',
+    }
     # 只钉本能力自己的顺序：加新能力时全量清单会变，这里不该跟着红
     all_names = capabilities.action_names()
     assert [name for name in all_names if name.startswith('sqlfill_')] == [
-        'sqlfill_collect', 'sqlfill_exec', 'sqlfill_scan', 'sqlfill_render', 'sqlfill_profiles',
-        'sqlfill_exec_confirm',
+        'sqlfill_collect', 'sqlfill_exec', 'sqlfill_scan', 'sqlfill_render',
+        'sqlfill_defaults', 'sqlfill_profiles', 'sqlfill_exec_confirm',
     ]
     for channel in ('desktop', 'mcp'):
         names = capabilities.action_names(channel)

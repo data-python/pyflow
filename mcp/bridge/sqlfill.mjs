@@ -4,7 +4,7 @@
 // 用法：node mcp/bridge/sqlfill.mjs scan|render < payload.json
 // stdout 只放结果 JSON，任何诊断信息走 stderr。
 
-import { scan, render } from '../../src/core/sqlfill.js'
+import { scan, render, collect } from '../../src/core/sqlfill.js'
 
 const readStdin = () => new Promise((resolve) => {
   const chunks = []
@@ -15,9 +15,10 @@ const readStdin = () => new Promise((resolve) => {
 
 const reply = (payload) => process.stdout.write(JSON.stringify(payload))
 
+const ops = { scan, render, collect }
 const op = process.argv[2]
-if (op !== 'scan' && op !== 'render') {
-  console.error(`未知操作：${op}，只支持 scan / render`)
+if (!ops[op]) {
+  console.error(`未知操作：${op}，只支持 scan / render / collect`)
   process.exit(2)
 }
 
@@ -31,7 +32,7 @@ try {
 }
 
 try {
-  reply(op === 'render' ? render(input) : scan(input))
+  reply(ops[op](input))
 } catch (error) {
   reply({ ok: false, code: 'PARSE_ERROR', message: String(error?.message || error) })
 }

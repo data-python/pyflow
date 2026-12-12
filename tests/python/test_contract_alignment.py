@@ -65,6 +65,28 @@ def test_sqlfill_render(tool):
     assert_declared_present('sqlfill_render', result)
 
 
+def test_sqlfill_defaults(tool):
+    '''骨架要能直接喂 render：values 的 key 就是模板参数名，值统一空串。'''
+    result = tool.sqlfill_defaults({
+        'mode': 'mybatis',
+        'sql': 'select * from t where id = #{id} and name = #{name}',
+    })
+    assert result['ok'] is True, result
+    assert result['count'] == 2
+    assert set(result['values']) == {'id', 'name'}
+    assert all(item['value'] == '' for item in result['values'].values())
+    assert_declared_present('sqlfill_defaults', result)
+
+
+def test_sqlfill_defaults_feeds_render_directly(tool):
+    '''不手工转换：defaults 的 values 原样给 render，能出 SQL（空串值）。'''
+    sql = 'select * from t where id = #{id}'
+    skeleton = tool.sqlfill_defaults({'mode': 'mybatis', 'sql': sql})
+    rendered = tool.sqlfill_render({'mode': 'mybatis', 'sql': sql, 'values': skeleton['values']})
+    assert rendered['ok'] is True, rendered
+    assert rendered['sql'] == "select * from t where id = ''"
+
+
 def test_sqlfill_profiles_empty(tool):
     result = tool.sqlfill_profiles({})
     assert result['ok'] is True, result

@@ -290,14 +290,27 @@ def _emit(on_event, event):
         pass
 
 
-def run_flow(flow, inputs, dispatch, on_event=None, caps=None):
+def _cancel_requested(should_cancel):
+    '''取消回调同样是外部代码；它坏了就当没取消，别把正常执行也带崩。'''
+    if should_cancel is None:
+        return False
+    try:
+        return bool(should_cancel())
+    except Exception:  # noqa: BLE001 - 同上
+        return False
+
+
+def run_flow(flow, inputs, dispatch, on_event=None, caps=None, should_cancel=None):
     '''按依赖顺序执行一条 flow。
 
     dispatch(action_name, args) 由调用方注入：桌面端接 api_core，MCP 端接 CapabilityTool。
     flow 层自己不认识任何一端，也不碰文件系统和网络。
 
+    should_cancel 是可选的取消探针：每个节点开始前问一次，返回真就停。
+    停的粒度是节点，正在跑的节点不打断——节点内部要不要能中断是它自己的事。
+
     返回成功 {'ok': True, 'results': {节点 id: 该节点完整返回}}
-    或失败 {'ok': False, 'code', 'message', 'node'}。
+    或失败 {'ok': False, 'code', 'message', 'node'}；取消时 code 为 CANCELLED。
 
     这一版是串行执行：层内也按顺序跑。分层信息在 flow_start 事件里带出去了，
     将来要并发只改这个函数，不动契约。
@@ -315,6 +328,14 @@ def run_flow(flow, inputs, dispatch, on_event=None, caps=None):
 
     for layer in layers:
         for node_id in layer:
+            if _cancel_requested(should_cancel):
+                _emit(on_event, {
+                    'type': 'flow_cancel', 'node': node_id, 'done': sorted(results),
+                })
+                return {
+                    'ok': False, 'code': 'CANCELLED', 'message': '已取消，已完成节点的结果保留',
+                    'node': node_id,
+                }
             node = by_id[node_id]
             op = node.get('op')
 

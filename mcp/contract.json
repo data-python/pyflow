@@ -262,6 +262,58 @@
           }
         },
         {
+          "name": "sqlfill_defaults",
+          "step": "render",
+          "requiresUi": false,
+          "channels": [
+            "mcp"
+          ],
+          "outputs": {
+            "values": {
+              "type": "object",
+              "description": "参数骨架：{name: {type, value}}，值统一为空串，调用方改 value 后再喂 render"
+            },
+            "decisions": {
+              "type": "object",
+              "description": "条件骨架：{kind@offset: false}，全部默认关闭"
+            },
+            "rows": {
+              "type": "object",
+              "description": "循环骨架：{kind@offset: [{field: {type, value}}]}，每块一行空值"
+            },
+            "count": {
+              "type": "integer",
+              "description": "参数个数"
+            },
+            "errors": {
+              "type": "array",
+              "description": "扫描阶段的解析错误"
+            }
+          },
+          "description": "扫一遍模板，产出 sqlfill_render 能直接吃的 values / decisions / rows 骨架：参数全填空串、条件默认关闭、循环每块一行。这是骨架不是值，调用方改 value 后再喂 render；别把空串当已填好的参数直接执行。",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "mode": {
+                "type": "string",
+                "enum": [
+                  "mybatis",
+                  "beetlsql"
+                ],
+                "description": "模板方言：MyBatis 用 mybatis，BeetlSQL 用 beetlsql"
+              },
+              "sql": {
+                "type": "string",
+                "description": "模板完整原文，不要截断或补全"
+              }
+            },
+            "required": [
+              "mode",
+              "sql"
+            ]
+          }
+        },
+        {
           "name": "sqlfill_profiles",
           "step": "connect",
           "requiresUi": false,

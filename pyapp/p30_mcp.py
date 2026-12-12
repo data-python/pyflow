@@ -704,6 +704,22 @@ class CapabilityTool:
     def sqlfill_render(self, args):
         return call_sqlfill_bridge('render', args)
 
+    def sqlfill_defaults(self, args):
+        '''给 sqlfill_render 生成骨架：参数空串、条件关闭、循环一行。'''
+        result = call_sqlfill_bridge('collect', args)
+        if not result.get('ok'):
+            return result
+        defaults = result.get('defaults') or {}
+        values = defaults.get('values') or {}
+        return {
+            'ok': True,
+            'values': values,
+            'decisions': defaults.get('decisions') or {},
+            'rows': defaults.get('rows') or {},
+            'count': len(values),
+            'errors': result.get('errors') or [],
+        }
+
     def _probe(self, profile_id):
         with self._probe_lock:
             hit = self._probe_cache.get(profile_id)
@@ -912,6 +928,7 @@ class CapabilityTool:
         table = {
             'sqlfill_scan': self.sqlfill_scan,
             'sqlfill_render': self.sqlfill_render,
+            'sqlfill_defaults': self.sqlfill_defaults,
             'sqlfill_profiles': self.sqlfill_profiles,
             'sqlfill_exec_confirm': self.sqlfill_exec_confirm,
             'json2csv_convert': self.json2csv_convert,
