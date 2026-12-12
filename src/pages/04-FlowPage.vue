@@ -757,6 +757,9 @@ onBeforeUnmount(() => {
   align-items: center;
   gap: 8px;
 }
+.fl__frow .fl__ctl {
+  max-width: 220px;
+}
 .fl__ctl {
   height: 28px;
   min-width: 0;
