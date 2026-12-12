@@ -35,7 +35,8 @@ from webview.dom import DOMEventHandler
 
 from api import API
 from config import Config
-from utils.site_data_utils import purge_pending, storage_dir
+from utils import qt_gui_invoker, qt_download_utils
+from utils.site_data_utils import purge_pending, set_gui_call, storage_dir
 
 # 页面/站点触发的下载默认被 pywebview 直接取消（ALLOW_DOWNLOADS 默认 False）。
 # 三个后端开这个开关后都是弹一次保存对话框再落盘：WebView2 走 SaveFileDialog，
@@ -114,6 +115,37 @@ def bind_native_drop(window, api):
     print('[drop] 原生拖拽已绑定（pywebviewFullPath）')
 
 
+_qt_ready = {'invoker': False}
+
+
+def setup_qt(window):
+    '''只能在 GUI 线程调：QWebEngineProfile 与 QObject 都不能在回调线程里创建。
+
+    pywebview 的 `webview.start(func=...)` 是在另一个线程里跑 func 的，
+    所以在 on_started 里直接 install 会拿不到 profile；挂到 loaded 事件上才安全。
+    '''
+    if sys.platform.startswith('linux'):
+        try:
+            result = qt_download_utils.install(window)
+            if result['ok']:
+                print(f"[qt] 下载接管已装（{result['api']} API）")
+            else:
+                print(f"[qt] 下载接管未装：{result['reason']}")
+        except Exception as ex:
+            print(f'[qt] 下载接管失败，保持 pywebview 原处理器：{ex}')
+
+        if not _qt_ready['invoker']:
+            try:
+                if qt_gui_invoker.install() is not None:
+                    set_gui_call(qt_gui_invoker.call)
+                    _qt_ready['invoker'] = True
+                    print('[qt] cookie 清理已接入 GUI 线程调度')
+                else:
+                    print('[qt] GUI 线程调度装不上，cookie 仍按「重启生效」处理')
+            except Exception as ex:
+                print(f'[qt] GUI 线程调度装不上：{ex}')
+
+
 def on_started(window, api):
     state = {'closed': False}
     window.events.closed += lambda: state.__setitem__('closed', True)
@@ -121,6 +153,7 @@ def on_started(window, api):
     def bind(*_):
         if state['closed']:
             return
+        setup_qt(window)
         try:
             bind_native_drop(window, api)
         except Exception as ex:  # 绑定失败就退回前端的 base64 方案，不影响启动

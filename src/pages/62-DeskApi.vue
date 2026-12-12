@@ -123,10 +123,17 @@ const downloadText = () => {
 
 const clearData = async () => {
   const res = await window.pywebview.api.clearSiteData()
+  if (res?.storage === 'refused') {
+    Message.warning('这个路径不像 pyflow 自己的站点目录，已拒绝删除，避免误伤别的应用')
+    return
+  }
+  const cookieKept = res?.cookies === 'restart'
   const text = {
     purged: 'cookie 与本地数据已清空，重开需要重新登录',
-    pending: 'cookie 已清，本地数据目录被占用，下次启动前补删',
-    empty: '没有独立的数据目录，cookie 已清空',
+    pending: cookieKept
+      ? '本地数据目录被占用，cookie 与目录都要等下次启动才清'
+      : 'cookie 已清，本地数据目录被占用，下次启动前补删',
+    empty: cookieKept ? '没有独立的数据目录，cookie 等下次启动清' : '没有独立的数据目录，cookie 已清空',
   }[res?.storage] || '已清 cookie'
   Message.success(text)
 }

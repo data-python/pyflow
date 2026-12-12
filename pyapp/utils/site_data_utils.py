@@ -34,8 +34,38 @@ import sys
 
 import p00_home
 
-# 这些后端不能跨线程清 cookie，只做「重启前删目录」
+# 这些后端不能从工作线程直接清 cookie：必须先搬回 GUI 线程。
+# 没装 GUI 调度时退回「重启前删目录」，不能因为「已经排队」就说清掉了。
 CRASHY_COOKIE_BACKENDS = ('qt',)
+
+# 由 main.py 在 webview.start 之后装进来：fn(callable, timeout) -> bool
+_gui_call = None
+
+
+def set_gui_call(fn):
+    '''装 GUI 线程调度器（Qt 用 qt_gui_invoker.call）；传 None 表示没有'''
+    global _gui_call
+    _gui_call = fn
+
+
+def is_safe_target(path):
+    '''只删「配置目录下的站点目录」：/、家目录、家目录上一层和配置根本身一律不动。
+
+    历史上这些数据默认落在 ~/.pywebview（所有 pywebview 应用公用），
+    一次误删会连带别的程序，所以删除前必须校验范围。
+    '''
+    if not path:
+        return False
+    real = os.path.realpath(path)
+    if real in ('/', os.path.sep):
+        return False
+    home = os.path.realpath(os.path.expanduser('~'))
+    if real in (home, os.path.dirname(home)):
+        return False
+    if os.environ.get('PYFLOW_STORAGE_DIR'):
+        return True
+    root = os.path.realpath(p00_home.home())
+    return real.startswith(root + os.sep) and real != root
 
 def pending_flag():
     return p00_home.path('.site-data-pending')
@@ -82,9 +112,21 @@ def clear_site_data(window, target=None, flag=None, backend=None):
     flag = flag or pending_flag()
 
     cookies = 'restart'
-    if backend not in CRASHY_COOKIE_BACKENDS:
+    if backend in CRASHY_COOKIE_BACKENDS:
+        # 有 GUI 调度就搬回 GUI 线程真的清一次；装不上或超时就如实报「重启生效」
+        if _gui_call is not None:
+            try:
+                if _gui_call(window.clear_cookies, 5.0):
+                    cookies = 'cleared'
+            except Exception:
+                cookies = 'restart'
+    else:
         window.clear_cookies()
         cookies = 'cleared'
+
+    if not is_safe_target(target):
+        # 路径看着不像 pyflow 自己的站点目录：拒绝删除，别误伤别的应用
+        return {'cookies': cookies, 'storage': 'refused'}
 
     if not os.path.isdir(target):
         # macOS 的站点数据在系统 WKWebsiteDataStore 里，没有可删的目录；
@@ -108,7 +150,10 @@ def purge_pending(target=None, flag=None):
     flag = flag or pending_flag()
     if not os.path.exists(flag):
         return False
-    if not _remove(target or storage_dir()):
+    path = target or storage_dir()
+    if not is_safe_target(path):
+        return False
+    if not _remove(path):
         return False
     os.remove(flag)
     return True

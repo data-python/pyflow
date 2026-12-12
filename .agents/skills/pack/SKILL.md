@@ -112,6 +112,20 @@ import -window root /tmp/shot.png     # ImageMagick，缺则 apt install imagema
 
 看得到侧栏 `[1-6]应用设置 / [6-2]桌面能力 / 插件` 与中文标题才算过（侧栏只列收藏项，默认就这三条）。Wayland 会话走 wayland 插件，与 xcb 是两条路径，本机 xvfb 覆盖不到，需要真机跑。
 
+### Qt6 桥接的两个已知坑（2026-12-12 复核）
+
+1. **下载落盘不能靠 pywebview 自带处理器**：6.2.1 的 `on_download_requested` 还在调 Qt5 的
+   `download.setPath(path)`，而 PySide6 6.12 的 `QWebEngineDownloadRequest` 只剩
+   `setDownloadDirectory/setDownloadFileName`（`hasattr(..., 'setPath')` 为 False），
+   下载必然 AttributeError。`utils/qt_download_utils.py` 在窗口 `loaded` 事件里断开原处理器、
+   换成按 Qt6 优先 / Qt5 兜底的实现；`ALLOW_DOWNLOADS=True` 只是放行开关，不算下载能用。
+2. **cookie 清理必须搬回 GUI 线程**：`webview.start(func=...)` 把 func 放在**另一个线程**跑，
+   在那里建 `QWebEngineProfile` / QObject 都拿不到 GUI 线程归属。`utils/qt_gui_invoker.py`
+   用 QObject 的 queued 连接把调用投回 GUI 线程，`site_data_utils.set_gui_call(...)` 接上后
+   Qt 才会当场清 cookie；装不上或超时仍如实报「重启生效」，不要凭「已排队」宣称清干净了。
+   离屏验证：`QT_QPA_PLATFORM=offscreen` 起 profile 后从工作线程投
+   `cookieStore().deleteAllCookies()`，返回 True 且进程不崩。
+
 ### 备选后端：系统 WebKitGTK（2026-12 实测，**当前未采用**）
 
 不打包 QtWebEngine、改用用户系统自带的 WebKitGTK，能把 Linux 产物从 639 MB 压到 179 MB。**发布方案维持 PySide6/Qt**，本节是"将来要压体积"的备案与实测记录，切之前先读完代价再决定。

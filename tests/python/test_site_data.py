@@ -42,8 +42,8 @@ def test_winforms_purges_directory_and_clears_cookies(site, tmp_path):
     assert not profile.exists()
 
 
-def test_qt_never_touches_cookie_store(site, tmp_path):
-    '''Qt 的 clear_cookies 不做线程 marshal，工作线程里调会 SIGTRAP，必须跳过'''
+def test_qt_without_gui_invoker_skips_cookie_store(site, tmp_path):
+    '''没装 GUI 调度时不能在回调线程里碰 cookieStore（历史 SIGTRAP），跳过并报重启'''
     profile = tmp_path / 'webview'
     profile.mkdir()
 
@@ -53,6 +53,96 @@ def test_qt_never_touches_cookie_store(site, tmp_path):
 
     assert window.cleared == 0
     assert res == {'cookies': 'cleared', 'storage': 'purged'}  # 目录删净，cookie 一并没了
+
+
+def test_qt_with_gui_invoker_really_clears_cookies(site, tmp_path):
+    profile = tmp_path / 'webview'
+    profile.mkdir()
+    calls = []
+
+    def gui_call(fn, timeout):
+        calls.append(timeout)
+        fn()
+        return True
+
+    site.set_gui_call(gui_call)
+    try:
+        window = FakeWindow()
+        res = site.clear_site_data(window, target=str(profile),
+                                   flag=str(tmp_path / '.pending'), backend='qt')
+    finally:
+        site.set_gui_call(None)
+
+    assert window.cleared == 1
+    assert calls == [5.0]
+    assert res == {'cookies': 'cleared', 'storage': 'purged'}
+
+
+def test_qt_gui_invoker_timeout_falls_back_to_restart(site, tmp_path, monkeypatch):
+    profile = tmp_path / 'webview'
+    profile.mkdir()
+    monkeypatch.setattr(site, '_remove', lambda _path: False)
+    site.set_gui_call(lambda fn, timeout: False)
+    try:
+        window = FakeWindow()
+        res = site.clear_site_data(window, target=str(profile),
+                                   flag=str(tmp_path / '.pending'), backend='qt')
+    finally:
+        site.set_gui_call(None)
+
+    assert window.cleared == 0
+    assert res == {'cookies': 'restart', 'storage': 'pending'}
+
+
+def test_qt_gui_invoker_exception_falls_back_to_restart(site, tmp_path, monkeypatch):
+    profile = tmp_path / 'webview'
+    profile.mkdir()
+    monkeypatch.setattr(site, '_remove', lambda _path: False)
+
+    def boom(fn, timeout):
+        raise RuntimeError('gui gone')
+
+    site.set_gui_call(boom)
+    try:
+        window = FakeWindow()
+        res = site.clear_site_data(window, target=str(profile),
+                                   flag=str(tmp_path / '.pending'), backend='qt')
+    finally:
+        site.set_gui_call(None)
+
+    assert window.cleared == 0
+    assert res['cookies'] == 'restart'
+
+
+def test_refuses_to_delete_paths_outside_pyflow_home(site, tmp_path, monkeypatch):
+    outside = tmp_path / 'elsewhere' / 'webview'
+    outside.mkdir(parents=True)
+    monkeypatch.setenv('PYFLOW_STORAGE_DIR', '')
+    monkeypatch.setattr(site.p00_home, 'home', lambda: str(tmp_path / 'pyflow-home'))
+
+    res = site.clear_site_data(FakeWindow(), target=str(outside),
+                               flag=str(tmp_path / '.pending'), backend='winforms')
+    assert res == {'cookies': 'cleared', 'storage': 'refused'}
+    assert outside.exists()
+
+
+def test_never_deletes_home_or_root(site, tmp_path):
+    assert site.is_safe_target('/') is False
+    assert site.is_safe_target(os.path.expanduser('~')) is False
+    assert site.is_safe_target('') is False
+
+
+def test_purge_pending_skips_unsafe_target(site, tmp_path, monkeypatch):
+    monkeypatch.setenv('PYFLOW_STORAGE_DIR', '')
+    monkeypatch.setattr(site.p00_home, 'home', lambda: str(tmp_path / 'pyflow-home'))
+    outside = tmp_path / 'other' / 'webview'
+    outside.mkdir(parents=True)
+    flag = tmp_path / '.pending'
+    flag.write_text('pending\n', encoding='utf-8')
+
+    assert site.purge_pending(target=str(outside), flag=str(flag)) is False
+    assert outside.exists()
+    assert flag.exists()
 
 
 def test_qt_locked_directory_needs_restart(site, tmp_path, monkeypatch):

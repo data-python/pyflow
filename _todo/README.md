@@ -26,7 +26,7 @@
 | [rpa](20261207-rpa.md) | 待任务 | 具体 RPA 任务确需隔离后再建工作子进程；HTTP/FastAPI 不是默认前提 |
 | [pn](20261207-pn.md) | 暂缓 | 只有明确需要 HoloViz 能力的业务才重启；不为 demo 新增看板和服务 |
 | [pw](20261207-pw.md) | 部分落地 | 保存对话框等已在代码；剩余多窗口按 ds 启动，平台问题统一看 qt |
-| [qt](20261207-qt.md) | 回归待办 | PySide6 切换已落地；优先修下载、验证线程归属和真机桥接 |
+| [qt](20261207-qt.md) | 代码层已修，真机回归待做 | Qt6 下载接管、cookie 搬回 GUI 线程、清理范围校验已落地并离屏验证；Wayland/xcb、三个发行版与六份 spec 冻结态仍待真机 |
 | [pyscript](20261207-pyscript.md) | 第一批已落地 | 暂不引入浏览器 Python；脚本页的解释器探针、有界输出、超时/取消已实现（pytest 15 条），冻结态与真机待验 |
 | [flow](20261212-flow.md) | 方向已定，后端待定 | 参考 Langflow 图模型自写 flow runtime；只做 DAG、不引 lfx / LangChain；节点复用现有 capabilities |
 | [ct](20261212-ct.md) | 节点契约已落地，运行器未做 | action 补 outputs + flow 静态校验与分层；run_flow 与确认门待做 |
