@@ -7,6 +7,10 @@ export default [
     title: '[0]计算机基础',
     children: [
       {
+        name: 'FlowPage',
+        title: '[0-4]流程编排',
+      },
+      {
         name: 'CsvQuery',
         title: '[0-6]SQL形式查询CSV',
       },

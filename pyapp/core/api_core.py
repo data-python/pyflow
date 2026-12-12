@@ -20,6 +20,7 @@ import ai_chat
 import p00_home
 from core.api_base import ApiBase, python_executable
 from core import capabilities
+from core import flow as flow_contract
 from utils import p52_script_runner as script_runner
 from utils.open_path_utils import open_path
 from utils.p15_image_upload_utils import (default_dir, list_images, open_dir,
@@ -78,6 +79,15 @@ class ApiCore(ApiBase):
     def capabilityMeta(self):
         '''契约自报家门：版本、能力与工具清单、prompt 体积、上限。'''
         return capabilities.contract_meta()
+    def flowCheck(self, flow):
+        '''只做静态校验与分层，不执行任何节点。'''
+        problems = flow_contract.validate_flow(flow)
+        layers = [] if problems else flow_contract.topo_layers(flow)
+        return {'ok': not problems, 'problems': problems, 'layers': layers}
+    def flowRun(self, flow, inputs=None):
+        '''跑一条 flow：dispatch 复用 MCP 端的 CapabilityTool，两边执行语义完全一致。'''
+        from p30_mcp import CapabilityTool
+        return flow_contract.run_flow(flow, inputs or {}, CapabilityTool().dispatch)
     def scriptInterpreters(self):
         '''页面下拉用：当前环境能否执行脚本，以及冻结态可选的候选'''
         current = script_runner.resolve_interpreter()
