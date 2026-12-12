@@ -48,6 +48,7 @@
     "mcp": "python3 pyapp/p30_mcp.py"
   },
   "dependencies": {
+    "@vue-flow/core": "1.48.2",
     "ali-oss": "6.23.0",
     "element-plus-x": "1.1.11",
     "moment": "2.31.0",

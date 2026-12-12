@@ -254,100 +254,14 @@
         <div v-if="!chart.ok" class="fl__canvas-err" data-testid="fl-canvas-error">
           {{ chart.error }}
         </div>
-        <template v-else>
-          <div class="fl__canvas-hint">
-            只读预览：布局按依赖现算，不写进 flow、不保存。连线上的字是要传的参数名。
-          </div>
-          <svg
-            class="fl__svg"
-            :width="chart.width"
-            :height="chart.height"
-            :viewBox="`0 0 ${chart.width} ${chart.height}`"
-            data-testid="fl-svg"
-          >
-            <defs>
-              <marker
-                id="fl-arrow"
-                viewBox="0 0 10 10"
-                refX="9"
-                refY="5"
-                markerWidth="6"
-                markerHeight="6"
-                orient="auto-start-reverse"
-              >
-                <path d="M 0 0 L 10 5 L 0 10 z" class="fl__marker" />
-              </marker>
-            </defs>
-
-            <g v-if="chart.inputNode" data-testid="fl-canvas-input">
-              <rect
-                :x="chart.inputNode.x"
-                :y="chart.inputNode.y"
-                :width="chart.inputNode.w"
-                :height="chart.inputNode.h"
-                rx="6"
-                class="fl__cbox fl__cbox--input"
-              />
-              <text :x="chart.inputNode.x + 10" :y="chart.inputNode.y + 18" class="fl__ctitle">
-                输入
-              </text>
-              <text
-                v-for="(field, i) in chart.inputNode.fields"
-                :key="field"
-                :x="chart.inputNode.x + 10"
-                :y="chart.inputNode.y + 34 + 16 * i"
-                class="fl__cref"
-              >
-                {{ field }}
-              </text>
-            </g>
-
-            <g v-for="(edge, i) in chart.inputEdges" :key="`in-${i}`">
-              <path :d="edge.d" class="fl__cedge fl__cedge--input" marker-end="url(#fl-arrow)" />
-              <text :x="edge.lx" :y="edge.ly" class="fl__clabel">{{ edge.field }}</text>
-            </g>
-
-            <g v-for="(edge, i) in chart.edges" :key="`e-${i}`" :data-testid="`fl-edge-${edge.from}-${edge.to}`">
-              <path :d="edge.d" class="fl__cedge" marker-end="url(#fl-arrow)" />
-              <text :x="edge.lx" :y="edge.ly" class="fl__clabel">{{ edge.param }}</text>
-            </g>
-
-            <g
-              v-for="node in chart.nodes"
-              :key="node.id"
-              :data-testid="`fl-canvas-node-${node.id}`"
-            >
-              <rect
-                :x="node.x"
-                :y="node.y"
-                :width="node.w"
-                :height="node.h"
-                rx="6"
-                class="fl__cbox"
-              />
-              <text :x="node.x + 10" :y="node.y + 18" class="fl__ctitle">{{ node.id }}</text>
-              <text :x="node.x + 10" :y="node.y + 32" class="fl__cop">{{ node.op }}</text>
-              <text
-                v-for="(ref, i) in node.inputs"
-                :key="`i-${i}`"
-                :x="node.x + 10"
-                :y="node.y + 34 + 16 * (i + 1)"
-                class="fl__cref"
-              >
-                ← 输入.{{ ref.field }}
-              </text>
-              <text
-                v-for="(ref, i) in node.froms"
-                :key="`f-${i}`"
-                :x="node.x + 10"
-                :y="node.y + 34 + 16 * (node.inputs.length + i + 1)"
-                class="fl__cref"
-              >
-                {{ ref.param }} ← {{ ref.from }}.{{ ref.field }}
-              </text>
-            </g>
-          </svg>
-        </template>
+        <FlowGraphCanvas
+          v-else
+          :flow="flowParsed.value"
+          :ops="ops"
+          :positions="positions"
+          @ref="applyRef"
+          @move="onMove"
+        />
       </div>
     </div>
   </div>
@@ -356,6 +270,7 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 import { layoutFlow } from '../core/flowchart'
+import FlowGraphCanvas from '../components/FlowGraphCanvas.vue'
 
 const SAMPLE_FLOW = {
   version: '1',
@@ -382,7 +297,7 @@ const resultText = ref('点「校验」看分层，点「运行」看结果')
 const error = ref('')
 const info = ref(null)
 const busy = ref(false)
-const leftWidth = ref(560)
+const leftWidth = ref(480)
 
 const parseJson = (raw) => {
   try {
@@ -393,6 +308,25 @@ const parseJson = (raw) => {
 }
 
 const flowParsed = computed(() => parseJson(text.value || '{}'))
+
+const positions = ref({})
+
+const onMove = ({ id, x, y }) => {
+  positions.value = { ...positions.value, [id]: { x, y } }
+}
+
+/** 画布改引用：from=null 表示删掉这个参数的 $from，回到「值」。 */
+const applyRef = ({ node, param, from }) => {
+  const parsed = flowParsed.value
+  if (!parsed.ok) return
+  const flow = parsed.value
+  const target = (flow.nodes || []).find((item) => item.id === node)
+  if (!target) return
+  const args = target.args && typeof target.args === 'object' ? target.args : (target.args = {})
+  if (from === null) delete args[param]
+  else args[param] = { $from: from }
+  text.value = JSON.stringify(flow, null, 2)
+}
 
 const chart = computed(() => {
   const parsed = flowParsed.value
@@ -1044,62 +978,15 @@ onBeforeUnmount(() => {
 }
 .fl__canvas {
   flex: 1;
-  overflow: auto;
-  padding: 8px;
-  background: var(--color-fill-1);
-}
-.fl__canvas-hint {
-  margin-bottom: 8px;
-  font-size: 11px;
-  color: var(--color-text-3);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
 }
 .fl__canvas-err {
   padding: 8px 12px;
   color: rgb(var(--danger-6));
   font-size: 12px;
   white-space: pre-wrap;
-}
-.fl__svg {
-  display: block;
-}
-.fl__cbox {
-  fill: var(--color-bg-2);
-  stroke: var(--color-border-2);
-}
-.fl__cbox--input {
-  fill: var(--color-bg-1);
-  stroke-dasharray: 4 3;
-}
-.fl__ctitle {
-  font-family: var(--font-mono, monospace);
-  font-size: 12px;
-  font-weight: 600;
-  fill: var(--color-text-1);
-}
-.fl__cop {
-  font-family: var(--font-mono, monospace);
-  font-size: 11px;
-  fill: var(--color-text-3);
-}
-.fl__cref {
-  font-family: var(--font-mono, monospace);
-  font-size: 11px;
-  fill: var(--color-text-2);
-}
-.fl__cedge {
-  fill: none;
-  stroke: var(--color-text-3);
-  stroke-width: 1.2;
-}
-.fl__cedge--input {
-  stroke-dasharray: 4 3;
-}
-.fl__clabel {
-  font-family: var(--font-mono, monospace);
-  font-size: 11px;
-  fill: var(--color-text-3);
-}
-.fl__marker {
-  fill: var(--color-text-3);
 }
 </style>

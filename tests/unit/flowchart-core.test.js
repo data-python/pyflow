@@ -163,3 +163,29 @@ describe('跨层路由', () => {
     for (const e of edges) expect(e.ly).toBeLessThan(height)
   })
 })
+
+describe('节点高度估算', () => {
+  const ops = [
+    { name: 'o1', parameters: { properties: { a: {}, b: {} } }, outputs: { x: {}, y: {} } },
+    { name: 'o2', parameters: { properties: { a: {} } }, outputs: {} },
+  ]
+  const graph = flow([
+    { id: 'p', op: 'o1', args: { a: '1', b: '2' } },
+    { id: 'q', op: 'o2', args: { a: '1' } },
+  ])
+
+  it('有 outputs 的节点要留出输出区高度，否则会压到下一个节点', () => {
+    const withOps = layoutFlow(graph, ops)
+    const without = layoutFlow(graph)
+    const p1 = withOps.nodes.find((n) => n.id === 'p')
+    const p2 = without.nodes.find((n) => n.id === 'p')
+    expect(p1.h).toBeGreaterThan(p2.h)
+    expect(p1.h - p2.h).toBeGreaterThanOrEqual(30)
+  })
+
+  it('同层节点按估算高度排开，不重叠', () => {
+    const { nodes } = layoutFlow(graph, ops)
+    const [first, second] = nodes.slice().sort((a, b) => a.y - b.y)
+    expect(first.y + first.h).toBeLessThanOrEqual(second.y)
+  })
+})

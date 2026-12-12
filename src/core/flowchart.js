@@ -7,9 +7,10 @@
  * 不落库：布局每次按依赖关系现算，不写进 flow payload，也不新增表。
  */
 
-const NODE_W = 208
-const NODE_PAD_Y = 34
-const LINE_H = 16
+const NODE_W = 216
+const HEAD_H = 46
+const ROW_H = 22
+const OUT_H = 18
 const COL_GAP = 104
 const ROW_GAP = 30
 const PAD_X = 24
@@ -105,7 +106,14 @@ export const layerNodes = (flow) => {
   return { layers }
 }
 
-const nodeHeight = (inputs, froms) => NODE_PAD_Y + LINE_H * (1 + inputs.length + froms.length) + 10
+/** 估算真实渲染高度：头部 + 每行参数 + 输出区。和组件 CSS 的行高保持一致，否则节点会叠。 */
+const nodeHeight = (inCount, outCount) =>
+  HEAD_H + ROW_H * inCount + (outCount ? 6 + OUT_H * outCount : 0) + 10
+
+const outsCountOf = (ops, opName) => {
+  const hit = (ops || []).find((op) => op.name === opName)
+  return Object.keys(hit?.outputs || {}).length
+}
 
 /**
  * 计算只读画布。返回：
@@ -113,7 +121,7 @@ const nodeHeight = (inputs, froms) => NODE_PAD_Y + LINE_H * (1 + inputs.length +
  * nodes[i] = { id, op, layer, x, y, w, h, inputs, froms }
  * edges[i] = { from, to, param, field, label, d }
  */
-export const layoutFlow = (flow) => {
+export const layoutFlow = (flow, ops) => {
   const nodes = Array.isArray(flow?.nodes) ? flow.nodes : []
   if (!nodes.length) return { ok: false, error: '没有节点可画' }
   const layered = layerNodes(flow)
@@ -135,7 +143,7 @@ export const layoutFlow = (flow) => {
       const node = nodes.find((n) => str(n?.id) === id) || {}
       const nodeIns = ins[id] || []
       const nodeFroms = froms[id] || []
-      const h = nodeHeight(nodeIns, nodeFroms)
+      const h = nodeHeight(nodeIns.length + nodeFroms.length, outsCountOf(ops, node.op))
       const x = originX + li * (NODE_W + COL_GAP)
       const box = {
         id,
@@ -221,7 +229,7 @@ export const layoutFlow = (flow) => {
     const targets = out.filter((b) => b.inputs.length)
     const top = Math.min(...targets.map((b) => b.y))
     const bottom = Math.max(...targets.map((b) => b.y + b.h))
-    const h = NODE_PAD_Y + LINE_H * inputFields.length + 12
+    const h = HEAD_H + 14 * inputFields.length + 8
     const y = (top + bottom) / 2 - h / 2
     inputNode = { x: PAD_X, y, w: INPUT_W, h, fields: inputFields }
     const total = targets.reduce((sum, b) => sum + b.inputs.length, 0)
