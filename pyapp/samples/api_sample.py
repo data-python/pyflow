@@ -23,9 +23,13 @@ from samples import p33_sqlfill_store as sqlfill_store
 from samples import p17_rename as rename
 from samples import p17_excel_merge as excel_merge
 from samples import p17_md_image as md_image
+from samples import p17_pdf_tools as pdf_tools
 
 
 class ApiSample(ApiBase):
+    def pdfOp(self, action, payload=None):
+        '''action: estimate / merge / split / rotate / progress / cancel，写盘与校验全在 Python'''
+        return pdf_tools.dispatch(action, payload or {})
     def mdImage(self, action, payload=None):
         '''action: scan / start / progress / cancel / batches / restore，识别与改写全在 Python'''
         return md_image.dispatch(action, payload or {})

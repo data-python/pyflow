@@ -48,6 +48,7 @@
 | 1-7 办公媒介 | 1-7 | `17-BatchFileRenamePage.vue` | `p17_rename.py` |
 | 1-7 办公媒介 | 1-7 | `17-ExcelSheetMergePage.vue` | `p17_excel_merge.py` |
 | 1-7 办公媒介 | 1-7 | `17-PdfOutline.vue` | `p17_pdf_outline_utils.py` |
+| 1-7 办公媒介 | 1-7 | `17-PdfPageOperatePage.vue` | `p17_pdf_tools.py` |
 | 1-7 办公媒介 | 1-7 | `17-MdEditor.vue` | - |
 | 1-7 办公媒介 | 1-7 | `17-MdCoolma.vue` | - |
 | 1-7 办公媒介 | 1-7 | `17-MarkdownImageLocalizePage.vue` | `p17_md_image.py` |

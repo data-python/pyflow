@@ -120,6 +120,10 @@ export default [
         title: '[1-7]PDF目录大纲',
       },
       {
+        name: 'PdfPageOperatePage',
+        title: '[1-7]PDF页面操作',
+      },
+      {
         name: 'MdEditor',
         title: '[1-7]Markdown编辑器',
       },
