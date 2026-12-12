@@ -165,3 +165,44 @@ test('布局：三块区域独立滚动，小窗与深色模式可用，页面�
   await expect(output(page)).toBeVisible()
   expect(errors).toEqual([])
 })
+
+test('MyBatis：粘贴整条 <select> 语句，剥壳后照常填参与出结果', async ({ page }) => {
+  const errors = []
+  page.on('pageerror', error => errors.push(error.message))
+  await page.goto('/#/MybatisSqlFillPage')
+  await editSql(page, `<select id="pageQuery" resultType="map">
+select * from t_user
+<where>
+  <if test="userId != null">and id = #{userId}</if>
+</where>
+order by id
+</select>`)
+
+  await expect(page.getByTestId('wrapped-tag')).toContainText('已按整条')
+  await expect(output(page)).toContainText('select * from t_user')
+  await expect(output(page)).toContainText('order by id')
+  await expect(page.locator('.result-sql')).not.toContainText('<select')
+
+  await param(page, 'userId').first().fill('42')
+  // 页面默认按 string 生成，带引号才是对的；类型切 number 才会出裸值
+  await expect(output(page)).toContainText("id = '42'")
+  expect(errors).toEqual([])
+})
+
+test('MyBatis：多条语句不静默取第一条，直接说清楚', async ({ page }) => {
+  await page.goto('/#/MybatisSqlFillPage')
+  await editSql(page, '<select id="a">select 1</select><select id="b">select 2</select>')
+  await expect(output(page)).toHaveCount(0)
+  await expect(page.locator('.result-placeholder')).toContainText('一次只解析一条语句')
+  await expect(page.getByTestId('wrapped-tag')).toHaveCount(0)
+})
+
+test('BeetlSQL：不剥壳，粘贴注释模板照常出结果', async ({ page }) => {
+  await page.goto('/#/BeetlSqlFillPage')
+  await editSql(page, `select * from t where 1 = 1
+-- @if(!isEmpty(id)){
+and id = #{id}
+-- @}`)
+  await expect(page.getByTestId('wrapped-tag')).toHaveCount(0)
+  await expect(output(page)).toContainText('where 1 = 1')
+})

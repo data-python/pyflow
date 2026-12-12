@@ -117,6 +117,10 @@
           </div>
           <div v-else-if="!dynamicMode && !rawSql.trim()" class="empty-state code-surface">选择一个示例，或在左侧粘贴含 #{参数} 的静态 SQL。</div>
           <footer class="card-footer">
+            <template v-if="wrappedTag">
+              <span data-testid="wrapped-tag">已按整条 &lt;{{ wrappedTag }}&gt; 解析：外壳剥掉，行号仍对回原文</span>
+              <br>
+            </template>
             <template v-if="dynamicMode">{{ dynamicParams.length }} 个参数 · {{ dynamicNodes.length }} 个条件 · 支持 if / choose / where / set / trim / foreach / sql / include</template>
             <template v-else>{{ scan.params.length }} 个参数 · {{ scan.occurrences?.length || 0 }} 处占位
               <span v-if="scan.params.some(param => param.count > 1)"> · 同名输入框自动联动</span></template>
@@ -171,6 +175,7 @@ import SqlSourceEditor from './SqlSourceEditor.vue'
 import MysqlConnectDialog from './MysqlConnectDialog.vue'
 import { fillSql, scanSql } from '../pages/sqlFill.js'
 import { evaluateCondition, parseTemplate, renderSegments } from '../pages/sqlDynamic.js'
+import { unwrapSql } from '../core/sqlfill.js'
 
 type Entry = { type: string; value: string }
 type Sample = { id: string; label: string; description: string; sql: string; values: Record<string, Entry> }
@@ -192,8 +197,22 @@ const activeDescription = ref('')
 const values = shallowReactive<Record<string, Entry>>(Object.create(null))
 const settingsVisible = ref(false)
 const execVisible = ref(false)
-const scan = computed(() => scanSql(rawSql.value, props.mode))
-const dynamicParsed = computed(() => parseTemplate(rawSql.value, props.mode))
+// 粘贴整条 <select>…</select> 时只剥一层外壳再解析：外壳那段换成等长空白，
+// 所以下面所有 node.offset 与行号仍然对着 rawSql 原文。
+const unwrapped = computed(() => props.mode === 'mybatis'
+  ? unwrapSql(rawSql.value)
+  : { sql: rawSql.value, statement: '', prefix: '' })
+const unwrapError = computed(() => unwrapped.value.error || null)
+const wrappedTag = computed(() => unwrapped.value.statement || '')
+const parsedSql = computed(() => unwrapError.value ? rawSql.value : unwrapped.value.sql)
+const stripShellPrefix = (text: string) => {
+  const prefix = unwrapped.value.prefix
+  if (!prefix || !text) return text
+  const body = text.startsWith(prefix) ? text.slice(prefix.length) : text
+  return body.replace(/^[ \t\r\n]+/, '')
+}
+const scan = computed(() => scanSql(parsedSql.value, props.mode))
+const dynamicParsed = computed(() => parseTemplate(parsedSql.value, props.mode))
 type DynNode = { id: string; kind: string; test: string; line: number; whens: { test: string }[] }
 const collect = (nodes: any[], visit: (node: any) => void) => {
   for (const node of nodes || []) {
@@ -723,22 +742,27 @@ const resultParams = computed(() => dynamicMode.value
 const identifierUsed = computed(() => resultParams.value.some(entry => entry.type === 'identifier' && String(entry.value ?? '').trim()))
 const backslashUsed = computed(() => resultParams.value.some(entry => entry.type === 'string' && String(entry.value ?? '').includes('\\')))
 const backslashWarn = computed(() => backslashUsed.value && !mysqlEscape.value)
-const resultErrors = computed(() => dynamicMode.value ? dynamicResult.value.errors : result.value.errors)
+const resultErrors = computed(() => {
+  if (unwrapError.value) return [unwrapError.value]
+  return dynamicMode.value ? dynamicResult.value.errors : result.value.errors
+})
 const liveStatus = computed(() => {
+  if (unwrapError.value) return '语句外壳不完整'
   const ready = dynamicMode.value ? dynamicResult.value.ok : result.value.ok
   return ready && rawSql.value.trim() ? '实时更新' : '等待有效输入'
 })
 const output = computed(() => {
-  if (!rawSql.value.trim()) return ''
-  if (dynamicMode.value) return dynamicResult.value.ok ? dynamicResult.value.sql : ''
-  return result.value.ok ? result.value.sql : ''
+  if (!rawSql.value.trim() || unwrapError.value) return ''
+  if (dynamicMode.value) return dynamicResult.value.ok ? stripShellPrefix(dynamicResult.value.sql) : ''
+  return result.value.ok ? stripShellPrefix(result.value.sql) : ''
 })
 const parts = computed<Part[]>(() => {
   if (!scan.value.ok) return []
   const list: Part[] = []
   let cursor = 0
   for (const occurrence of scan.value.occurrences || []) {
-    list.push({ text: scan.value.source.slice(cursor, occurrence.start) })
+    const text = scan.value.source.slice(cursor, occurrence.start)
+    list.push({ text: list.length ? text : stripShellPrefix(text) })
     list.push({ name: occurrence.name, raw: occurrence.raw })
     cursor = occurrence.end
   }

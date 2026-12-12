@@ -145,6 +145,46 @@ describe.each([['mybatis', MYBATIS_SAMPLES], ['beetlsql', BEETLSQL_SAMPLES]])('%
 })
 
 // BeetlSQL 上游语法（BeetlSQL3 手册）在页面上的表现：只对 BeetlSQL 页生效
+describe('整条 mapper 语句', () => {
+  const editor = () => screen.getByLabelText('原始 SQL')
+
+  it('MyBatis 页粘贴 <select> 整条语句：剥壳后照常填参，并说明外壳已剥掉', async () => {
+    renderPage(MybatisPage)
+    const mapper = `<select id="pageQuery" resultType="map">
+  select * from t_user
+  <where>
+    <if test="userId != null">and id = #{userId}</if>
+  </where>
+  order by id
+</select>`
+    await fireEvent.update(editor(), mapper)
+    expect(document.querySelector('[data-testid=wrapped-tag]')?.textContent).toContain('select')
+    expect(output()).toBeTruthy()
+    expect(output()).toContain('select * from t_user')
+    expect(output()).not.toContain('<select')
+    expect(output()).not.toContain('</select>')
+    expect(output()).toContain('order by id')
+
+    await fireEvent.input(input('userId'), { target: { value: '42' } })
+    expect(output()).toContain('id = 42')
+  })
+
+  it('多条语句直接说清楚，不静默只解析第一条', async () => {
+    renderPage(MybatisPage)
+    await fireEvent.update(editor(), '<select id="a">select 1</select><select id="b">select 2</select>')
+    expect(output()).toBeUndefined()
+    expect(document.querySelector('.result-placeholder')?.textContent).toContain('一次只解析一条语句')
+    expect(document.querySelector('[data-testid=wrapped-tag]')).toBeNull()
+  })
+
+  it('BeetlSQL 页不用剥壳，行为不变', async () => {
+    renderPage(BeetlPage)
+    await fireEvent.update(editor(), 'select * from t where 1 = 1\n-- @if(!isEmpty(id)){\nand id = #{id}\n-- @}')
+    expect(document.querySelector('[data-testid=wrapped-tag]')).toBeNull()
+    expect(output()).toContain('where 1 = 1')
+  })
+})
+
 describe('BeetlSQL 上游语法拦截', () => {
   const setSql = async (sql) => {
     const editor = document.querySelector('textarea[aria-label="原始 SQL"]')

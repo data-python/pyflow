@@ -192,6 +192,13 @@ const unwrapStatement = (sql) => {
   return { sql: prefix + inner, statement: tag.toLowerCase(), prefix }
 }
 
+/**
+ * Strip one statement shell (<select>/<insert>/<update>/<delete>/<script>) from a mapper
+ * statement. Exposed for the desktop panel so it accepts what MCP accepts.
+ * Returns { sql, statement, prefix } or { error }.
+ */
+export const unwrapSql = (sql) => unwrapStatement(String(sql ?? '').replace(/\r\n/g, '\n'))
+
 const stripWrappedPrefix = (text, prefix) => {
   if (!prefix || typeof text !== 'string') return text
   const body = text.startsWith(prefix) ? text.slice(prefix.length) : text
