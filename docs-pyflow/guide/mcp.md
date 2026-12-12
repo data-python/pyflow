@@ -42,18 +42,28 @@ macOS：
 }
 ```
 
-## 六个工具
+## 十二个工具
 
 | 工具 | 作用 | 写操作 |
 | --- | --- | --- |
 | `sqlfill_scan` | 解析动态 SQL，列出参数与片段 | 否 |
+| `sqlfill_defaults` | 给模板生成一套骨架值，喂给 `sqlfill_render` | 否 |
 | `sqlfill_render` | 按参数渲染出最终 SQL | 否 |
 | `sqlfill_profiles` | 列出已保存的连接 | 否 |
 | `sqlfill_exec_confirm` | 执行 SQL，两阶段 | 是 |
 | `rename_plan` | 批量重命名预览，返回对照表 | 否 |
 | `json2csv_convert` | JSON 转 CSV | 否 |
+| `excelmerge_preview` | 多份同表头 XLSX 纵向汇总预览 | 否 |
+| `excelmerge_merge_confirm` | 汇总并写出，两阶段 | 是 |
+| `pdfoutline_read` | 读 PDF 目录大纲 | 否 |
+| `handwrite_render_confirm` | 模拟手写渲染成图，两阶段 | 是 |
+| `flow_run` | 跑一条 flow | 否 |
 
 `rename_plan` 故意不回 `planId`：重命名计划存在进程内存里，跨进程用不了，回了模型会拿去桌面执行然后失败。
+
+`flow_run` 接受一整条 flow 定义和输入值，执行语义与桌面端完全一致——两边注入的都是同一个 dispatch。它能串的动作仍然只限只读的：`requiresUi` 的动作在静态校验阶段就被拒。它也不能在 flow 里再调一次自己。
+
+`sqlfill_scan → sqlfill_defaults → sqlfill_render` 是唯一一条已知能全自动跑通的链：默认值不需要人填格式，直接就能喂给 render。代价是渲染出来的 SQL 里参数位置是空串——骨架，不是可用 SQL。
 
 ## 确认页
 

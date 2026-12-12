@@ -71,6 +71,7 @@ export default defineConfig({
           { text: '[7] 代码执行器', link: '/features/code-runner' },
           { text: '[8] 效率工具', link: '/features/tools' },
           { text: '[9] 办公文档', link: '/features/office' },
+          { text: '[10] 流程编排', link: '/features/flow' },
         ],
       },
     ],
