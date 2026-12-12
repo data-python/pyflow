@@ -104,6 +104,10 @@ export default [
         title: '[1-6]数学表达式',
       },
       {
+        name: 'JsonTypeGeneratePage',
+        title: '[1-6]JSON转类型',
+      },
+      {
         name: 'BatchFileRenamePage',
         title: '[1-7]批量重命名',
       },

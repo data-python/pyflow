@@ -70,6 +70,7 @@
     "@vitejs/plugin-vue": "6.1.1",
     "@vitest/coverage-v8": "5.1.2",
     "@vue/test-utils": "2.6.0",
+    "ajv": "8.20.0",
     "ant-design-vue": "4.2.6",
     "dayjs": "1.11.23",
     "dompurify": "3.5.1",
@@ -78,6 +79,7 @@
     "naive-ui": "2.45.3",
     "run-script-os": "1.1.6",
     "shx": "0.4.0",
+    "typescript": "5.9.3",
     "vite": "8.4.1",
     "vitest": "5.1.2"
   }

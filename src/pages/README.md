@@ -44,6 +44,7 @@
 | 1-6 软件套装 | 1-6 | `16-Settings.vue` | `p16_ai_settings.py` |
 | 1-6 软件套装 | 1-6 | `16-JSONEditor.vue` | - |
 | 1-6 软件套装 | 1-6 | `16-MathExpr.vue` | - |
+| 1-6 软件套装 | 1-6 | `16-JsonTypeGeneratePage.vue` | - |
 | 1-7 办公媒介 | 1-7 | `17-BatchFileRenamePage.vue` | `p17_rename.py` |
 | 1-7 办公媒介 | 1-7 | `17-ExcelSheetMergePage.vue` | `p17_excel_merge.py` |
 | 1-7 办公媒介 | 1-7 | `17-PdfOutline.vue` | `p17_pdf_outline_utils.py` |
