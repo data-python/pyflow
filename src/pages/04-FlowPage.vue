@@ -8,7 +8,20 @@
     <Space wrap>
       <Button data-testid="fl-check" :loading="busy" @click="check">校验</Button>
       <Button type="primary" data-testid="fl-run" :loading="busy" @click="run">运行</Button>
-      <Button size="small" data-testid="fl-sample" @click="loadSample">载入示例</Button>
+      <Button data-testid="fl-save" :loading="busy" @click="save">保存</Button>
+      <select
+        v-model="pickedId"
+        class="fl__select"
+        data-testid="fl-pick"
+        @change="loadPicked"
+      >
+        <option value="">载入已保存的 flow…</option>
+        <option v-for="item in saved" :key="item.id" :value="item.id">
+          {{ item.title }}（{{ item.id }} · {{ item.nodes }} 节点）
+        </option>
+      </select>
+      <Button size="small" data-testid="fl-delete" :disabled="!pickedId" @click="removePicked">删除</Button>
+      <Button size="small" data-testid="fl-sample" @click="loadSample">示例</Button>
       <Button size="small" data-testid="fl-format" @click="format">格式化</Button>
       <Tag v-if="info" :color="info.color" data-testid="fl-state">{{ info.text }}</Tag>
     </Space>
@@ -99,9 +112,22 @@ const waitApi = () =>
   })
 
 const hasApi = ref(false)
+const saved = ref([])
+const pickedId = ref('')
+
+const refreshList = async () => {
+  if (!hasApi.value) return
+  try {
+    const res = await window.pywebview.api.flowList()
+    saved.value = res?.ok ? res.flows || [] : []
+  } catch {
+    saved.value = []
+  }
+}
 
 onMounted(async () => {
   hasApi.value = await waitApi()
+  await refreshList()
 })
 
 const setResult = (value) => {
@@ -171,7 +197,73 @@ const loadSample = () => {
   inputText.value = '{"sql": "select * from t where id = #{id}"}'
   error.value = ''
   info.value = null
+  pickedId.value = ''
   setResult('已载入示例，点「运行」试试')
+}
+
+const save = async () => {
+  error.value = ''
+  info.value = null
+  if (!flowParsed.value.ok) {
+    error.value = `flow 不是合法 JSON：${flowParsed.value.error}`
+    return
+  }
+  if (!hasApi.value) {
+    error.value = '桌面接口没就绪，浏览器里只能看界面'
+    return
+  }
+  busy.value = true
+  try {
+    const res = await window.pywebview.api.flowSave(flowParsed.value.value)
+    setResult(res)
+    if (res?.ok) {
+      pickedId.value = res.id
+      info.value = { text: `已保存 · ${res.id}`, color: 'green' }
+      await refreshList()
+    } else {
+      info.value = { text: res?.error || '保存失败', color: 'red' }
+    }
+  } catch (e) {
+    error.value = String(e?.message || e)
+  } finally {
+    busy.value = false
+  }
+}
+
+const loadPicked = async () => {
+  if (!pickedId.value || !hasApi.value) return
+  error.value = ''
+  info.value = null
+  try {
+    const res = await window.pywebview.api.flowGet(pickedId.value)
+    if (res?.ok) {
+      text.value = JSON.stringify(res.flow, null, 2)
+      info.value = { text: `已载入 · ${res.flow.id}`, color: 'green' }
+      setResult('已载入，点「校验」或「运行」继续')
+    } else {
+      info.value = { text: res?.error || '载入失败', color: 'red' }
+    }
+  } catch (e) {
+    error.value = String(e?.message || e)
+  }
+}
+
+const removePicked = async () => {
+  if (!pickedId.value || !hasApi.value) return
+  error.value = ''
+  try {
+    const res = await window.pywebview.api.flowDelete(pickedId.value)
+    setResult(res)
+    if (res?.ok) {
+      info.value = { text: `已删除 · ${pickedId.value}`, color: 'orange' }
+      pickedId.value = ''
+      await refreshList()
+    } else {
+      info.value = { text: res?.error || '删除失败', color: 'red' }
+    }
+  } catch (e) {
+    error.value = String(e?.message || e)
+  }
 }
 
 const format = () => {
@@ -227,6 +319,16 @@ onBeforeUnmount(() => {
 }
 .fl__inputs:focus {
   border-color: rgb(var(--primary-6));
+}
+.fl__select {
+  height: 28px;
+  max-width: 260px;
+  padding: 0 6px;
+  border: 1px solid var(--color-border-2);
+  border-radius: 4px;
+  background: var(--color-bg-2);
+  font-size: 12px;
+  outline: none;
 }
 .fl__work {
   display: flex;

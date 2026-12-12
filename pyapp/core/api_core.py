@@ -21,6 +21,7 @@ import p00_home
 from core.api_base import ApiBase, python_executable
 from core import capabilities
 from core import flow as flow_contract
+from core import flow_store
 from utils import p52_script_runner as script_runner
 from utils.open_path_utils import open_path
 from utils.p15_image_upload_utils import (default_dir, list_images, open_dir,
@@ -88,6 +89,18 @@ class ApiCore(ApiBase):
         '''跑一条 flow：dispatch 复用 MCP 端的 CapabilityTool，两边执行语义完全一致。'''
         from p30_mcp import CapabilityTool
         return flow_contract.run_flow(flow, inputs or {}, CapabilityTool().dispatch)
+    def flowList(self):
+        '''已保存的 flow 元数据列表，按更新时间倒序。'''
+        return flow_store.list_flows()
+    def flowGet(self, flowId):
+        '''按 id 取完整 flow。'''
+        return flow_store.get_flow(flowId)
+    def flowSave(self, flow, force=False):
+        '''保存 flow；force=false 时先校验，不合法不写库。'''
+        return flow_store.save_flow(flow, force)
+    def flowDelete(self, flowId):
+        '''删掉一条 flow。'''
+        return flow_store.delete_flow(flowId)
     def scriptInterpreters(self):
         '''页面下拉用：当前环境能否执行脚本，以及冻结态可选的候选'''
         current = script_runner.resolve_interpreter()

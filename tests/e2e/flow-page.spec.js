@@ -6,8 +6,34 @@ test.use({ viewport: { width: 1680, height: 1050 } })
 const install = async (page, overrides = {}) => {
   await page.addInitScript((patch) => {
     window.__calls = []
+    window.__store = []
     window.pywebview = {
       api: {
+        flowList: async () => ({
+          ok: true,
+          flows: window.__store.map((f) => ({
+            id: f.id,
+            title: f.title,
+            nodes: (f.nodes || []).length,
+            updatedAt: 1,
+          })),
+        }),
+        flowGet: async (id) => {
+          const hit = window.__store.find((f) => f.id === id)
+          return hit ? { ok: true, flow: hit } : { ok: false, error: '没有这条 flow' }
+        },
+        flowSave: async (flow) => {
+          const index = window.__store.findIndex((f) => f.id === flow.id)
+          if (index >= 0) window.__store[index] = flow
+          else window.__store.push(flow)
+          return { ok: true, id: flow.id, title: flow.title, updatedAt: 1 }
+        },
+        flowDelete: async (id) => {
+          const index = window.__store.findIndex((f) => f.id === id)
+          if (index < 0) return { ok: true, deleted: 0 }
+          window.__store.splice(index, 1)
+          return { ok: true, deleted: 1 }
+        },
         flowCheck: async (flow) => {
           window.__calls.push(['check', flow])
           if (patch.checkFail) {
@@ -118,4 +144,26 @@ test('格式化把压缩的 JSON 排版', async ({ page }) => {
   await page.getByTestId('fl-text').fill('{"version":"1","id":"t","title":"t","nodes":[]}')
   await page.getByTestId('fl-format').click()
   await expect(page.getByTestId('fl-text')).toHaveValue(/\n  "version"/)
+})
+
+test('保存后列表里出现这条 flow', async ({ page }) => {
+  await page.getByTestId('fl-save').click()
+  await expect(page.getByTestId('fl-state')).toContainText('已保存')
+  await expect(page.getByTestId('fl-pick')).toContainText('demo')
+})
+
+test('载入已保存的 flow 会替换编辑器内容', async ({ page }) => {
+  await page.getByTestId('fl-save').click()
+  await expect(page.getByTestId('fl-state')).toContainText('已保存')
+  await page.getByTestId('fl-text').fill('{}')
+  await page.getByTestId('fl-pick').selectOption('demo')
+  await expect(page.getByTestId('fl-text')).toHaveValue(/sqlfill_defaults/)
+})
+
+test('删除后列表里不再有它', async ({ page }) => {
+  await page.getByTestId('fl-save').click()
+  await expect(page.getByTestId('fl-state')).toContainText('已保存')
+  await page.getByTestId('fl-delete').click()
+  await expect(page.getByTestId('fl-state')).toContainText('已删除')
+  await expect(page.getByTestId('fl-pick')).not.toContainText('demo')
 })
