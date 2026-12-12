@@ -14,7 +14,7 @@ Description: 能力契约（Capability Contract）、能力清单与模型可调
 
 import re
 
-CONTRACT_VERSION = '20261210-1'
+CONTRACT_VERSION = '20261212-1'
 
 # 硬上限：契约写崩了先在这里被挡住，不会把超长 prompt 或畸形 schema 送进模型。
 LIMITS = {
@@ -26,6 +26,10 @@ LIMITS = {
 
 ID_PATTERN = re.compile(r'^[a-z][a-z0-9]*$')
 ACTION_PATTERN = re.compile(r'^[a-z][a-z0-9_]*$')
+
+# 所有 action 共用的信封字段，由运行时统一填，不进 outputs：
+# ok 表示成败，code/message 是失败原因，declined 是用户拒绝。
+ENVELOPE_FIELDS = ('ok', 'code', 'message', 'declined')
 
 CAPABILITIES = [
     {
@@ -51,6 +55,9 @@ CAPABILITIES = [
                 'step': 'scan',
                 'requiresUi': True,
                 'channels': ['desktop'],
+                'outputs': {
+                    'sql': {'type': 'string', 'description': '用户填参后渲染出的可执行 SQL'},
+                },
                 'description': (
                     '把 MyBatis / BeetlSQL 模板交给桌面端：先扫出参数、条件、循环，'
                     '再弹窗让用户填写，用户确认后返回渲染好的 SQL。'
@@ -79,6 +86,11 @@ CAPABILITIES = [
                 'requiresUi': True,
                 'confirmation': 'ui',
                 'channels': ['desktop'],
+                'outputs': {
+                    'columns': {'type': 'array', 'description': '查询结果的列名；非查询语句为空'},
+                    'rows': {'type': 'array', 'description': '查询结果的行；非查询语句为空'},
+                    'rowCount': {'type': 'integer', 'description': '查询行数或受影响行数'},
+                },
                 'description': (
                     '把一条已经渲染好的 SQL 交给桌面端执行：弹窗让用户选连接并点执行，'
                     '非查询语句会再弹一次确认（执行后立即提交、无法回滚）。'
@@ -107,6 +119,11 @@ CAPABILITIES = [
                 'step': 'scan',
                 'requiresUi': False,
                 'channels': ['mcp'],
+                'outputs': {
+                    'params': {'type': 'array', 'description': '扫描出的参数：名字、类型与稳定 key'},
+                    'conditions': {'type': 'array', 'description': '条件分支与可选项'},
+                    'loops': {'type': 'array', 'description': '循环块与字段'},
+                },
                 'description': (
                     '只读扫描 MyBatis / BeetlSQL 模板，返回参数、条件、循环和稳定 key，不渲染、不连库。'
                     '需要先知道模板要哪些参数时调用；拿到 key 后用 sqlfill_render 填参渲染。'
@@ -132,6 +149,11 @@ CAPABILITIES = [
                 'step': 'render',
                 'requiresUi': False,
                 'channels': ['mcp'],
+                'outputs': {
+                    'sql': {'type': 'string', 'description': '渲染后的 SQL；缺参数时可为空'},
+                    'assumptions': {'type': 'array', 'description': '渲染时采用的假设'},
+                    'missing': {'type': 'array', 'description': '还缺的参数 key'},
+                },
                 'description': (
                     '按 values / decisions / rows 把模板渲染成可执行 SQL，返回 SQL 与假设清单，不执行、不连库。'
                     '缺参数时 sql 为 null 并带 INVALID_VALUE；条件 key 来自 sqlfill_scan。'
@@ -174,6 +196,13 @@ CAPABILITIES = [
                 'step': 'connect',
                 'requiresUi': False,
                 'channels': ['mcp'],
+                'outputs': {
+                    'count': {'type': 'integer', 'description': '保存的连接条数'},
+                    'profiles': {
+                        'type': 'array',
+                        'description': '连接元信息：id、名字、主机、端口、用户、默认库、ssl 模式，不含密码',
+                    },
+                },
                 'description': (
                     '列出本机「SQL 填充」里保存的 MySQL 连接，供 sqlfill_exec_confirm 选 profile。'
                     '每条只给 id、名字、主机、端口、用户、默认库和 ssl 模式，不含密码。'
@@ -196,6 +225,14 @@ CAPABILITIES = [
                 'requiresUi': False,
                 'confirmation': 'explicit',
                 'channels': ['mcp'],
+                'outputs': {
+                    'columns': {'type': 'array', 'description': '查询结果的列名；非查询语句为空'},
+                    'rows': {'type': 'array', 'description': '查询结果的行；非查询语句为空'},
+                    'rowCount': {'type': 'integer', 'description': '查询行数或受影响行数'},
+                    'status': {'type': 'string', 'description': '尚未批准时为 NEED_CONFIRM'},
+                    'confirmId': {'type': 'string', 'description': '待用户批准的确认单 id'},
+                    'confirmUrl': {'type': 'string', 'description': '本地确认页地址'},
+                },
                 'description': (
                     '两阶段显式确认后执行一条 SQL：第一次调用返回 NEED_CONFIRM 与本地确认页地址，'
                     '用户在浏览器里看过目标库与 SQL 并点“批准”后，带同一个 confirmId 再调用一次才真正执行。'
@@ -268,6 +305,11 @@ CAPABILITIES = [
                 'step': 'preview',
                 'requiresUi': True,
                 'channels': ['desktop'],
+                'outputs': {
+                    'planId': {'type': 'string', 'description': '本次预览落地的计划 id，供 rename_apply 使用'},
+                    'count': {'type': 'integer', 'description': '参与改名的文件数'},
+                    'entries': {'type': 'array', 'description': '新旧名对照，含 name / targetName / changed'},
+                },
                 'description': (
                     '把一批文件路径交给桌面端：弹窗让用户填命名模板、看新旧名对照，返回预览结果。'
                     '这一步不改任何文件，用户想真改还要再调 rename_apply。'
@@ -299,6 +341,12 @@ CAPABILITIES = [
                 'step': 'preview',
                 'requiresUi': False,
                 'channels': ['mcp'],
+                'outputs': {
+                    'changed': {'type': 'integer', 'description': '需要改名的文件数'},
+                    'count': {'type': 'integer', 'description': '总条目数'},
+                    'entries': {'type': 'array', 'description': '新旧名对照，最多 20 条'},
+                    'entriesOmitted': {'type': 'integer', 'description': '被截断未展示的条目数'},
+                },
                 'description': (
                     '只读预览：按模板给一批文件算新名字并检查冲突，不碰磁盘。'
                     '返回新旧名对照（最多 20 条）与冲突错误，供用户确认方案是否可行。'
@@ -344,6 +392,10 @@ CAPABILITIES = [
                 'requiresUi': True,
                 'confirmation': 'ui',
                 'channels': ['desktop'],
+                'outputs': {
+                    'renamed': {'type': 'integer', 'description': '成功改名的文件数'},
+                    'failed': {'type': 'array', 'description': '失败条目与原因；整批回滚时全量在这里'},
+                },
                 'description': (
                     '把上一次 rename_collect 的预览结果交给桌面端执行：弹窗再列一次新旧名，'
                     '用户点确认才真的改名，失败会整批回滚。'
@@ -382,6 +434,12 @@ CAPABILITIES = [
                 'step': 'convert',
                 'requiresUi': False,
                 'channels': ['desktop', 'mcp'],
+                'outputs': {
+                    'csv': {'type': 'string', 'description': 'CSV 文本'},
+                    'columns': {'type': 'array', 'description': '表头字段，按出现顺序'},
+                    'rowCount': {'type': 'integer', 'description': '数据行数'},
+                    'truncated': {'type': 'boolean', 'description': '结果是否被截断'},
+                },
                 'description': (
                     '把一段 JSON（对象数组或单个对象）转成 CSV 文本并直接返回，不需要用户填参、不弹窗。'
                     '用户要把数据贴进 Excel / 表格、或想要一份 CSV 时调用。'
@@ -423,6 +481,11 @@ CAPABILITIES = [
                 'step': 'preview',
                 'requiresUi': False,
                 'channels': ['desktop', 'mcp'],
+                'outputs': {
+                    'planId': {'type': 'string', 'description': '预检通过的计划 id，供 merge 使用'},
+                    'files': {'type': 'array', 'description': '每份文件的表头、行数、选中工作表'},
+                    'issues': {'type': 'array', 'description': '定位到文件/工作表/坐标的问题'},
+                },
                 'description': (
                     '预检多份 .xlsx：返回每份文件的表头、行数、选中的工作表和定位到坐标的问题，'
                     '全部一致时给出 planId。只读，不写文件。'
@@ -451,6 +514,10 @@ CAPABILITIES = [
                 'requiresUi': True,
                 'confirmation': 'ui',
                 'channels': ['desktop'],
+                'outputs': {
+                    'output': {'type': 'string', 'description': '写出的 .xlsx 绝对路径'},
+                    'rowCount': {'type': 'integer', 'description': '汇总后的数据行数'},
+                },
                 'description': (
                     '在桌面端弹窗里选输出位置并确认后，把预检通过的 planId 汇总成新 .xlsx，'
                     '原列后追加来源文件、工作表、行号，绝不覆盖输入文件。'
@@ -482,6 +549,13 @@ CAPABILITIES = [
                 'requiresUi': False,
                 'confirmation': 'explicit',
                 'channels': ['mcp'],
+                'outputs': {
+                    'output': {'type': 'string', 'description': '写出的 .xlsx 绝对路径'},
+                    'rowCount': {'type': 'integer', 'description': '汇总后的数据行数'},
+                    'status': {'type': 'string', 'description': '尚未批准时为 NEED_CONFIRM'},
+                    'confirmId': {'type': 'string', 'description': '待用户批准的确认单 id'},
+                    'confirmUrl': {'type': 'string', 'description': '本地确认页地址'},
+                },
                 'description': (
                     '同 excelmerge_merge，但走 MCP 无界面通道：第一次不带 confirmId 会生成确认页，'
                     '返回 NEED_CONFIRM 与 confirmUrl；用户批准后带同一个 confirmId 再调一次才真正写文件。'
@@ -528,6 +602,11 @@ CAPABILITIES = [
                 'step': 'outline',
                 'requiresUi': False,
                 'channels': ['desktop', 'mcp'],
+                'outputs': {
+                    'count': {'type': 'integer', 'description': '书签总行数'},
+                    'outline': {'type': 'string', 'description': 'Markdown 标题列表，# 为一级'},
+                    'omitted': {'type': 'integer', 'description': '被截断未展示的行数'},
+                },
                 'description': (
                     '读 PDF 内嵌书签并返回 Markdown 标题列表（# 为一级）。只读，不写文件。'
                     '用户问某本 PDF 有哪些章节、想按目录定位内容时用它；'
@@ -563,6 +642,9 @@ CAPABILITIES = [
                 'requiresUi': True,
                 'confirmation': 'ui',
                 'channels': ['desktop'],
+                'outputs': {
+                    'output': {'type': 'string', 'description': '写出的 .webp 绝对路径'},
+                },
                 'description': (
                     '在桌面弹窗里确认文本、字体和输出目录后，把手写文本渲染成 .webp 图片。'
                     '只输出第一页，长文本会被裁掉；同名图片已存在就失败，不覆盖。'
@@ -585,6 +667,12 @@ CAPABILITIES = [
                 'requiresUi': False,
                 'confirmation': 'explicit',
                 'channels': ['mcp'],
+                'outputs': {
+                    'output': {'type': 'string', 'description': '写出的 .webp 绝对路径'},
+                    'status': {'type': 'string', 'description': '尚未批准时为 NEED_CONFIRM'},
+                    'confirmId': {'type': 'string', 'description': '待用户批准的确认单 id'},
+                    'confirmUrl': {'type': 'string', 'description': '本地确认页地址'},
+                },
                 'description': (
                     '同 handwrite_render，但走 MCP 无界面通道：第一次不带 confirmId 会生成确认页，'
                     '返回 NEED_CONFIRM 与 confirmUrl；用户批准后带同一个 confirmId 再调才写图。'
@@ -799,6 +887,21 @@ def validate(caps=None):
                 enum = schema.get('enum')
                 if enum is not None and (not isinstance(enum, list) or len(set(map(str, enum))) != len(enum)):
                     bad(f'action {name} 的参数 {prop} 的 enum 必须是不重复的数组')
+
+            # outputs 是 flow 连线的唯一依据：没有它，下游只能靠猜字段名。
+            outputs = action.get('outputs')
+            if not isinstance(outputs, dict) or not outputs:
+                bad(f'action {name} 必须声明 outputs，flow 才能把它接到下游')
+                continue
+            for prop, schema in outputs.items():
+                if prop in ENVELOPE_FIELDS:
+                    bad(f'action {name} 的 outputs 不能用信封字段 {prop}，它由运行时统一填')
+                    continue
+                if not isinstance(schema, dict) or not schema.get('type'):
+                    bad(f'action {name} 的输出 {prop} 缺少 type')
+                    continue
+                if not isinstance(schema.get('description'), str) or not schema['description'].strip():
+                    bad(f'action {name} 的输出 {prop} 缺少 description')
 
         if cap.get('confirm'):
             if not isinstance(cap['confirm'], dict) or not cap['confirm'].get('reason'):

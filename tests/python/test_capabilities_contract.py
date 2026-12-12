@@ -27,8 +27,35 @@ def base_cap():
                 'properties': {'text': {'type': 'string', 'description': '要处理的文本'}},
                 'required': ['text'],
             },
+            'outputs': {
+                'result': {'type': 'string', 'description': '处理后的文本'},
+            },
         }],
     }
+
+
+def test_action_without_outputs_rejected():
+    cap = base_cap()
+    del cap['actions'][0]['outputs']
+    assert any('必须声明 outputs' in item for item in capabilities.validate([cap]))
+
+
+def test_empty_outputs_rejected():
+    cap = base_cap()
+    cap['actions'][0]['outputs'] = {}
+    assert any('必须声明 outputs' in item for item in capabilities.validate([cap]))
+
+
+def test_outputs_envelope_field_rejected():
+    cap = base_cap()
+    cap['actions'][0]['outputs'] = {'ok': {'type': 'boolean', 'description': '成败'}}
+    assert any('信封字段 ok' in item for item in capabilities.validate([cap]))
+
+
+def test_output_missing_description_rejected():
+    cap = base_cap()
+    cap['actions'][0]['outputs'] = {'result': {'type': 'string'}}
+    assert any('缺少 description' in item for item in capabilities.validate([cap]))
 
 
 def test_base_cap_is_valid():
