@@ -28,8 +28,8 @@
 | [pw](20261207-pw.md) | 部分落地 | 保存对话框等已在代码；剩余多窗口按 ds 启动，平台问题统一看 qt |
 | [qt](20261207-qt.md) | 代码层已修，真机回归待做 | Qt6 下载接管、cookie 搬回 GUI 线程、清理范围校验已落地并离屏验证；Wayland/xcb、三个发行版与六份 spec 冻结态仍待真机 |
 | [pyscript](20261207-pyscript.md) | 第一批已落地 | 暂不引入浏览器 Python；脚本页的解释器探针、有界输出、超时/取消已实现（pytest 15 条），冻结态与真机待验 |
-| [flow](20261212-flow.md) | 方向已定，后端待定 | 参考 Langflow 图模型自写 flow runtime；只做 DAG、不引 lfx / LangChain；节点复用现有 capabilities |
-| [ct](20261212-ct.md) | 节点契约已落地，运行器未做 | action 补 outputs + flow 静态校验与分层；run_flow 与确认门待做 |
+| [flow](20261212-flow.md) | core 运行器已落地，画布与前端未做 | 参考 Langflow 图模型自写 flow runtime；只做 DAG、不引 lfx / LangChain；`run_flow()` 串行 + 分层事件已通（23 条调度测试） |
+| [ct](20261212-ct.md) | 契约与运行器已落地，确认门未做 | action 补 outputs + flow 静态校验、分层与 `run_flow()`（64 条单测）；写操作确认门与 UI 接线待做 |
 
 ## 已归档的 6 份调研
 
