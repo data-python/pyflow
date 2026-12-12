@@ -323,6 +323,6 @@ export default [
 
   {
     name: 'PluginHost',
-    title: '[10]插件',
+    title: '插件',
   },
 ]

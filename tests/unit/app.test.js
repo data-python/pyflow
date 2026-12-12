@@ -12,7 +12,7 @@ const makeRouter = async () => {
     history: createMemoryHistory(),
     routes: [
       { path: '/', component: { template: '<div>首页内容</div>' } },
-      { path: '/SysInfo', component: { template: '<div>系统信息页</div>' } },
+      { path: '/Settings', component: { template: '<div>设置页</div>' } },
     ],
   })
   await router.push('/')
@@ -32,7 +32,7 @@ describe('App 外壳', () => {
   it('渲染侧栏操作按钮与路由出口', async () => {
     await renderApp()
 
-    expect(screen.getByRole('button', { name: '导航定制' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '功能库' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '腹黑模式' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: '手动更新' })).toBeInTheDocument()
     expect(screen.getByText('首页内容')).toBeInTheDocument()
@@ -42,10 +42,11 @@ describe('App 外壳', () => {
     const user = userEvent.setup()
     const router = await renderApp()
 
-    await user.click(screen.getByText('[1-2]系统信息'))
+    // 侧栏只显示收藏项，默认收藏里带的是 [1-6]应用设置
+    await user.click(screen.getByText('[1-6]应用设置'))
 
-    expect(router.currentRoute.value.path).toBe('/SysInfo')
-    expect(screen.getByText('系统信息页')).toBeInTheDocument()
+    expect(router.currentRoute.value.path).toBe('/Settings')
+    expect(screen.getByText('设置页')).toBeInTheDocument()
   })
 
   it('腹黑模式在 body 上开关 arco-theme', async () => {
@@ -65,7 +66,7 @@ describe('App 外壳', () => {
 
     await user.click(document.querySelector('.arco-layout-sider-trigger'))
 
-    expect(screen.queryByRole('button', { name: '导航定制' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '功能库' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '手动更新' })).not.toBeInTheDocument()
     const themeButton = screen.getByRole('button', { name: '腹黑模式' })
     expect(themeButton).toBeInTheDocument()

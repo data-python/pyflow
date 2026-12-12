@@ -16,18 +16,21 @@ test.beforeEach(async ({ page }) => {
 test('首页能加载并渲染侧栏', async ({ page }) => {
   await page.goto('/')
 
-  await expect(page.getByRole('heading', { name: /Hello Vue3/ })).toBeVisible()
-  await expect(page.getByRole('button', { name: '导航定制' })).toBeVisible()
-  await expect(page.getByText('[1-2]系统信息')).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'PyFlow' })).toBeVisible()
+  await expect(page.getByRole('button', { name: '功能库', exact: true })).toBeVisible()
+  // 侧栏按 9×9 大类折叠成组，默认收起
+  await expect(page.locator('.arco-menu').getByText('[1]工具资源')).toBeVisible()
 })
 
 test('点击侧栏菜单跳转到对应页面', async ({ page }) => {
   await page.goto('/')
 
-  await page.getByText('[1-2]系统信息').click()
+  // 侧栏只列收藏项，且分组默认收起，先展开 [1]工具资源
+  await page.locator('.arco-menu').getByText('[1]工具资源').click()
+  await page.locator('.arco-menu').getByText('[1-6]应用设置').click()
 
-  await expect(page).toHaveURL(/#\/SysInfo$/)
-  await expect(page.getByText('用户名：', { exact: false })).toBeVisible()
+  await expect(page).toHaveURL(/#\/Settings$/)
+  await expect(page.getByText('DeepSeek API Key')).toBeVisible()
 })
 
 test('系统信息页通过 pywebview api 读写用户名', async ({ page }) => {

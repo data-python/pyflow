@@ -6,14 +6,14 @@ import { OPEN_CAPABILITIES } from '../../src/plugins/bridge'
 /** 照着 menu.js 的形状造一小份，够覆盖分组/叶子/不可用三种情况 */
 const menu = [
   {
-    title: '效率工具',
+    title: '[1]工具资源',
     children: [
-      { name: 'Rename', title: '[8-1]批量重命名', isOk: true },
-      { name: 'QrCode', title: '[8-2]二维码', isOk: true },
-      { name: 'JsonView', title: '[8-3]JSON 查看', isOk: true },
+      { name: 'Rename', title: '[1-7]批量重命名', isOk: true },
+      { name: 'QrCode', title: '[1-7]二维码', isOk: true },
+      { name: 'JsonView', title: '[1-6]JSON编辑器', isOk: true },
     ],
   },
-  { name: 'PluginHost', title: '[10]插件', isOk: true },
+  { name: 'PluginHost', title: '插件', isOk: true },
   { name: 'Decode', title: '编解码', isOk: false },
 ]
 
@@ -26,12 +26,12 @@ describe('flattenMenuWithGroup', () => {
   it('把分组里的叶子拍平，并带上分组名', () => {
     const leaves = flattenMenuWithGroup(menu)
     const rename = leaves.find((item) => item.name === 'Rename')
-    expect(rename.group).toBe('效率工具')
+    expect(rename.group).toBe('[1]工具资源')
   })
 
   it('顶层叶子归到自己名下', () => {
     const leaves = flattenMenuWithGroup(menu)
-    expect(leaves.find((item) => item.name === 'PluginHost').group).toBe('[10]插件')
+    expect(leaves.find((item) => item.name === 'PluginHost').group).toBe('插件')
   })
 
   it('isOk 为 false 的不参与搜索', () => {
@@ -122,7 +122,7 @@ describe('defaultEntries', () => {
 
   it('收藏的菜单项在前，插件在后', () => {
     const entries = defaultEntries({ menuLeaves: leaves, plugins, favorites: ['Rename'] })
-    expect(entries[0].title).toBe('[8-1]批量重命名')
+    expect(entries[0].title).toBe('[1-7]批量重命名')
     expect(entries[0].subtitle).toBe('收藏')
     expect(entries.at(-1).kind).toBe('plugin')
   })
