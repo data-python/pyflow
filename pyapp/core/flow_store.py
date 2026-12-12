@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 '''
-FilePath: pyapp/samples/p04_flow_store.py
+FilePath: pyapp/core/flow_store.py
 Description: 流程编排的持久化（SQLite）
 
 口径（_todo/20261212-ct.md）：

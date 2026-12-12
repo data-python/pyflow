@@ -110,3 +110,42 @@ def test_list_sorted_by_updated():
     flow_store.save_flow(sample_flow('b', 'B'))
     ids = [item['id'] for item in flow_store.list_flows()['flows']]
     assert ids == ['b', 'a']
+
+
+def test_payload_over_limit_rejected():
+    '''超过 1 MiB 直接拒，别把库撑爆。'''
+    big = sample_flow()
+    big['nodes'][0]['args']['sql'] = 'x' * (1024 * 1024)
+    result = flow_store.save_flow(big)
+    assert result['ok'] is False
+    assert '1 MiB' in result['error']
+    assert flow_store.get_flow('demo')['ok'] is False
+
+
+def test_title_truncated_to_60():
+    saved = flow_store.save_flow(sample_flow(title='标' * 100))
+    assert saved['ok'] is True
+    assert len(saved['title']) == 60
+    assert flow_store.list_flows()['flows'][0]['title'] == '标' * 60
+
+
+def test_title_falls_back_to_id():
+    '''空白标题只有 force 存草稿才走得到：validate_flow 会先拦普通保存。'''
+    flow = sample_flow()
+    flow['title'] = '   '
+    assert flow_store.save_flow(flow)['ok'] is False
+    assert flow_store.save_flow(flow, force=True)['title'] == 'demo'
+
+
+def test_broken_payload_reports_minus_one():
+    '''库里的 payload 被手工改坏了，列表不能跟着崩。'''
+    flow_store.save_flow(sample_flow())
+    db = flow_store._connect()
+    try:
+        db.execute("UPDATE flows SET payload = 'not json' WHERE id = 'demo'")
+        db.commit()
+    finally:
+        db.close()
+    listed = flow_store.list_flows()
+    assert listed['ok'] is True
+    assert listed['flows'][0]['nodes'] == -1
