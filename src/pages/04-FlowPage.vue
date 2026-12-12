@@ -770,6 +770,13 @@ onBeforeUnmount(() => {
   padding: 8px;
   overflow: auto;
 }
+.fl__form .fl__bar {
+  position: sticky;
+  bottom: 0;
+  padding-top: 8px;
+  background: var(--color-bg-1);
+  border-top: 1px solid var(--color-border-2);
+}
 .fl__frow {
   display: flex;
   align-items: center;
