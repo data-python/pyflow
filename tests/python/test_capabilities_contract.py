@@ -58,6 +58,27 @@ def test_output_missing_description_rejected():
     assert any('缺少 description' in item for item in capabilities.validate([cap]))
 
 
+def test_outputs_not_object_rejected():
+    cap = base_cap()
+    cap['actions'][0]['outputs'] = 'nope'
+    assert any('必须声明 outputs' in item for item in capabilities.validate([cap]))
+
+
+def test_output_missing_type_rejected():
+    cap = base_cap()
+    cap['actions'][0]['outputs'] = {'result': {'description': '没有类型'}}
+    assert any('缺少 type' in item for item in capabilities.validate([cap]))
+
+
+def test_multiple_outputs_allowed():
+    cap = base_cap()
+    cap['actions'][0]['outputs'] = {
+        'text': {'type': 'string', 'description': '文本'},
+        'count': {'type': 'integer', 'description': '条数'},
+    }
+    assert capabilities.validate([cap]) == []
+
+
 def test_base_cap_is_valid():
     assert capabilities.validate([base_cap()]) == []
 

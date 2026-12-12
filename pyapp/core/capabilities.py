@@ -90,6 +90,11 @@ CAPABILITIES = [
                     'columns': {'type': 'array', 'description': '查询结果的列名；非查询语句为空'},
                     'rows': {'type': 'array', 'description': '查询结果的行；非查询语句为空'},
                     'rowCount': {'type': 'integer', 'description': '查询行数或受影响行数'},
+                    'rowsOmitted': {'type': 'integer', 'description': '被截断未展示的行数'},
+                    'truncated': {'type': 'boolean', 'description': '结果是否被截断'},
+                    'affectedRows': {'type': 'integer', 'description': '写语句影响的行数'},
+                    'changedRows': {'type': 'integer', 'description': '写语句实际改动的行数（MySQL 语义）'},
+                    'elapsedMs': {'type': 'integer', 'description': '执行耗时，毫秒'},
                 },
                 'description': (
                     '把一条已经渲染好的 SQL 交给桌面端执行：弹窗让用户选连接并点执行，'
@@ -120,9 +125,11 @@ CAPABILITIES = [
                 'requiresUi': False,
                 'channels': ['mcp'],
                 'outputs': {
-                    'params': {'type': 'array', 'description': '扫描出的参数：名字、类型与稳定 key'},
+                    'params': {'type': 'array', 'description': '扫描出的参数：名字、类型、出现次数与位置'},
                     'conditions': {'type': 'array', 'description': '条件分支与可选项'},
                     'loops': {'type': 'array', 'description': '循环块与字段'},
+                    'errors': {'type': 'array', 'description': '解析错误'},
+                    'dynamic': {'type': 'boolean', 'description': '模板是否含动态标签（if / foreach 等）'},
                 },
                 'description': (
                     '只读扫描 MyBatis / BeetlSQL 模板，返回参数、条件、循环和稳定 key，不渲染、不连库。'
@@ -150,9 +157,12 @@ CAPABILITIES = [
                 'requiresUi': False,
                 'channels': ['mcp'],
                 'outputs': {
-                    'sql': {'type': 'string', 'description': '渲染后的 SQL；缺参数时可为空'},
+                    'sql': {'type': 'string', 'description': '渲染后的 SQL；缺参数时可能为空'},
                     'assumptions': {'type': 'array', 'description': '渲染时采用的假设'},
-                    'missing': {'type': 'array', 'description': '还缺的参数 key'},
+                    'params': {'type': 'array', 'description': '渲染后各参数的取值与类型'},
+                    'conditions': {'type': 'array', 'description': '条件求值结果'},
+                    'loops': {'type': 'array', 'description': '循环展开结果'},
+                    'errors': {'type': 'array', 'description': '渲染错误'},
                 },
                 'description': (
                     '按 values / decisions / rows 把模板渲染成可执行 SQL，返回 SQL 与假设清单，不执行、不连库。'
@@ -229,9 +239,14 @@ CAPABILITIES = [
                     'columns': {'type': 'array', 'description': '查询结果的列名；非查询语句为空'},
                     'rows': {'type': 'array', 'description': '查询结果的行；非查询语句为空'},
                     'rowCount': {'type': 'integer', 'description': '查询行数或受影响行数'},
-                    'status': {'type': 'string', 'description': '尚未批准时为 NEED_CONFIRM'},
+                    'rowsOmitted': {'type': 'integer', 'description': '被截断未展示的行数'},
+                    'truncated': {'type': 'boolean', 'description': '结果是否被截断'},
+                    'affectedRows': {'type': 'integer', 'description': '写语句影响的行数'},
+                    'changedRows': {'type': 'integer', 'description': '写语句实际改动的行数（MySQL 语义）'},
+                    'elapsedMs': {'type': 'integer', 'description': '执行耗时，毫秒'},
                     'confirmId': {'type': 'string', 'description': '待用户批准的确认单 id'},
                     'confirmUrl': {'type': 'string', 'description': '本地确认页地址'},
+                    'target': {'type': 'string', 'description': '这次要连的库，形如 user@host:port/db'},
                 },
                 'description': (
                     '两阶段显式确认后执行一条 SQL：第一次调用返回 NEED_CONFIRM 与本地确认页地址，'
@@ -483,8 +498,10 @@ CAPABILITIES = [
                 'channels': ['desktop', 'mcp'],
                 'outputs': {
                     'planId': {'type': 'string', 'description': '预检通过的计划 id，供 merge 使用'},
-                    'files': {'type': 'array', 'description': '每份文件的表头、行数、选中工作表'},
-                    'issues': {'type': 'array', 'description': '定位到文件/工作表/坐标的问题'},
+                    'files': {'type': 'array', 'description': '每份文件的表头、行数与选中工作表'},
+                    'columns': {'type': 'array', 'description': '基准表头'},
+                    'totalRows': {'type': 'integer', 'description': '合计数据行数'},
+                    'filesOmitted': {'type': 'integer', 'description': '列表里被截断未展示的文件数'},
                 },
                 'description': (
                     '预检多份 .xlsx：返回每份文件的表头、行数、选中的工作表和定位到坐标的问题，'
@@ -552,7 +569,7 @@ CAPABILITIES = [
                 'outputs': {
                     'output': {'type': 'string', 'description': '写出的 .xlsx 绝对路径'},
                     'rowCount': {'type': 'integer', 'description': '汇总后的数据行数'},
-                    'status': {'type': 'string', 'description': '尚未批准时为 NEED_CONFIRM'},
+                    'totalRows': {'type': 'integer', 'description': '待汇总的总行数（确认阶段就有）'},
                     'confirmId': {'type': 'string', 'description': '待用户批准的确认单 id'},
                     'confirmUrl': {'type': 'string', 'description': '本地确认页地址'},
                 },
@@ -669,7 +686,6 @@ CAPABILITIES = [
                 'channels': ['mcp'],
                 'outputs': {
                     'output': {'type': 'string', 'description': '写出的 .webp 绝对路径'},
-                    'status': {'type': 'string', 'description': '尚未批准时为 NEED_CONFIRM'},
                     'confirmId': {'type': 'string', 'description': '待用户批准的确认单 id'},
                     'confirmUrl': {'type': 'string', 'description': '本地确认页地址'},
                 },

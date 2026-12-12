@@ -152,7 +152,9 @@ def validate_flow(flow, caps=None):
             continue
         action, _cap = entry
         deps = set()
-        for key, value in (node.get('args') or {}).items():
+        # 第一遍已经报过「args 必须是对象」，这里不能假设它真是字典，否则校验器自己先崩
+        args = node.get('args') if isinstance(node.get('args'), dict) else {}
+        for key, value in args.items():
             if not _is_ref(value):
                 continue
             if REF_IN in value:

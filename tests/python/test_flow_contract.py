@@ -215,3 +215,160 @@ def test_default_value_filled():
     resolved = flow_contract.resolve_args(node, {}, {})
     assert resolved['json'] == '[{"a":1}]'
     assert resolved['delimiter'] == ';'
+
+
+# ---- 边界：结构
+
+def test_flow_not_object_detail():
+    assert flow_contract.validate_flow(123) == ['flow 必须是对象']
+
+
+def test_node_not_object():
+    flow = base_flow()
+    flow['nodes'] = ['nope']
+    assert any('必须是对象' in item for item in flow_contract.validate_flow(flow))
+
+
+def test_node_missing_id():
+    flow = base_flow()
+    flow['nodes'] = [{'op': 'rename_plan', 'args': {'paths': {'$in': 'paths'}}}]
+    assert any('缺少 id' in item for item in flow_contract.validate_flow(flow))
+
+
+def test_reserved_node_id():
+    flow = base_flow()
+    flow['nodes'][0]['id'] = 'inputs'
+    assert any('保留字' in item for item in flow_contract.validate_flow(flow))
+
+
+def test_node_args_not_object():
+    flow = base_flow()
+    flow['nodes'][0]['args'] = ['nope']
+    assert any('args 必须是对象' in item for item in flow_contract.validate_flow(flow))
+
+
+def test_inputs_not_object():
+    flow = base_flow()
+    flow['inputs'] = {'type': 'string'}
+    assert any('必须是 type=object' in item for item in flow_contract.validate_flow(flow))
+
+
+# ---- 边界：引用
+
+def test_from_without_dot():
+    flow = base_flow()
+    flow['nodes'].append({
+        'id': 'apply',
+        'op': 'rename_apply',
+        'args': {'planId': {'$from': 'plan'}},
+    })
+    assert any('必须是 "节点.字段"' in item for item in flow_contract.validate_flow(flow))
+
+
+def test_from_value_not_string():
+    flow = base_flow()
+    flow['nodes'][0]['args']['template'] = {'$from': 123}
+    assert any('引用值必须是字符串' in item for item in flow_contract.validate_flow(flow))
+
+
+def test_in_value_not_string():
+    flow = base_flow()
+    flow['nodes'][0]['args']['paths'] = {'$in': 42}
+    assert any('引用值必须是字符串' in item for item in flow_contract.validate_flow(flow))
+
+
+def test_empty_ref_object_is_literal():
+    '''{} 不是引用，当成字面值处理，不报引用错误。'''
+    flow = base_flow()
+    flow['nodes'][0]['args']['template'] = {}
+    assert flow_contract.validate_flow(flow) == []
+
+
+# ---- 边界：拓扑
+
+def test_multi_level_chain_layers():
+    flow = {
+        'version': '1',
+        'id': 'chain3',
+        'title': '三级链',
+        'inputs': {'type': 'object', 'properties': {'paths': {'type': 'array', 'description': '路径'}}},
+        'nodes': [
+            {'id': 'a', 'op': 'rename_plan', 'args': {'paths': {'$in': 'paths'}}},
+            {'id': 'b', 'op': 'rename_plan', 'args': {'paths': {'$from': 'a.entries'}}},
+            {'id': 'c', 'op': 'rename_plan', 'args': {'paths': {'$from': 'b.entries'}}},
+        ],
+    }
+    assert flow_contract.validate_flow(flow) == []
+    assert flow_contract.topo_layers(flow) == [['a'], ['b'], ['c']]
+
+
+def test_diamond_layers():
+    '''菱形：a 出 b、c，b 和 c 都进 d，中间两层应同层。'''
+    flow = {
+        'version': '1',
+        'id': 'diamond',
+        'title': '菱形',
+        'inputs': {'type': 'object', 'properties': {'paths': {'type': 'array', 'description': '路径'}}},
+        'nodes': [
+            {'id': 'a', 'op': 'rename_plan', 'args': {'paths': {'$in': 'paths'}}},
+            {'id': 'b', 'op': 'rename_plan', 'args': {'paths': {'$from': 'a.entries'}}},
+            {'id': 'c', 'op': 'rename_plan', 'args': {'paths': {'$from': 'a.entries'}}},
+            {'id': 'd', 'op': 'rename_plan', 'args': {'paths': {'$from': 'b.entries'}, 'template': 'x-{seq}'}},
+        ],
+    }
+    assert flow_contract.validate_flow(flow) == []
+    assert flow_contract.topo_layers(flow) == [['a'], ['b', 'c'], ['d']]
+
+
+def test_topo_layers_raises_on_bad_flow():
+    flow = base_flow()
+    flow['nodes'][0]['op'] = 'nope'
+    try:
+        flow_contract.topo_layers(flow)
+    except ValueError as error:
+        assert 'op 不是已注册的 action' in str(error)
+    else:
+        raise AssertionError('坏图必须抛 ValueError')
+
+
+def test_topology_ignores_literal_strings():
+    '''字面值里出现 $from 字样不该被当成引用。'''
+    flow = base_flow()
+    flow['nodes'][0]['args']['template'] = 'prefix-$from-x-{seq}'
+    assert flow_contract.validate_flow(flow) == []
+
+
+# ---- 边界：resolve
+
+def test_resolve_multi_level():
+    flow = {
+        'version': '1',
+        'id': 'chain3',
+        'title': '三级链',
+        'inputs': {'type': 'object', 'properties': {'paths': {'type': 'array', 'description': '路径'}}},
+        'nodes': [
+            {'id': 'a', 'op': 'rename_plan', 'args': {'paths': {'$in': 'paths'}}},
+            {'id': 'b', 'op': 'rename_plan', 'args': {'paths': {'$from': 'a.entries'}}},
+        ],
+    }
+    layers = flow_contract.topo_layers(flow)
+    assert layers == [['a'], ['b']]
+    results = {'a': {'entries': ['e1', 'e2']}}
+    first = flow_contract.resolve_args(flow['nodes'][0], {'paths': ['/x.txt']}, results)
+    assert first == {'paths': ['/x.txt']}
+    second = flow_contract.resolve_args(flow['nodes'][1], {'paths': ['/x.txt']}, results)
+    assert second == {'paths': ['e1', 'e2']}
+
+
+def test_resolve_keeps_unknown_extra_args():
+    '''签名外的键在 validate 阶段就被挡，resolve 不该自己删——保留现场便于排查。'''
+    node = {'id': 'conv', 'op': 'json2csv_convert', 'args': {'json': '[]', 'unknown': 1}}
+    resolved = flow_contract.resolve_args(node, {}, {})
+    assert resolved['unknown'] == 1
+
+
+def test_resolve_does_not_mutate_node():
+    node = {'id': 'conv', 'op': 'json2csv_convert', 'args': {'json': '[]'}}
+    before = dict(node['args'])
+    flow_contract.resolve_args(node, {}, {})
+    assert node['args'] == before
