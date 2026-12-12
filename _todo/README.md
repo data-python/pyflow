@@ -28,7 +28,7 @@
 | [pw](20261207-pw.md) | 部分落地 | 保存对话框等已在代码；剩余多窗口按 ds 启动，平台问题统一看 qt |
 | [qt](20261207-qt.md) | 代码层已修，真机回归待做 | Qt6 下载接管、cookie 搬回 GUI 线程、清理范围校验已落地并离屏验证；Wayland/xcb、三个发行版与六份 spec 冻结态仍待真机 |
 | [pyscript](20261207-pyscript.md) | 第一批已落地 | 暂不引入浏览器 Python；脚本页的解释器探针、有界输出、超时/取消已实现（pytest 15 条），冻结态与真机待验 |
-| [flow](20261212-flow.md) | 运行器 + MCP 入口 + 桌面页 + 持久化 + 节点表单已落地，画布搁置 | 参考 Langflow 图模型自写 flow runtime；只做 DAG、不引 lfx / LangChain；`run_flow()` 串行 + 分层事件 + 取消探针；`flow_run` 工具；`04-FlowPage` 可编辑可存取；节点表单三态（值 / `$in` / `$from`），`outputs` 成了下拉源；画布待做 |
+| [flow](20261212-flow.md) | 运行器 + MCP 入口 + 桌面页 + 持久化 + 节点表单 + 只读画布已落地 | 参考 Langflow 图模型自写 flow runtime；只做 DAG、不引 lfx / LangChain；`run_flow()` 串行 + 分层事件 + 取消探针；`flow_run` 工具；`04-FlowPage` 可编辑可存取；节点表单三态（值 / `$in` / `$from`）；只读画布自绘 SVG（`flowchart.js`，跨层走通道，布局不落库）；拖拽编辑不做 |
 | [ct](20261212-ct.md) | 契约、运行器、确认门、MCP 入口、桌面页、节点表单与可调上限已落地 | 18 个 action 补 outputs + flow 静态校验、分层、`run_flow()`、确认门、`flow_run`、`04-FlowPage`（105 条 flow 单测 + 45 条 e2e）；`max_tools` 默认 20，可在 1..64 上下调（设置页有入口）；画布待做 |
 
 ## 已归档的 6 份调研
