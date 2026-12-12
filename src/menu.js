@@ -120,6 +120,10 @@ export default [
         title: '[1-7]Excel汇总',
       },
       {
+        name: 'ExcelToCsvPage',
+        title: '[1-7]Excel转CSV',
+      },
+      {
         name: 'PdfOutline',
         title: '[1-7]PDF目录大纲',
       },

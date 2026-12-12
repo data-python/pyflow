@@ -22,6 +22,7 @@ from samples import p33_mysql_exec as mysql_exec
 from samples import p33_sqlfill_store as sqlfill_store
 from samples import p17_rename as rename
 from samples import p17_excel_merge as excel_merge
+from samples import p17_excel_csv as excel_csv
 from samples import p17_md_image as md_image
 from samples import p17_pdf_tools as pdf_tools
 from samples import p33_http_debug as http_debug
@@ -41,6 +42,9 @@ class ApiSample(ApiBase):
     def mdImage(self, action, payload=None):
         '''action: scan / start / progress / cancel / batches / restore，识别与改写全在 Python'''
         return md_image.dispatch(action, payload or {})
+    def excelCsv(self, action, payload=None):
+        '''action: preview / start / status / cancel，取哪个 sheet、怎么写 CSV 全在 Python'''
+        return excel_csv.dispatch(action, payload or {})
     def excelMerge(self, action, payload=None):
         '''action: preview / start / status / cancel，规则与校验全在 Python'''
         return excel_merge.dispatch(action, payload or {})
