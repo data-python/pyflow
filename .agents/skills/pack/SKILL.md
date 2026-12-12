@@ -7,6 +7,19 @@ description: 用 pyinstaller spec 把 pyflow 打成 Windows 单文件 exe、文�
 
 打包 = 前端 `vite build` 出 `dist` + pyinstaller 按 spec 把 `dist` 塞进 `web/`。**spec 必须留在仓库里**（历史事故：`.gitignore` 忽略 `pyapp/spec`，打包链断了好几年）。
 
+## 走哪儿打：只走 GitHub Actions
+
+**分发件只能由 CI 产出。** PyInstaller 不能跨平台编译，开发机（尤其 Linux 云主机）打不出 Windows exe；本机命令只用于排错。
+
+| 目的 | 做法 |
+| --- | --- |
+| 自查产物 | `gh workflow run build.yml --ref master` → `gh run download <id> -n pyflow-windows`。artifact 14 天过期，不是交付通道 |
+| 正式分发 | 先升 `appVersion`，提交后推 tag `v<版本>`；三端构建通过自动发到 `data-python/pyflow-releases` |
+
+推 tag 前必须确认版本号没被用过：`git tag -l "v<版本>"` 有输出就说明这个号已经发过，新内容要 `-2`、`-3`。**同号不同内容是硬错误**，产物文件名只带版本号，下载的人没法区分。
+
+禁止把 exe 传临时 CDN / 网盘 / 聊天附件当交付链接；拿到 artifact 只用于验证和本地试跑。
+
 ## 命令与产物
 
 | 命令 | spec | 产物 | 用途 |

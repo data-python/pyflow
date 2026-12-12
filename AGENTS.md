@@ -124,6 +124,17 @@ Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Internet Setti
 | 打 exe / 文件夹版 / 预览版，验收产物 | [pack](.agents/skills/pack/SKILL.md) |
 | 新增 AI 可调用能力、接弹框、挂 MCP 工具 | [cap](.agents/skills/cap/SKILL.md) |
 
+## 打包与发版（强制）
+
+打包**只能走 GitHub Actions**，不要在本地、云主机或任何开发机上直接跑 pyinstaller 产出分发件。细节命令与验收标准见 [pack](.agents/skills/pack/SKILL.md)，这里只钉不可协商的四条。
+
+1. **CI 是唯一打包通道。** PyInstaller 不支持跨平台编译：Linux 主机打不出 Windows exe，容器里也装不齐三端的运行库。本地 `npm run build` / `build:folder` / `pre` 只用于排错，产物不准当交付件。
+2. **先升版本号，再打包。** 版本号唯一出处 `pyapp/config.py` 的 `appVersion`，格式 `YYYYMMDD`；同一天第二个及以后依次加 `-1`、`-2`。**禁止用已经发布过的版本号去打新内容**——产物名带版本号，同名不同内容会让下载的人分不清拿的是哪一版。
+3. **触发方式二选一。** 只想要产物自查：`gh workflow run build.yml --repo data-python/pyflow --ref master`，跑完 `gh run download <run-id> -n pyflow-windows`。要正式分发：推 tag `v<版本>`，三端构建通过后自动发到 `data-python/pyflow-releases`。
+4. **正式分发只走 tag → release。** 不要把 exe 传到临时 CDN、网盘或聊天附件当交付链接；artifact 有 14 天有效期，只算中间产物。给用户的下载地址应该是 `pyflow-releases` 的 release 页。
+
+打包结果不看「构建成功」四个字：CI 的「启动 + 内置 server 探测」步骤必须真有 `index.html` 与 `lute.min.js` 的 200 记录，Windows 还要有 MCP `--selftest` 的 `"ok": true`。拿不到这些输出就如实说没验到，不要用构建绿推渲染成功。
+
 ## 测试（强制）
 
 - 用例位置固定：前端单测 `tests/unit`、端到端 `tests/e2e`、Python `tests/python`。`pyapp/test/` 是历史手工脚本，不要往里加用例。
