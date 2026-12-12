@@ -29,7 +29,7 @@
 | [qt](20261207-qt.md) | 代码层已修，真机回归待做 | Qt6 下载接管、cookie 搬回 GUI 线程、清理范围校验已落地并离屏验证；Wayland/xcb、三个发行版与六份 spec 冻结态仍待真机 |
 | [pyscript](20261207-pyscript.md) | 第一批已落地 | 暂不引入浏览器 Python；脚本页的解释器探针、有界输出、超时/取消已实现（pytest 15 条），冻结态与真机待验 |
 | [flow](20261212-flow.md) | core 运行器 + MCP 入口已落地，画布未做 | 参考 Langflow 图模型自写 flow runtime；只做 DAG、不引 lfx / LangChain；`run_flow()` 串行 + 分层事件 + 取消探针（31 条调度测试）；`flow_run` 工具已上 |
-| [ct](20261212-ct.md) | 契约、运行器、确认门与 MCP 入口已落地 | 17 个 action 补 outputs + flow 静态校验、分层、`run_flow()`、确认门、`flow_run`（75 条 flow 单测）；`sqlfill_scan → defaults → render` 真链路已通；画布与前端接线待做 |
+| [ct](20261212-ct.md) | 契约、运行器、确认门、MCP 入口与桌面页已落地 | 17 个 action 补 outputs + flow 静态校验、分层、`run_flow()`、确认门、`flow_run`、`04-FlowPage`（75 条 flow 单测 + 10 条 e2e）；画布待做 |
 
 ## 已归档的 6 份调研
 
