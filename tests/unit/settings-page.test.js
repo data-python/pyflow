@@ -142,8 +142,8 @@ describe('Settings 页面', () => {
     await flushPromises()
     expect(homeSet).toHaveBeenCalledWith('/home/u/.pyflow')
 
-    const inputs = wrapper.findAll('input')
-    await inputs[inputs.length - 1].setValue('/data/pyflow-b')
+    // 按 placeholder 定位：页面下方还有 contract 上限的数字输入框，"最后一个 input" 已不再指这里
+    await wrapper.find('input[placeholder="/home/you/.pyflow"]').setValue('/data/pyflow-b')
     await findButton(wrapper, '切换').trigger('click')
     await flushPromises()
     expect(homeSet).toHaveBeenLastCalledWith('/data/pyflow-b')
