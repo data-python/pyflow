@@ -12,17 +12,76 @@ Description: 能力契约（Capability Contract）、能力清单与模型可调
 契约字段语义、接入规范见 _todo/20261210-capabilities.md；结构是否合规由 validate() 兜住。
 '''
 
+import json
+import os
 import re
+
+import p00_home
 
 CONTRACT_VERSION = '20261212-1'
 
-# 硬上限：契约写崩了先在这里被挡住，不会把超长 prompt 或畸形 schema 送进模型。
+# 默认上限：契约写崩了先在这里被挡住，不会把超长 prompt 或畸形 schema 送进模型。
 LIMITS = {
     'max_description': 400,   # 单个工具描述上限（模型看的是这段）
     'max_prompt_chars': 2000, # describe_for_model() 整体上限，写进 system prompt
-    'max_tools': 12,          # 一次请求带多少工具，太多会稀释模型注意力
+    'max_tools': 20,          # 每通道工具数上限，默认 20，可在 LIMIT_RANGES 范围内调整
     'max_required': 6,        # 必填参数超过这个数，说明该拆能力了
 }
+
+# 允许运行时调整的上限及取值范围；没列在这里的只能改代码。
+LIMIT_RANGES = {
+    'max_tools': (1, 64),
+}
+
+
+def _limits_file():
+    return p00_home.path('limits.json')
+
+
+def effective_limits():
+    '''生效上限：默认值被 limits.json 里的覆盖项盖掉，越界的值自动夹回范围。'''
+    values = dict(LIMITS)
+    try:
+        with open(_limits_file(), 'r', encoding='utf-8') as handle:
+            saved = json.load(handle)
+    except (OSError, ValueError):
+        return values
+    if not isinstance(saved, dict):
+        return values
+    for name, (low, high) in LIMIT_RANGES.items():
+        raw = saved.get(name)
+        if isinstance(raw, bool) or not isinstance(raw, int):
+            continue
+        values[name] = max(low, min(high, raw))
+    return values
+
+
+def set_limit(name, value):
+    '''改一个可调上限并落盘；不在 LIMIT_RANGES 里的直接拒。'''
+    if name not in LIMIT_RANGES:
+        return {'ok': False, 'error': f'{name} 不允许调整'}
+    if isinstance(value, bool) or not isinstance(value, int):
+        return {'ok': False, 'error': '上限必须是整数'}
+    low, high = LIMIT_RANGES[name]
+    if not low <= value <= high:
+        return {'ok': False, 'error': f'{name} 要在 {low}..{high} 之间'}
+    file = _limits_file()
+    data = {}
+    try:
+        with open(file, 'r', encoding='utf-8') as handle:
+            saved = json.load(handle)
+        if isinstance(saved, dict):
+            data = saved
+    except (OSError, ValueError):
+        data = {}
+    data[name] = value
+    try:
+        os.makedirs(os.path.dirname(file), exist_ok=True)
+        with open(file, 'w', encoding='utf-8') as handle:
+            json.dump(data, handle, ensure_ascii=False, indent=2)
+    except OSError as ex:
+        return {'ok': False, 'error': f'写入失败：{ex}'}
+    return {'ok': True, 'name': name, 'value': value, 'limits': effective_limits()}
 
 ID_PATTERN = re.compile(r'^[a-z][a-z0-9]*$')
 ACTION_PATTERN = re.compile(r'^[a-z][a-z0-9_]*$')
@@ -821,7 +880,8 @@ def contract_meta():
         'actions': action_names(),
         'channels': {channel: action_names(channel) for channel in CHANNELS},
         'promptChars': {channel: len(_describe(CAPABILITIES, channel)) for channel in CHANNELS},
-        'limits': dict(LIMITS),
+        'limits': effective_limits(),
+        'limitRanges': {name: list(rng) for name, rng in LIMIT_RANGES.items()},
     }
 
 
@@ -830,7 +890,8 @@ def export_contract():
     return {
         'contractVersion': CONTRACT_VERSION,
         'generatedBy': 'pyapp/capabilities.py',
-        'limits': dict(LIMITS),
+        'limits': effective_limits(),
+        'limitRanges': {name: list(rng) for name, rng in LIMIT_RANGES.items()},
         'capabilities': CAPABILITIES,
     }
 
@@ -838,6 +899,7 @@ def export_contract():
 def validate(caps=None):
     '''契约自检。返回问题列表，空列表表示合规；每条都写清楚在哪、错在哪。'''
     caps = CAPABILITIES if caps is None else caps
+    limits = effective_limits()
     problems = []
 
     def bad(message):
@@ -937,8 +999,8 @@ def validate(caps=None):
             description = action.get('description')
             if not isinstance(description, str) or not description.strip():
                 bad(f'action {name} 缺少 description')
-            elif len(description) > LIMITS['max_description']:
-                bad(f'action {name} 的 description 超过 {LIMITS["max_description"]} 字')
+            elif len(description) > limits['max_description']:
+                bad(f'action {name} 的 description 超过 {limits["max_description"]} 字')
 
             # 有二次确认的步骤：确认可以由桌面弹窗承接（ui），也可以由 MCP 显式确认页承接（explicit）。
             target = next((item for item in steps if item.get('id') == step), {})
@@ -967,8 +1029,8 @@ def validate(caps=None):
             if not isinstance(required, list) or any(not isinstance(item, str) for item in required):
                 bad(f'action {name} 的 parameters.required 必须是字符串数组')
                 continue
-            if len(required) > LIMITS['max_required']:
-                bad(f'action {name} 的必填参数超过 {LIMITS["max_required"]} 个')
+            if len(required) > limits['max_required']:
+                bad(f'action {name} 的必填参数超过 {limits["max_required"]} 个')
             for item in required:
                 if item not in properties:
                     bad(f'action {name} 的必填参数 {item} 不在 properties 里')
@@ -1011,10 +1073,10 @@ def validate(caps=None):
             for action in (cap.get('actions') if isinstance(cap.get('actions'), list) else [])
             if isinstance(action, dict) and channel in action_channels(action)
         ]
-        if len(channel_actions) > LIMITS['max_tools']:
-            bad(f'{channel} 通道工具数 {len(channel_actions)} 超过上限 {LIMITS["max_tools"]}')
-        if len(_describe(caps, channel)) > LIMITS['max_prompt_chars']:
-            bad(f'{channel} 通道能力清单超过 {LIMITS["max_prompt_chars"]} 字，模型会开始忽略细节')
+        if len(channel_actions) > limits['max_tools']:
+            bad(f'{channel} 通道工具数 {len(channel_actions)} 超过上限 {limits["max_tools"]}')
+        if len(_describe(caps, channel)) > limits['max_prompt_chars']:
+            bad(f'{channel} 通道能力清单超过 {limits["max_prompt_chars"]} 字，模型会开始忽略细节')
     return problems
 
 

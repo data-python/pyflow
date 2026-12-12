@@ -4,8 +4,14 @@
   "limits": {
     "max_description": 400,
     "max_prompt_chars": 2000,
-    "max_tools": 12,
+    "max_tools": 20,
     "max_required": 6
+  },
+  "limitRanges": {
+    "max_tools": [
+      1,
+      64
+    ]
   },
   "capabilities": [
     {

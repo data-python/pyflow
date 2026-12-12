@@ -88,6 +88,33 @@
         MCP 指针 {{ homeInfo.pointer || '未写入，走默认位置' }}<template v-if="homeInfo.pointerPath">（{{ homeInfo.pointerPath }}）</template>
       </div>
     </Card>
+
+    <Card class="settings-card" :bordered="false">
+      <template #title>
+        <div class="settings-title">
+          <span>契约上限</span>
+          <Tag :color="limitState.maxTools > 20 ? 'orange' : 'green'" size="small">{{ limitState.maxTools }}</Tag>
+        </div>
+      </template>
+
+      <div class="settings-note">
+        <p>每个通道最多暴露多少工具。MCP 通道现在用了 {{ limitState.mcpUsed }} 个，上限 {{ limitState.maxTools }}。</p>
+        <p>调低到低于实际用量时，契约自检会直接报红——这是故意的，用来逼着合并工具。</p>
+      </div>
+
+      <div class="home-row">
+        <InputNumber
+          v-model="limitForm.maxTools"
+          :min="limitState.range[0]"
+          :max="limitState.range[1]"
+          :disabled="!available || limitSaving"
+          data-testid="st-max-tools"
+        />
+        <Button type="primary" :loading="limitSaving" :disabled="!available" data-testid="st-limit-save" @click="saveLimit">保存上限</Button>
+        <Button :disabled="!available || limitSaving" data-testid="st-limit-reset" @click="resetLimit">恢复默认 20</Button>
+      </div>
+      <div class="field-hint">可调范围 {{ limitState.range[0] }} – {{ limitState.range[1] }}，默认 20。</div>
+    </Card>
   </div>
 </template>
 
@@ -321,10 +348,58 @@ const confirmClear = () => {
   })
 }
 
+const limitState = reactive({
+  maxTools: 20,
+  mcpUsed: 0,
+  range: [1, 64],
+})
+const limitForm = reactive({ maxTools: 20 })
+const limitSaving = ref(false)
+
+const loadLimits = async () => {
+  if (!available.value) return
+  try {
+    const res = await window.pywebview.api.contractLimits()
+    if (res?.ok) {
+      limitState.maxTools = res.limits.max_tools
+      limitState.range = res.ranges.max_tools || [1, 64]
+      limitForm.maxTools = res.limits.max_tools
+    }
+    const meta = await window.pywebview.api.capabilityMeta()
+    limitState.mcpUsed = meta?.channels?.mcp?.length || 0
+  } catch {
+    /* 上限只是附加信息，读不到不影响设置页其它功能 */
+  }
+}
+
+const saveLimit = async () => {
+  limitSaving.value = true
+  try {
+    const res = await window.pywebview.api.contractLimitSet('max_tools', limitForm.maxTools)
+    if (res?.ok) {
+      limitState.maxTools = res.value
+      limitForm.maxTools = res.value
+      Message.success(`上限已改为 ${res.value}`)
+    } else {
+      Message.error(res?.error || '保存失败')
+    }
+  } catch (error) {
+    Message.error(String(error?.message || error))
+  } finally {
+    limitSaving.value = false
+  }
+}
+
+const resetLimit = async () => {
+  limitForm.maxTools = 20
+  await saveLimit()
+}
+
 onMounted(async () => {
   available.value = await waitApi()
   checking.value = false
   if (!available.value) return
+  await loadLimits()
   try {
     await refresh()
   } catch (error) {

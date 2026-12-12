@@ -81,6 +81,16 @@ class ApiCore(ApiBase):
     def capabilityMeta(self):
         '''契约自报家门：版本、能力与工具清单、prompt 体积、上限。'''
         return capabilities.contract_meta()
+    def contractLimits(self):
+        '''当前生效的契约上限，以及哪些能调、能调到多少。'''
+        return {
+            'ok': True,
+            'limits': capabilities.effective_limits(),
+            'ranges': {name: list(rng) for name, rng in capabilities.LIMIT_RANGES.items()},
+        }
+    def contractLimitSet(self, name, value):
+        '''改一个可调上限并落盘；只允许 LIMIT_RANGES 里列出的。'''
+        return capabilities.set_limit(name, value)
     def flowOps(self):
         '''节点库：把契约里每个 action 的入参、出参摊平，给前端建表单用。
 

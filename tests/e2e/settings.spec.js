@@ -10,6 +10,7 @@ test.beforeEach(async ({ page }) => {
       baseUrl: 'https://api.deepseek.com',
       model: 'deepseek-chat',
       updatedAt: 0,
+      maxTools: 20,
     }
     const status = () => ({ ok: true, ...state })
     window.pywebview = {
@@ -30,6 +31,25 @@ test.beforeEach(async ({ page }) => {
           return status()
         },
         aiChat: async ({ messages }) => ({ ok: true, content: `代理回复：${messages.at(-1).content}` }),
+        contractLimits: async () => ({
+          ok: true,
+          limits: { max_description: 400, max_prompt_chars: 2000, max_tools: state.maxTools, max_required: 6 },
+          ranges: { max_tools: [1, 64] },
+        }),
+        contractLimitSet: async (name, value) => {
+          if (name !== 'max_tools') return { ok: false, error: `${name} 不允许调整` }
+          if (!Number.isInteger(value) || value < 1 || value > 64) {
+            return { ok: false, error: 'max_tools 要在 1..64 之间' }
+          }
+          state.maxTools = value
+          return { ok: true, name, value, limits: { max_tools: value } }
+        },
+        capabilityMeta: async () => ({
+          channels: {
+            mcp: ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j', 'k', 'l'],
+            desktop: ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i'],
+          },
+        }),
       },
     }
   })
@@ -78,4 +98,24 @@ test('清除后立即停用，并重新显示未配置', async ({ page }) => {
 
   await expect(page.getByText('未配置', { exact: true })).toBeVisible()
   await expect(page.getByText('尚未配置 API key', { exact: false })).toBeVisible()
+})
+
+test('契约上限默认 20，能改也能恢复', async ({ page }) => {
+  await page.goto('/')
+  await page.locator('.arco-menu').getByText('[1]工具资源').click()
+  await page.locator('.arco-menu').getByText('[1-6]应用设置').click()
+  await expect(page).toHaveURL(/#\/Settings$/)
+
+  await expect(page.getByText('MCP 通道现在用了 12 个，上限 20')).toBeVisible()
+  const box = page.getByTestId('st-max-tools').locator('input')
+  await expect(box).toHaveValue('20')
+
+  await box.fill('30')
+  await page.getByTestId('st-limit-save').click()
+  await expect(page.getByText('上限已改为 30')).toBeVisible()
+  await expect(box).toHaveValue('30')
+
+  await page.getByTestId('st-limit-reset').click()
+  await expect(page.getByText('上限已改为 20')).toBeVisible()
+  await expect(box).toHaveValue('20')
 })

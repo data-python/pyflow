@@ -369,10 +369,13 @@ def test_contract_meta_matches_registry():
     assert meta['channels']['desktop'] == capabilities.action_names('desktop')
     assert len(meta['channels']['desktop']) == len(capabilities.tool_declarations())
     assert meta['promptChars']['desktop'] == len(capabilities.describe_for_model())
-    assert meta['limits'] == capabilities.LIMITS
+    assert meta['limits'] == capabilities.effective_limits()
+    assert meta['limitRanges'] == {
+        name: list(rng) for name, rng in capabilities.LIMIT_RANGES.items()
+    }
     # 返回副本，调用方改 limits 不能污染运行时
     meta['limits']['max_tools'] = 1
-    assert capabilities.LIMITS['max_tools'] == 12
+    assert capabilities.LIMITS['max_tools'] == 20
 
 
 def test_validation_never_crashes_on_broken_samples():
