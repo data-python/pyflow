@@ -119,6 +119,12 @@ def validate_flow(flow, caps=None):
             continue
 
         action, _cap = index[op]
+        if action.get('requiresUi'):
+            _bad(
+                problems, where,
+                f'{op} 必须由桌面端弹窗完成（requiresUi=True），flow 里跑不了；'
+                f'改用只读的 plan / preview 节点，写操作留给人点',
+            )
         params = action.get('parameters') or {}
         properties = params.get('properties') or {}
         required = params.get('required') or []

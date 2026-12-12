@@ -10,18 +10,23 @@ from p30_mcp import CapabilityTool
 
 
 def chain_flow():
+    '''两节点依赖的最小样本：defaults 出骨架，render 直接吃。'''
     return {
         'version': '1',
         'id': 'chain',
-        'title': '预览再改名',
+        'title': '出骨架再渲染',
         'inputs': {
             'type': 'object',
-            'properties': {'paths': {'type': 'array', 'description': '文件路径'}},
-            'required': ['paths'],
+            'properties': {'sql': {'type': 'string', 'description': 'MyBatis 模板'}},
+            'required': ['sql'],
         },
         'nodes': [
-            {'id': 'plan', 'op': 'rename_plan', 'args': {'paths': {'$in': 'paths'}}},
-            {'id': 'apply', 'op': 'rename_apply', 'args': {'planId': {'$from': 'plan.entries'}}},
+            {'id': 'defaults', 'op': 'sqlfill_defaults', 'args': {'mode': 'mybatis', 'sql': {'$in': 'sql'}}},
+            {
+                'id': 'render',
+                'op': 'sqlfill_render',
+                'args': {'mode': 'mybatis', 'sql': 'select 1', 'values': {'$from': 'defaults.values'}},
+            },
         ],
     }
 
@@ -53,16 +58,22 @@ def test_two_node_chain_passes_output_down():
 
     def dispatch(op, args):
         calls.append((op, args))
-        if op == 'rename_plan':
-            return {'ok': True, 'entries': ['e1', 'e2'], 'count': 2, 'changed': 2, 'entriesOmitted': 0}
-        if op == 'rename_apply':
-            return {'ok': True, 'renamed': 2, 'failed': []}
+        if op == 'sqlfill_defaults':
+            return {'ok': True, 'values': {'id': {'type': 'string', 'value': ''}}, 'count': 1}
+        if op == 'sqlfill_render':
+            return {'ok': True, 'sql': 'select 1'}
         raise AssertionError(f'没料到的 op：{op}')
 
-    result = flow_contract.run_flow(chain_flow(), {'paths': ['/a.txt', '/b.txt']}, dispatch)
+    result = flow_contract.run_flow(
+        chain_flow(), {'sql': 'select * from t where id = #{id}'}, dispatch,
+    )
     assert result['ok'] is True
-    assert [call[0] for call in calls] == ['rename_plan', 'rename_apply']
-    assert calls[1][1] == {'planId': ['e1', 'e2']}
+    assert [call[0] for call in calls] == ['sqlfill_defaults', 'sqlfill_render']
+    assert calls[1][1] == {
+        'mode': 'mybatis',
+        'sql': 'select 1',
+        'values': {'id': {'type': 'string', 'value': ''}},
+    }
 
 
 def test_first_node_failure_stops_rest():
@@ -70,15 +81,15 @@ def test_first_node_failure_stops_rest():
 
     def dispatch(op, args):
         calls.append(op)
-        if op == 'rename_plan':
-            return {'ok': False, 'code': 'PLAN_FAILED', 'message': '有冲突'}
-        return {'ok': True, 'renamed': 1}
+        if op == 'sqlfill_defaults':
+            return {'ok': False, 'code': 'SCAN_FAILED', 'message': '模板有问题'}
+        return {'ok': True}
 
-    result = flow_contract.run_flow(chain_flow(), {'paths': ['/a.txt']}, dispatch)
+    result = flow_contract.run_flow(chain_flow(), {'sql': 'nope'}, dispatch)
     assert result['ok'] is False
-    assert result['code'] == 'PLAN_FAILED'
-    assert result['node'] == 'plan'
-    assert calls == ['rename_plan'], '第一个节点失败后不该再调第二个'
+    assert result['code'] == 'SCAN_FAILED'
+    assert result['node'] == 'defaults'
+    assert calls == ['sqlfill_defaults'], '第一个节点失败后不该再调第二个'
 
 
 def test_missing_input_short_circuits():
@@ -91,7 +102,7 @@ def test_missing_input_short_circuits():
     result = flow_contract.run_flow(chain_flow(), {}, dispatch)
     assert result['ok'] is False
     assert result['code'] == 'MISSING_INPUT'
-    assert 'paths' in result['message']
+    assert 'sql' in result['message']
     assert calls == []
 
 
@@ -143,14 +154,14 @@ def test_event_sequence_for_success():
     events = []
     flow_contract.run_flow(
         chain_flow(),
-        {'paths': ['/a.txt']},
-        lambda op, args: {'ok': True, 'entries': ['e'], 'count': 1, 'renamed': 1},
+        {'sql': 'select * from t where id = #{id}'},
+        lambda op, args: {'ok': True, 'values': {}, 'count': 0, 'sql': 'x'},
         on_event=events.append,
     )
     types = [event['type'] for event in events]
     assert types == ['flow_start', 'node_start', 'node_end', 'node_start', 'node_end', 'flow_end']
-    assert events[0]['layers'] == [['plan'], ['apply']]
-    assert events[1]['node'] == 'plan' and events[1]['op'] == 'rename_plan'
+    assert events[0]['layers'] == [['defaults'], ['render']]
+    assert events[1]['node'] == 'defaults' and events[1]['op'] == 'sqlfill_defaults'
     assert events[-1]['ok'] is True
 
 
@@ -158,13 +169,13 @@ def test_event_sequence_for_failure():
     events = []
     flow_contract.run_flow(
         chain_flow(),
-        {'paths': ['/a.txt']},
-        lambda op, args: {'ok': False, 'code': 'PLAN_FAILED', 'message': '冲突'},
+        {'sql': 'nope'},
+        lambda op, args: {'ok': False, 'code': 'SCAN_FAILED', 'message': '冲突'},
         on_event=events.append,
     )
     types = [event['type'] for event in events]
     assert types == ['flow_start', 'node_start', 'node_error']
-    assert events[-1]['code'] == 'PLAN_FAILED'
+    assert events[-1]['code'] == 'SCAN_FAILED'
     assert not any(item['type'] == 'flow_end' for item in events)
 
 

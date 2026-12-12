@@ -88,9 +88,9 @@ def test_in_ref_unknown_input():
 def test_from_ref_unknown_node():
     flow = base_flow()
     flow['nodes'].append({
-        'id': 'apply',
-        'op': 'rename_apply',
-        'args': {'planId': {'$from': 'ghost.count'}},
+        'id': 'render',
+        'op': 'sqlfill_render',
+        'args': {'mode': 'mybatis', 'sql': 'select 1', 'values': {'$from': 'ghost.count'}},
     })
     assert any('指向不存在的节点 ghost' in item for item in flow_contract.validate_flow(flow))
 
@@ -98,9 +98,9 @@ def test_from_ref_unknown_node():
 def test_from_ref_unknown_field():
     flow = base_flow()
     flow['nodes'].append({
-        'id': 'apply',
-        'op': 'rename_apply',
-        'args': {'planId': {'$from': 'plan.nope'}},
+        'id': 'render',
+        'op': 'sqlfill_render',
+        'args': {'mode': 'mybatis', 'sql': 'select 1', 'values': {'$from': 'plan.nope'}},
     })
     assert any('只产出' in item for item in flow_contract.validate_flow(flow))
 
@@ -113,9 +113,9 @@ def test_self_reference():
         'inputs': {'type': 'object', 'properties': {}},
         'nodes': [
             {
-                'id': 'merge',
-                'op': 'excelmerge_merge',
-                'args': {'planId': {'$from': 'merge.output'}, 'output': 'x.xlsx'},
+                'id': 'render',
+                'op': 'sqlfill_render',
+                'args': {'mode': 'mybatis', 'sql': 'select 1', 'values': {'$from': 'render.sql'}},
             },
         ],
     }
@@ -141,14 +141,18 @@ def test_topology_layers():
         'version': '1',
         'id': 'chain',
         'title': '链',
-        'inputs': {'type': 'object', 'properties': {'paths': {'type': 'array', 'description': '路径'}}},
+        'inputs': {'type': 'object', 'properties': {'sql': {'type': 'string', 'description': '模板'}}},
         'nodes': [
-            {'id': 'plan', 'op': 'rename_plan', 'args': {'paths': {'$in': 'paths'}}},
-            {'id': 'apply', 'op': 'rename_apply', 'args': {'planId': {'$from': 'plan.entries'}}},
+            {'id': 'scan', 'op': 'sqlfill_scan', 'args': {'mode': 'mybatis', 'sql': {'$in': 'sql'}}},
+            {
+                'id': 'render',
+                'op': 'sqlfill_render',
+                'args': {'mode': 'mybatis', 'sql': 'select 1', 'values': {'$from': 'scan.params'}},
+            },
         ],
     }
     assert flow_contract.validate_flow(flow) == []
-    assert flow_contract.topo_layers(flow) == [['plan'], ['apply']]
+    assert flow_contract.topo_layers(flow) == [['scan'], ['render']]
 
 
 def test_parallel_first_layer():
@@ -173,9 +177,13 @@ def test_resolve_args_literal_and_input():
 
 
 def test_resolve_args_from_upstream():
-    node = {'id': 'apply', 'op': 'rename_apply', 'args': {'planId': {'$from': 'plan.entries'}}}
-    resolved = flow_contract.resolve_args(node, {}, {'plan': {'entries': ['e1']}})
-    assert resolved == {'planId': ['e1']}
+    node = {
+        'id': 'render',
+        'op': 'sqlfill_render',
+        'args': {'mode': 'mybatis', 'sql': 'select 1', 'values': {'$from': 'scan.params'}},
+    }
+    resolved = flow_contract.resolve_args(node, {}, {'scan': {'params': ['p1']}})
+    assert resolved == {'mode': 'mybatis', 'sql': 'select 1', 'values': ['p1']}
 
 
 def test_resolve_args_missing_input_raises():
@@ -189,7 +197,11 @@ def test_resolve_args_missing_input_raises():
 
 
 def test_resolve_args_missing_upstream_raises():
-    node = {'id': 'apply', 'op': 'rename_apply', 'args': {'planId': {'$from': 'ghost.x'}}}
+    node = {
+        'id': 'render',
+        'op': 'sqlfill_render',
+        'args': {'mode': 'mybatis', 'sql': 'select 1', 'values': {'$from': 'ghost.x'}},
+    }
     try:
         flow_contract.resolve_args(node, {}, {})
     except KeyError as error:
@@ -253,14 +265,62 @@ def test_inputs_not_object():
     assert any('必须是 type=object' in item for item in flow_contract.validate_flow(flow))
 
 
+# ---- 确认门：requiresUi 的 action 不许进 flow
+
+def test_ui_only_action_rejected():
+    '''requiresUi=True 的 action 必须由桌面端弹窗完成，flow 静态就拦住。'''
+    flow = {
+        'version': '1',
+        'id': 'badui',
+        'title': '带 UI 节点',
+        'inputs': {'type': 'object', 'properties': {}},
+        'nodes': [{'id': 'apply', 'op': 'rename_apply', 'args': {'planId': 'x'}}],
+    }
+    problems = flow_contract.validate_flow(flow)
+    assert any('requiresUi=True' in item for item in problems), problems
+    assert any('rename_apply' in item for item in problems), problems
+
+
+def test_desktop_only_actions_all_rejected():
+    '''六个 requiresUi 的 action 逐个试，一个都不能漏。'''
+    cases = [
+        ('sqlfill_collect', {'mode': 'mybatis', 'sql': 'select 1'}),
+        ('sqlfill_exec', {'sql': 'select 1'}),
+        ('rename_collect', {'paths': ['/a.txt']}),
+        ('rename_apply', {'planId': 'x'}),
+        ('excelmerge_merge', {'planId': 'x', 'output': '/tmp/x.xlsx'}),
+        ('handwrite_render', {}),
+    ]
+    for op, args in cases:
+        flow = {
+            'version': '1', 'id': 'badui', 'title': '带 UI 节点',
+            'inputs': {'type': 'object', 'properties': {}},
+            'nodes': [{'id': 'n', 'op': op, 'args': args}],
+        }
+        problems = flow_contract.validate_flow(flow)
+        assert any('requiresUi=True' in item for item in problems), f'{op} 没被拦：{problems}'
+
+
+def test_explicit_confirmation_action_allowed():
+    '''confirmation=explicit 的写操作不拦：它自己会返回 NEED_CONFIRM + confirmUrl。'''
+    flow = {
+        'version': '1',
+        'id': 'okexp',
+        'title': '显式确认',
+        'inputs': {'type': 'object', 'properties': {}},
+        'nodes': [{'id': 'run', 'op': 'sqlfill_exec_confirm', 'args': {'sql': 'select 1'}}],
+    }
+    assert flow_contract.validate_flow(flow) == []
+
+
 # ---- 边界：引用
 
 def test_from_without_dot():
     flow = base_flow()
     flow['nodes'].append({
-        'id': 'apply',
-        'op': 'rename_apply',
-        'args': {'planId': {'$from': 'plan'}},
+        'id': 'render',
+        'op': 'sqlfill_render',
+        'args': {'mode': 'mybatis', 'sql': 'select 1', 'values': {'$from': 'plan'}},
     })
     assert any('必须是 "节点.字段"' in item for item in flow_contract.validate_flow(flow))
 
