@@ -1,6 +1,6 @@
-# [8] 效率工具
+# 效率工具
 
-<span class="n">8-1</span> 二维码 · <span class="n">8-2</span> 游戏导航 · <span class="n">8-3</span> 房价 · <span class="n">8-4</span> 本地生活 · <span class="n">8-5</span> 币价 · <span class="n">8-6</span> 券交易 · <span class="n">8-7</span> 白噪音 · <span class="n">8-8</span> 歌单同步
+<span class="n">17</span> 二维码 · <span class="n">65</span> 游戏导航 · <span class="n">81</span> 房价 · <span class="n">81</span> 本地生活 · <span class="n">79</span> 币价 · <span class="n">79</span> 券交易 · <span class="n">84</span> 白噪音 · <span class="n">84</span> 歌单同步
 
 这一组全是外部入口，没有任何后端实现。价值在于把日常要开的站点收进一个菜单，不用记地址。
 

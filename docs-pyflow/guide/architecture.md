@@ -31,17 +31,17 @@
 
 ## 编号
 
-功能页用两位序号，一个序号同时决定三样东西：
+功能页序号来自 `luo0412/note` 的 `idx` 目录：9 个一级大类 × 9 个二级小类，`[大类-小类]` 的两个数字直接拼成两位。一个序号同时决定三样东西：
 
 | 位置 | 形式 | 例子 |
 | --- | --- | --- |
-| 页面文件 | `src/pages/<组><页>-原名.vue` | `22-MybatisSqlFillPage.vue` |
-| 后端模块 | `pyapp/samples/p<组><页>_原名.py` | `p33_mysql_exec.py` |
-| 菜单标题 | `[组-页]名称` | `[2-2]MyBatis参数填充` |
+| 页面文件 | `src/pages/<两位序号>-原名.vue` | `33-MybatisSqlFillPage.vue` |
+| 后端模块 | `pyapp/samples/p<两位序号>_原名.py` | `p33_mysql_exec.py` |
+| 菜单标题 | `[大类-小类]名称` | `[3-3]MyBatis参数填充` |
 
-Python 文件名不能以数字开头，否则普通 `import` 会失效，所以统一加 `p` 前缀。一个功能号可以对应多个脚本，序号允许重复、删页留空号不复用。台账在 `src/pages/README.md`，改页面前先改那张表。
+Python 文件名不能以数字开头，否则普通 `import` 会失效，所以统一加 `p` 前缀。序号固定两位，同一分类下的多个页面和脚本共用同一个序号，允许重复。台账在 `src/pages/README.md`，9×9 全表与归属判定在 `.agents/skills/num/SKILL.md`，改页面前先改那张表。
 
-路由是自动生成的：`import.meta.glob('./pages/*.vue')` 扫文件，剥掉 `22-` 这样的前缀，URL 仍用原名（`/MybatisSqlFillPage`）。所以给页面改序号不会让旧链接失效。
+路由是自动生成的：`import.meta.glob('./pages/*.vue')` 扫文件，剥掉 `33-` 这样的前缀，URL 仍用原名（`/MybatisSqlFillPage`）。所以给页面改序号不会让旧链接失效。
 
 `PluginHost.vue` 是框架入口，跟 `index.vue` / `404.vue` 一样不参与编号。
 

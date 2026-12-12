@@ -1,14 +1,14 @@
-# [5] 新闻资讯
+# 新闻资讯
 
-<span class="n">5-1</span> 今日热榜 · <span class="n">5-2</span> RSS 订阅 · <span class="n">5-3</span> 数据指数 · <span class="n">5-4</span> 提取 URL · <span class="n">5-5</span> 提取新闻 · <span class="n">5-6</span> ArchiveBox · <span class="n">5-7</span> 微博 · <span class="n">5-8</span> B 站
+<span class="n">11</span> 今日热榜 · <span class="n">11</span> RSS 订阅 · <span class="n">11</span> 数据指数 · <span class="n">54</span> 提取 URL · <span class="n">54</span> 提取新闻 · <span class="n">54</span> ArchiveBox · <span class="n">54</span> 微博 · <span class="n">54</span> B 站
 
 八个页面里两个有后端实现，其余是入口。
 
-## 5-4 提取 URL
+## 提取 URL
 
 从一段文本里把链接抠出来，去重、规整。后端在 `p54_extract_urls_utils.py`。
 
-## 5-5 提取新闻
+## 提取新闻
 
 给一个地址，抽出正文与标题存下来。后端在 `p54_extract_news_utils.py`。适合把要留档的文章从网页里剥出来。
 

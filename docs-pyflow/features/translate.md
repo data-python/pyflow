@@ -1,6 +1,6 @@
-# [4] 语言翻译
+# 语言翻译
 
-<span class="n">4-1</span> 翻译 · <span class="n">4-2</span> 分词 · <span class="n">4-3</span> 文本过滤
+<span class="n">12</span> 翻译 · <span class="n">56</span> 分词 · <span class="n">17</span> 文本过滤
 
 三个都是外部入口，把常用的文本处理服务收在一处，应用内不做翻译和分词。
 

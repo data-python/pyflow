@@ -240,7 +240,7 @@ export default {
 
 ## 七、分层重构（前置，不做这个后面都是空谈）
 
-现状的问题很具体：`p30_mcp.py`（MCP 服务，属于地基）依赖 `p11_ai_settings.py`（应用设置页的后端，属于示例）。也就是**删掉一个示例页，MCP 就坏**。这不是示例，这是地基压在了示例下面。
+现状的问题很具体：`p30_mcp.py`（MCP 服务，属于地基）依赖 `p16_ai_settings.py`（应用设置页的后端，属于示例）。也就是**删掉一个示例页，MCP 就坏**。这不是示例，这是地基压在了示例下面。
 
 改成：
 
@@ -249,13 +249,13 @@ pyapp/
 ├── core/                 # 地基，删任何一个示例都不受影响
 │   ├── home.py           # ~/.pyflow 路径
 │   ├── store.py          # TinyDB 封装
-│   ├── settings.py       # 连接配置 + DPAPI（从 p11_ai_settings 拆出）
+│   ├── settings.py       # 连接配置 + DPAPI（从 p16_ai_settings 拆出）
 │   ├── bridge.py         # api.py 的注册与权限校验
 │   ├── plugin/           # 插件加载器、manifest 校验、能力路由
 │   └── mcp.py            # MCP 服务（从 p30_mcp 拆出）
 └── samples/              # 示例，可整目录删除
-    ├── p22_sqlfill/      # SQL 参数填充
-    ├── p91_rename/       # 批量重命名
+    ├── p33_sqlfill/      # SQL 参数填充
+    ├── p17_rename/       # 批量重命名
     └── …
 ```
 
@@ -287,7 +287,7 @@ pyapp/
 **P0：壳瘦身（不发版也能做，纯本地）**
 
 1. `core/` 与 `samples/` 拆开，依赖方向加 CI 守卫。
-2. `p30_mcp` 从 `p11_ai_settings` 里解耦（DPAPI 那部分下沉到 `core/settings.py`）。
+2. `p30_mcp` 从 `p16_ai_settings` 里解耦（DPAPI 那部分下沉到 `core/settings.py`）。
 3. 菜单默认精简 + 收藏制 + 首页快捷入口。
 4. 验收：删 `samples/` 能启动、能打包、MCP 能跑。
 

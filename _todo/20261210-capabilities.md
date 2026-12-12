@@ -222,7 +222,7 @@ MCP 客户端没有桌面弹窗，不能直接把 `sqlfill_exec` 的 `ExecDialog
 - 确认单只放内存：TTL 5 分钟、最多 20 个待确认；绑定 SQL + 连接指纹，一次批准只能消费一次；
   改 SQL/改连接回 `CONFIRM_MISMATCH` 并作废，重复调用回 `CONFIRM_USED`。
 - 执行层 `mcp/pyflow/exec/`：
-  - `sql.js` 移植桌面 `p22_mysql_exec.py` 的分类语义（注释/字符串剥离、READ_KEYWORDS、WITH 看主体）；
+  - `sql.js` 移植桌面 `p33_mysql_exec.py` 的分类语义（注释/字符串剥离、READ_KEYWORDS、WITH 看主体）；
   - `store.js` 内存确认单；`server.js/page.js` 纯 HTML 确认页（`default-src 'none'`、无脚本、无外链、不显示密码）；
   - `index.js` 连接校验 + 两阶段编排 + `mysql2` 执行；读查询流式读取，满 500 行停止，回模型最多 10 行样本。
 - `handlers.js` 接 `sqlfill_exec_confirm`；`server.js` 在客户端断开时关闭本地确认页服务。
@@ -271,7 +271,7 @@ element-plus-x 的落点：桌面端聊天里可用 `ElBubble` / `ElBubbleList` 
 
 - 新增 `mcp/pyflow/exec/profiles.js`：`pyflowHome()`（`PYFLOW_HOME` 可覆盖）、`readMasterKey`、`decryptSecret`、
   `openDb`（`readOnly` 打开，不写不锁）、`sslOptions`、`toConnection`、`listProfiles`、`resolveProfile`。
-- 加密完全对齐桌面 `p11_ai_settings.py`：`RAW1\n` + 32 字节（Linux/macOS）/ `DPAPI1\n` + blob（Windows）；
+- 加密完全对齐桌面 `p16_ai_settings.py`：`RAW1\n` + 32 字节（Linux/macOS）/ `DPAPI1\n` + blob（Windows）；
   密文 `v1:` + base64(nonce[12] + ciphertext + tag[16])，AES-256-GCM，AAD `pyflow.ai.settings.v1`。
   Node 用 `crypto` 原生实现，不引第三方库；`node:sqlite` 走 `createRequire` 加载（见下）。
 - 契约：`sqlfill_exec_confirm` 新增 `profile`（≤128 字），`required` 从 `['connection','sql']` 收成 `['sql']`，
@@ -318,8 +318,8 @@ profile 复用能跑，是因为 MCP 和桌面读同一个 `~/.pyflow`；但这�
 
 - 新增 `pyapp/p00_home.py`：`home()` / `path()` / `ensure()` / `set_home()` / `reset()` / `source()` / `describe()` / `switch()`。
   优先级 `set_home` > `PYFLOW_HOME` > `~/.pyflow`，`set_home` 是进程内覆盖，写完立刻生效，不用重启。
-- 改成走 `p00_home` 的模块：`p11_ai_settings`（settings.sqlite3 / settings.key）、`p22_mysql_exec` 与 `p22_sqlfill_store`
-  （同一个 sqlfill.sqlite3，原来两处各写一份常量）、`p91_rename`（rename_undo / rename.sqlite3）、
+- 改成走 `p00_home` 的模块：`p16_ai_settings`（settings.sqlite3 / settings.key）、`p33_mysql_exec` 与 `p33_sqlfill_store`
+  （同一个 sqlfill.sqlite3，原来两处各写一份常量）、`p17_rename`（rename_undo / rename.sqlite3）、
   `utils/tinydb_utils`（pyflow_data.json）、`utils/site_data_utils`（webview / .site-data-pending）。
   常量一律换成函数，调用点取值时才解析——这样运行中切换才真的生效。
 - `site_data_utils` 顺手修掉老问题：`STORAGE_DIR` 认 `PYFLOW_STORAGE_DIR`，`PENDING_FLAG` 却写死，改完会分家；
@@ -523,7 +523,7 @@ PYFLOW_LIVE_AI=1 PYFLOW_LIVE_MYSQL=1 PYFLOW_DEEPSEEK_KEY="$KEY" \
 
 原来 Windows 上 `readMasterKey` 见到 `DPAPI1\n` 一律报 `PROFILE_UNREADABLE`，等于 Windows 用户存了连接也用不上。
 
-现在 `win32` 下调 `powershell.exe` 执行 `ProtectedData.Unprotect(blob, entropy, 'CurrentUser')`，entropy 与桌面 `p11_ai_settings.py` 的 `pyflow-settings-key-v1` 一致。结果按密文 sha256 缓存（解一次约几百毫秒，不能每次查连接都起进程）。
+现在 `win32` 下调 `powershell.exe` 执行 `ProtectedData.Unprotect(blob, entropy, 'CurrentUser')`，entropy 与桌面 `p16_ai_settings.py` 的 `pyflow-settings-key-v1` 一致。结果按密文 sha256 缓存（解一次约几百毫秒，不能每次查连接都起进程）。
 
 - 注入点：`readMasterKey(home, { dpapi })`，测试用替身覆盖，不依赖真实 Windows。
 - 失败（PowerShell 缺失、权限拒绝、跨用户）仍回 `PROFILE_UNREADABLE`，不降级成明文。
@@ -545,7 +545,7 @@ PYFLOW_LIVE_AI=1 PYFLOW_LIVE_MYSQL=1 PYFLOW_DEEPSEEK_KEY="$KEY" \
 
 远端 `82.156.212.243:3306` 重新可达（ping 8.7ms），把删掉的「ruoyi-boom 巡检库」重建后跑通全链路。
 
-**配置怎么找回来的**：删配置时没留备份，但 `~/.pyflow/sqlfill.sqlite3` 的旧页还留在文件里，按 `0954ea72` / `ruoyi` 定位到那一行，抓到 3 条 `v1:` 密文，用 `~/.pyflow/settings.key` 逐条试解，`len=12` 那条就是（另两条 15 字符是本地库的）。重建走 `p22_mysql_exec.save_profile`，新 id `46d7ba72ff5b475585575bb822ffe876`。
+**配置怎么找回来的**：删配置时没留备份，但 `~/.pyflow/sqlfill.sqlite3` 的旧页还留在文件里，按 `0954ea72` / `ruoyi` 定位到那一行，抓到 3 条 `v1:` 密文，用 `~/.pyflow/settings.key` 逐条试解，`len=12` 那条就是（另两条 15 字符是本地库的）。重建走 `p33_mysql_exec.save_profile`，新 id `46d7ba72ff5b475585575bb822ffe876`。
 
 **结论**：
 
@@ -575,7 +575,7 @@ PYFLOW_LIVE_AI=1 PYFLOW_LIVE_MYSQL=1 PYFLOW_DEEPSEEK_KEY="$KEY" \
 | 层 | 实现 | 规模 | 能不能搬 |
 | --- | --- | --- | --- |
 | 动态 SQL 解析 | `src/pages/sqlDynamic.js` + `sqlFill.js` | 1327 行 | 不能：`SqlFillPanel.vue` 用 `computed` 每次输入同步重算，是浏览器实时渲染器 |
-| MySQL 执行 | `pyapp/p22_mysql_exec.py` | 已有 | 本来就在 Python |
+| MySQL 执行 | `pyapp/p33_mysql_exec.py` | 已有 | 本来就在 Python |
 | 执行（Node 侧） | `mcp/pyflow/exec/` | 约 900 行 | 是上面那份的重复实现，该删 |
 | 确认页 | `mcp/pyflow/exec/page.js` + `server.js` | 257 行 | Node 独有，要重写 |
 
@@ -588,15 +588,15 @@ PYFLOW_LIVE_AI=1 PYFLOW_LIVE_MYSQL=1 PYFLOW_DEEPSEEK_KEY="$KEY" \
 - `ConfirmStore`：内存、绑 SQL + 目标指纹、一次性、5 分钟 TTL、上限 20。
 - `ConfirmServer`：`ThreadingHTTPServer` 绑 `127.0.0.1:0`，只在第一次需要确认页时启动。
 - 确认页 HTML 从 `page.js` 原样移植，CSP、深色模式、写操作警告都在。
-- 执行：`sqlfill_exec_confirm` → `p22_mysql_exec.execute`，**`profile` 要转成 `profileId`**（`_resolve` 只认这个键），`connection` 要摊平到顶层（不是嵌套对象）。
+- 执行：`sqlfill_exec_confirm` → `p33_mysql_exec.execute`，**`profile` 要转成 `profileId`**（`_resolve` 只认这个键），`connection` 要摊平到顶层（不是嵌套对象）。
 - 摘要把 `columns: [{name}]` 转成字符串数组，和原 Node 返回格式对齐。
 - `json2csv_convert` 直接在 Python 重写（83 行 JS，逻辑简单），顺带修了一个移植 bug：表头 join 写死了逗号，`;` 分隔符不生效。
 
-**新给 MCP 的工具**：`rename_plan`（只读预览）。Python 直接 import `p91_rename.plan`，不用重写模板引擎——上轮就是因为 Node 调不到 Python 才撤掉的。返回值刻意**不回 planId**：plan 存在进程内存，跨进程用不了，回了模型会拿它去桌面执行然后失败。mcp 通道从 5 个工具变 6 个。
+**新给 MCP 的工具**：`rename_plan`（只读预览）。Python 直接 import `p17_rename.plan`，不用重写模板引擎——上轮就是因为 Node 调不到 Python 才撤掉的。返回值刻意**不回 planId**：plan 存在进程内存，跨进程用不了，回了模型会拿它去桌面执行然后失败。mcp 通道从 5 个工具变 6 个。
 
 **删除**：`mcp/pyflow/`（8 个文件 1392 行）、`mcp/sqlfill/`（3 个文件）、6 个 JS 测试文件；`package.json` 去掉 `mysql2`、`@modelcontextprotocol/sdk`、`openai` 三个依赖（只剩 bridge 用的 `node`）。
 
-**顺手捡到的收益**：Windows DPAPI 不再需要在 Node 里调 PowerShell 了——`p22_mysql_exec._seal/_open` 走的是 `p11_ai_settings` 的 ctypes 实现，跟桌面端同一份，上一轮那 251 行 `profiles.js` 连同它的 PowerShell 子进程一起删掉。
+**顺手捡到的收益**：Windows DPAPI 不再需要在 Node 里调 PowerShell 了——`p33_mysql_exec._seal/_open` 走的是 `p16_ai_settings` 的 ctypes 实现，跟桌面端同一份，上一轮那 251 行 `profiles.js` 连同它的 PowerShell 子进程一起删掉。
 
 **验证**：
 
@@ -615,8 +615,8 @@ PYFLOW_LIVE_AI=1 PYFLOW_LIVE_MYSQL=1 PYFLOW_DEEPSEEK_KEY="$KEY" \
 **做法**：单独的打包目标 `pyapp/spec/mcp.spec`，入口直接是 `p30_mcp.py`，`console=True`。
 
 - `excludes` 排掉 `webview` / `PySide6` / `Qt` / `PIL` / `numpy` 等，产物 32MB（主程序 43.4MB）
-- 业务侧的 `tinydb` / `paramiko` / `openpyxl` **不排**：`p11_ai_settings`、`p91_rename` 是间接依赖，排错就是运行期 ImportError，省几 MB 不值
-- `hiddenimports` 钉住 `pymysql` / `cryptography` / `p11_ai_settings` / `p22_mysql_exec` / `p91_rename`
+- 业务侧的 `tinydb` / `paramiko` / `openpyxl` **不排**：`p16_ai_settings`、`p17_rename` 是间接依赖，排错就是运行期 ImportError，省几 MB 不值
+- `hiddenimports` 钉住 `pymysql` / `cryptography` / `p16_ai_settings` / `p33_mysql_exec` / `p17_rename`
 - 把 `mcp/bridge/sqlfill.mjs` + `src/core/sqlfill.js` + `src/pages/sqlFill.js` + `src/pages/sqlDynamic.js` 打进 datas，**目录层级原样保留**（mjs 里写死 `'../../src/core/sqlfill.js'`）
 
 **加了 `--selftest`**：不连客户端，一行 JSON 报工具清单、契约版本、有没有 node、bridge 找不找得到。CI 拿它冒烟，比开窗口稳。

@@ -1,6 +1,6 @@
-# [2] SQL 查询
+# SQL 查询
 
-<span class="n">2-1</span> SQL 形式查询 CSV · <span class="n">2-2</span> MyBatis 参数填充 · <span class="n">2-3</span> BeetlSQL 参数填充
+<span class="n">06</span> SQL 形式查询 CSV · <span class="n">33</span> MyBatis 参数填充 · <span class="n">33</span> BeetlSQL 参数填充
 
 ## 参数填充
 

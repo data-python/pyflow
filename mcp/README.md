@@ -116,7 +116,7 @@ macOS（`.app` 里的主二进制，**要带 `--mcp`**）：
 
 ## Excel 汇总
 
-同一表头的多个 `.xlsx` 合成一张（`pyapp/p17_excel_merge.py`，桌面端对应 92 号页面），MCP 侧两步：
+同一表头的多个 `.xlsx` 合成一张（`pyapp/p17_excel_merge.py`，桌面端对应 17 号页面），MCP 侧两步：
 
 1. `excelmerge_preview`：只读预检，回 `planId`、合并后的列、总行数、每个文件的表头/行数，以及表头不一致、重复列、公式文本这类问题。
 2. `excelmerge_merge_confirm`：第一次调用不带 `confirmId`，建确认单并回 `NEED_CONFIRM` + `confirmUrl`；用户在确认页点批准后，带同一个 `confirmId` 再调才真正写文件，回输出路径与写入行数。

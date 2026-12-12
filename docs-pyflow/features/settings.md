@@ -1,6 +1,6 @@
-# [1] 系统设置
+# 系统设置
 
-<span class="n">1-1</span> 应用设置 · <span class="n">1-2</span> 系统信息 · <span class="n">1-3</span> 桌面能力 · <span class="n">1-4</span> 阿里云图床 · <span class="n">1-5</span> 部署前端 · <span class="n">1-6</span> RPA 命令
+<span class="n">16</span> 应用设置 · <span class="n">62</span> 系统信息 · <span class="n">62</span> 桌面能力 · <span class="n">36</span> 阿里云图床 · <span class="n">45</span> 部署前端 · <span class="n">58</span> RPA 命令
 
 ## 应用设置
 

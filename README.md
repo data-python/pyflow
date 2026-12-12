@@ -72,7 +72,7 @@ pnpm run init
 
 # AI 助手 @ai
 
-抽屉里的 DeepSeek 对话由本机 Python 后端代理，API key 在 `[1-1]应用设置` 页填写：
+抽屉里的 DeepSeek 对话由本机 Python 后端代理，API key 在 `[1-6]应用设置` 页填写：
 
 - key 经 AES-256-GCM 加密后写入 `~/.pyflow/settings.sqlite3`，没点“清除”前重启仍生效；
 - 主密钥单独存放，Windows 用 DPAPI 绑定当前用户，macOS/Linux 为 `0600` 文件；

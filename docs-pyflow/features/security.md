@@ -1,6 +1,6 @@
-# [3] 信息安全
+# 信息安全
 
-<span class="n">3-1</span> 图片盲水印 · <span class="n">3-2</span> GitHub 密码泄露监控
+<span class="n">09</span> 图片盲水印 · <span class="n">45</span> GitHub 密码泄露监控
 
 这一组的两个页面都是外部入口，应用内不处理文件、不查询数据库。
 

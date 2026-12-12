@@ -21,7 +21,7 @@
   border-color: var(--vp-c-brand-1);
 }
 
-/* 功能页里的编号标签，跟应用菜单的 [1-2] 视觉一致 */
+/* 功能页里的编号标签，跟应用菜单的 [3-3] 视觉一致 */
 .vp-doc .n {
   display: inline-block;
   min-width: 2.6em;

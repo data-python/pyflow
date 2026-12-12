@@ -179,7 +179,7 @@ def xxx_run(self, args):
 | `pyflow-mcp-<版本>.exe`（Windows 专用） | `pyapp/spec/mcp.spec` | 新动作 import 了新模块 → 加 `hiddenimports` |
 | macOS / Linux 主程序的 `--mcp` | `macos.spec` / `linux.spec` | 新动作读仓库里的文件 → 加进 `BRIDGE_DATAS` |
 
-- **`hiddenimports` 漏了不报错，跑起来才炸**。`mcp.spec` 只钉了 `pymysql`/`cryptography`/`p11_ai_settings`/`p22_mysql_exec`/`p91_rename`，因为这些模块只在函数体内 import，PyInstaller 的静态分析看不到。新动作要是 import 了新模块，必须补钉，否则打包成功、客户端一连就 ImportError。
+- **`hiddenimports` 漏了不报错，跑起来才炸**。`mcp.spec` 只钉了 `pymysql`/`cryptography`/`p16_ai_settings`/`samples.p33_mysql_exec`/`samples.p17_rename`/`samples.p17_excel_merge`，因为这些模块只在函数体内 import，PyInstaller 的静态分析看不到。新动作要是 import 了新模块，必须补钉，否则打包成功、客户端一连就 ImportError。
 - **`datas` 的目录层级不能平铺**。`mcp/bridge/sqlfill.mjs` 里写死了 `'../../src/core/sqlfill.js'`，spec 必须写成 `('src/core/sqlfill.js', 'src/core')` 保留相对位置。
 - 主包反向排除：Windows 的 `windows.spec` excludes 了 `p30_mcp`/`mcp`（windowed 用不上）；macOS/Linux 不排，它们就靠主程序跑 `--mcp`。
 - 打出来先跑 `<产物> --mcp --selftest`，确认 `tools` 数组里有新动作名，再谈端到端。
