@@ -278,3 +278,84 @@ def resolve_args(node, flow_inputs, results, caps=None):
         if key not in resolved and isinstance(schema, dict) and 'default' in schema:
             resolved[key] = schema['default']
     return resolved
+
+
+def _emit(on_event, event):
+    '''事件回调是外部代码，它抛异常不该把 flow 一起搞崩。'''
+    if on_event is None:
+        return
+    try:
+        on_event(event)
+    except Exception:  # noqa: BLE001 - 故意吞掉，进度显示坏了不影响执行
+        pass
+
+
+def run_flow(flow, inputs, dispatch, on_event=None, caps=None):
+    '''按依赖顺序执行一条 flow。
+
+    dispatch(action_name, args) 由调用方注入：桌面端接 api_core，MCP 端接 CapabilityTool。
+    flow 层自己不认识任何一端，也不碰文件系统和网络。
+
+    返回成功 {'ok': True, 'results': {节点 id: 该节点完整返回}}
+    或失败 {'ok': False, 'code', 'message', 'node'}。
+
+    这一版是串行执行：层内也按顺序跑。分层信息在 flow_start 事件里带出去了，
+    将来要并发只改这个函数，不动契约。
+    '''
+    caps = caps if caps is not None else capabilities.list_capabilities()
+    problems = validate_flow(flow, caps)
+    if problems:
+        return {'ok': False, 'code': 'INVALID_FLOW', 'message': '\n'.join(problems)}
+
+    layers = topo_layers(flow, caps)
+    by_id = {node['id']: node for node in flow['nodes']}
+    results = {}
+
+    _emit(on_event, {'type': 'flow_start', 'flow': flow.get('id'), 'layers': layers})
+
+    for layer in layers:
+        for node_id in layer:
+            node = by_id[node_id]
+            op = node.get('op')
+
+            try:
+                args = resolve_args(node, inputs, results, caps)
+            except KeyError as error:
+                message = str(error)
+                _emit(on_event, {
+                    'type': 'node_error', 'node': node_id, 'code': 'MISSING_INPUT', 'message': message,
+                })
+                return {'ok': False, 'code': 'MISSING_INPUT', 'message': message, 'node': node_id}
+
+            _emit(on_event, {'type': 'node_start', 'node': node_id, 'op': op})
+            try:
+                result = dispatch(op, args)
+            except Exception as error:  # noqa: BLE001 - 节点实现抛什么都要收成一条事件
+                message = f'{type(error).__name__}: {error}'
+                _emit(on_event, {
+                    'type': 'node_error', 'node': node_id, 'code': 'NODE_FAILED', 'message': message,
+                })
+                return {'ok': False, 'code': 'NODE_FAILED', 'message': message, 'node': node_id}
+
+            if not isinstance(result, dict):
+                message = f'{op} 返回了 {type(result).__name__}，不是字典'
+                _emit(on_event, {
+                    'type': 'node_error', 'node': node_id, 'code': 'NODE_FAILED', 'message': message,
+                })
+                return {'ok': False, 'code': 'NODE_FAILED', 'message': message, 'node': node_id}
+
+            if not result.get('ok'):
+                # 用户拒绝单独成一档：它不是技术失败，也不该被上层当成可重试的错误
+                declined = bool(result.get('declined')) or result.get('code') == 'DECLINED'
+                code = 'DECLINED' if declined else (result.get('code') or 'NODE_FAILED')
+                message = str(result.get('message') or '')
+                _emit(on_event, {
+                    'type': 'node_error', 'node': node_id, 'code': code, 'message': message,
+                })
+                return {'ok': False, 'code': code, 'message': message, 'node': node_id}
+
+            results[node_id] = result
+            _emit(on_event, {'type': 'node_end', 'node': node_id, 'ok': True})
+
+    _emit(on_event, {'type': 'flow_end', 'ok': True})
+    return {'ok': True, 'results': results}
