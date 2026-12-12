@@ -558,3 +558,74 @@ def test_cancel_emits_event_with_done_list():
     assert len(cancel_events) == 1
     assert cancel_events[0]['done'] == ['a']
     assert cancel_events[0]['node'] == 'b'
+
+
+def test_flow_run_tool_real_chain():
+    '''MCP 侧入口：flow_run 用 CapabilityTool 当 dispatch 真跑一条。'''
+    tool = CapabilityTool()
+    sql = 'select * from t where id = #{id}'
+    result = tool.flow_run({
+        'flow': {
+            'version': '1',
+            'id': 'viatool',
+            'title': '工具入口',
+            'inputs': {
+                'type': 'object',
+                'properties': {'sql': {'type': 'string', 'description': '模板'}},
+                'required': ['sql'],
+            },
+            'nodes': [
+                {
+                    'id': 'defaults',
+                    'op': 'sqlfill_defaults',
+                    'args': {'mode': 'mybatis', 'sql': {'$in': 'sql'}},
+                },
+                {
+                    'id': 'render',
+                    'op': 'sqlfill_render',
+                    'args': {'mode': 'mybatis', 'sql': {'$in': 'sql'}, 'values': {'$from': 'defaults.values'}},
+                },
+            ],
+        },
+        'inputs': {'sql': sql},
+    })
+    assert result['ok'] is True, result
+    assert result['layers'] == [['defaults'], ['render']]
+    assert result['results']['render']['sql'] == "select * from t where id = ''"
+
+
+def test_flow_run_tool_rejects_recursion():
+    '''flow 里再放 flow_run 会被静态拦住，不会无限套。'''
+    tool = CapabilityTool()
+    result = tool.flow_run({
+        'flow': {
+            'version': '1', 'id': 'rec', 'title': '递归',
+            'inputs': {'type': 'object', 'properties': {}},
+            'nodes': [{'id': 'n', 'op': 'flow_run', 'args': {'flow': {}}}],
+        },
+    })
+    assert result['ok'] is False
+    assert result['code'] == 'INVALID_FLOW'
+    assert '递归' in result['message']
+
+
+def test_flow_run_tool_rejects_ui_action():
+    '''写操作不能靠 flow_run 绕过去。'''
+    tool = CapabilityTool()
+    result = tool.flow_run({
+        'flow': {
+            'version': '1', 'id': 'bad', 'title': '写操作',
+            'inputs': {'type': 'object', 'properties': {}},
+            'nodes': [{'id': 'n', 'op': 'rename_apply', 'args': {'planId': 'x'}}],
+        },
+    })
+    assert result['ok'] is False
+    assert result['code'] == 'INVALID_FLOW'
+    assert 'requiresUi' in result['message']
+
+
+def test_flow_run_tool_requires_flow_object():
+    tool = CapabilityTool()
+    result = tool.flow_run({'flow': 'nope'})
+    assert result['ok'] is False
+    assert result['code'] == 'INVALID_FLOW'

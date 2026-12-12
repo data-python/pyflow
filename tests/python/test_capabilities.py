@@ -150,7 +150,7 @@ def test_json2csv_registered_as_second_capability():
 
 
 def test_frontend_registry_matches_contract_capabilities():
-    '''能力注册表是「契约 id → handler 工厂」的唯一映射：两边各自增减都要红。'''
+    '''前端注册表要覆盖所有有桌面通道的能力；纯 MCP 能力（如 flow）不要求有前端工厂。'''
     import re
     from pathlib import Path
 
@@ -158,4 +158,11 @@ def test_frontend_registry_matches_contract_capabilities():
     block = re.search(r'CAPABILITY_FACTORIES\s*=\s*\{(.*?)\n\}', text, re.S)
     assert block, '找不到 CAPABILITY_FACTORIES'
     keys = set(re.findall(r'^\s{2}([a-z][a-z0-9]*)\s*:', block.group(1), re.M))
-    assert keys == {cap['id'] for cap in capabilities.list_capabilities()}, f'注册表 {sorted(keys)} 与契约不一致'
+
+    all_ids = {cap['id'] for cap in capabilities.list_capabilities()}
+    desktop_ids = {
+        cap['id'] for cap in capabilities.list_capabilities()
+        if any('desktop' in capabilities.action_channels(action) for action in cap['actions'])
+    }
+    assert keys <= all_ids, f'注册表里有契约没有的能力：{sorted(keys - all_ids)}'
+    assert keys >= desktop_ids, f'有桌面入口的能力缺前端工厂：{sorted(desktop_ids - keys)}'

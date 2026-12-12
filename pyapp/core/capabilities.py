@@ -747,6 +747,45 @@ CAPABILITIES = [
             },
         ],
     },
+    {
+        'id': 'flow',
+        'title': '流程编排',
+        'trigger': '要把多个只读工具串成一条流程、一步步传值时',
+        'summary': '按 DAG 串多个只读 action，节点间用 $in / $from 传值；写操作不许进 flow',
+        'steps': [
+            {'id': 'run', 'name': '运行', 'readOnly': True,
+             'note': '只读：只调度已注册的只读 action，自己不做任何 IO'},
+        ],
+        'actions': [
+            {
+                'name': 'flow_run',
+                'step': 'run',
+                'requiresUi': False,
+                'channels': ['mcp'],
+                'outputs': {
+                    'results': {'type': 'object', 'description': '每个节点的完整返回，键是节点 id'},
+                    'layers': {'type': 'array', 'description': '执行分层：每层是节点 id 数组'},
+                },
+                'description': (
+                    '按 DAG 串多个只读 action：节点间用 {"$in":"字段"} 取 flow 输入、'
+                    '{"$from":"节点.字段"} 取上游输出。只能串只读 action——'
+                    'requiresUi 的写操作会被静态拦住，请分开调对应工具的 *_confirm 版本。'
+                    '节点失败立即停，原样带出 code 与出错节点。'
+                ),
+                'parameters': {
+                    'type': 'object',
+                    'properties': {
+                        'flow': {
+                            'type': 'object',
+                            'description': 'flow 定义：version=1、id、title、inputs、nodes；nodes 每项 {id, op, args}',
+                        },
+                        'inputs': {'type': 'object', 'description': 'flow 输入，按 inputs 的 schema 给'},
+                    },
+                    'required': ['flow'],
+                },
+            },
+        ],
+    },
 ]
 
 

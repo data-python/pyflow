@@ -31,6 +31,7 @@ from urllib.parse import parse_qs, urlparse
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from core import capabilities
+from core import flow as flow_contract
 from core.registry import Missing
 
 # 这三个是示例能力的引擎。samples/ 整包删掉后 MCP 还得能起 —— 那正是
@@ -924,6 +925,13 @@ class CapabilityTool:
 
     # ---- 收尾
 
+    def flow_run(self, args):
+        '''把多个只读 action 串起来跑；dispatch 指回自己，所以 flow 里不能再出现 flow_run。'''
+        flow_def = args.get('flow')
+        if not isinstance(flow_def, dict):
+            return {'ok': False, 'code': 'INVALID_FLOW', 'message': 'flow 必须是对象'}
+        return flow_contract.run_flow(flow_def, args.get('inputs') or {}, self.dispatch)
+
     def dispatch(self, name, args):
         table = {
             'sqlfill_scan': self.sqlfill_scan,
@@ -937,6 +945,7 @@ class CapabilityTool:
             'excelmerge_merge_confirm': self.excelmerge_merge_confirm,
             'pdfoutline_read': self.pdfoutline_read,
             'handwrite_render_confirm': self.handwrite_render_confirm,
+            'flow_run': self.flow_run,
         }
         handler = table.get(name)
         if handler is None:

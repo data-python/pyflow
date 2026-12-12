@@ -26,6 +26,8 @@ REF_IN = '$in'
 REF_FROM = '$from'
 
 RESERVED_NODE_IDS = ('inputs',)
+# flow 里不许再调 flow_run：那会递归，而且没有终止条件
+RESERVED_OPS = ('flow_run',)
 
 
 def _action_index(caps):
@@ -116,6 +118,9 @@ def validate_flow(flow, caps=None):
         op = node.get('op')
         if not isinstance(op, str) or op not in index:
             _bad(problems, where, f'op 不是已注册的 action：{op!r}')
+            continue
+        if op in RESERVED_OPS:
+            _bad(problems, where, f'{op} 不能在 flow 里再调一次，会递归')
             continue
 
         action, _cap = index[op]
@@ -315,8 +320,8 @@ def run_flow(flow, inputs, dispatch, on_event=None, caps=None, should_cancel=Non
     should_cancel 是可选的取消探针：每个节点开始前问一次，返回真就停。
     停的粒度是节点，正在跑的节点不打断——节点内部要不要能中断是它自己的事。
 
-    返回成功 {'ok': True, 'results': {节点 id: 该节点完整返回}}
-    或失败 {'ok': False, 'code', 'message', 'node'}；取消时 code 为 CANCELLED。
+    返回成功 {'ok': True, 'results': {节点 id: 该节点完整返回}, 'layers': [[节点 id]]}
+    或失败 {'ok': False, 'code', 'message', 'node', 'layers'}；取消时 code 为 CANCELLED。
 
     这一版是串行执行：层内也按顺序跑。分层信息在 flow_start 事件里带出去了，
     将来要并发只改这个函数，不动契约。
@@ -324,7 +329,7 @@ def run_flow(flow, inputs, dispatch, on_event=None, caps=None, should_cancel=Non
     caps = caps if caps is not None else capabilities.list_capabilities()
     problems = validate_flow(flow, caps)
     if problems:
-        return {'ok': False, 'code': 'INVALID_FLOW', 'message': '\n'.join(problems)}
+        return {'ok': False, 'code': 'INVALID_FLOW', 'message': '\n'.join(problems), 'layers': []}
 
     layers = topo_layers(flow, caps)
     by_id = {node['id']: node for node in flow['nodes']}
@@ -340,7 +345,7 @@ def run_flow(flow, inputs, dispatch, on_event=None, caps=None, should_cancel=Non
                 })
                 return {
                     'ok': False, 'code': 'CANCELLED', 'message': '已取消，已完成节点的结果保留',
-                    'node': node_id,
+                    'node': node_id, 'layers': layers,
                 }
             node = by_id[node_id]
             op = node.get('op')
@@ -352,7 +357,7 @@ def run_flow(flow, inputs, dispatch, on_event=None, caps=None, should_cancel=Non
                 _emit(on_event, {
                     'type': 'node_error', 'node': node_id, 'code': 'MISSING_INPUT', 'message': message,
                 })
-                return {'ok': False, 'code': 'MISSING_INPUT', 'message': message, 'node': node_id}
+                return {'ok': False, 'code': 'MISSING_INPUT', 'message': message, 'node': node_id, 'layers': layers}
 
             _emit(on_event, {'type': 'node_start', 'node': node_id, 'op': op})
             try:
@@ -362,14 +367,14 @@ def run_flow(flow, inputs, dispatch, on_event=None, caps=None, should_cancel=Non
                 _emit(on_event, {
                     'type': 'node_error', 'node': node_id, 'code': 'NODE_FAILED', 'message': message,
                 })
-                return {'ok': False, 'code': 'NODE_FAILED', 'message': message, 'node': node_id}
+                return {'ok': False, 'code': 'NODE_FAILED', 'message': message, 'node': node_id, 'layers': layers}
 
             if not isinstance(result, dict):
                 message = f'{op} 返回了 {type(result).__name__}，不是字典'
                 _emit(on_event, {
                     'type': 'node_error', 'node': node_id, 'code': 'NODE_FAILED', 'message': message,
                 })
-                return {'ok': False, 'code': 'NODE_FAILED', 'message': message, 'node': node_id}
+                return {'ok': False, 'code': 'NODE_FAILED', 'message': message, 'node': node_id, 'layers': layers}
 
             if not result.get('ok'):
                 # 用户拒绝单独成一档：它不是技术失败，也不该被上层当成可重试的错误
@@ -379,10 +384,10 @@ def run_flow(flow, inputs, dispatch, on_event=None, caps=None, should_cancel=Non
                 _emit(on_event, {
                     'type': 'node_error', 'node': node_id, 'code': code, 'message': message,
                 })
-                return {'ok': False, 'code': code, 'message': message, 'node': node_id}
+                return {'ok': False, 'code': code, 'message': message, 'node': node_id, 'layers': layers}
 
             results[node_id] = result
             _emit(on_event, {'type': 'node_end', 'node': node_id, 'ok': True})
 
     _emit(on_event, {'type': 'flow_end', 'ok': True})
-    return {'ok': True, 'results': results}
+    return {'ok': True, 'results': results, 'layers': layers}
