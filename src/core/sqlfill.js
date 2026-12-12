@@ -167,6 +167,37 @@ const mapParseError = (error, source) => {
   return makeError('PARSE_ERROR', error.message, error.offset || 0, source)
 }
 
+// 真实 mapper 传进来的是 <select id="x">…</select> 整条语句，而解析器只认语句内部的
+// if/where/foreach 标签。外壳在这里剥：只认单个、包裹全文的语句标签，剥完把外壳那段
+// 等长替换成空白再解析，offset 与行号就仍然对着调用方给的原文，出错能指回原来的行。
+const STATEMENT_TAGS = ['select', 'insert', 'update', 'delete', 'script']
+
+const unwrapStatement = (sql) => {
+  const opened = sql.match(/<(select|insert|update|delete|script)\b/gi) || []
+  if (!opened.length) return { sql, statement: '', prefix: '' }
+  if (opened.length > 1) {
+    return { error: makeError('MULTI_STATEMENT', '一次只解析一条语句：请把 <sql> 片段或其余语句先内联/单独传入') }
+  }
+
+  const match = /^([\s\S]*?)<(select|insert|update|delete|script)\b((?:[^>"']|"[^"]*"|'[^']*')*)>([\s\S]*)<\/\2\s*>([\s\S]*)$/i.exec(sql)
+  if (!match) {
+    return { error: makeError('STATEMENT_WRAP_INVALID', '语句标签没有正确包裹整段 SQL：只允许 <select>/<insert>/<update>/<delete>/<script> 之一完整包住全部内容') }
+  }
+  const [, before, tag, , inner, after] = match
+  if (before.trim() || after.trim()) {
+    return { error: makeError('STATEMENT_WRAP_INVALID', `语句标签外还有内容（${before.trim() || after.trim()}），一次只解析一条完整语句`) }
+  }
+  // 外壳开头 + 开标签换成等长空白：长度不变，所以 offset 不变，换行数也不变，行号照旧
+  const prefix = sql.slice(0, sql.length - inner.length - (`</${tag}>${after}`).length).replace(/[^\n]/g, ' ')
+  return { sql: prefix + inner, statement: tag.toLowerCase(), prefix }
+}
+
+const stripWrappedPrefix = (text, prefix) => {
+  if (!prefix || typeof text !== 'string') return text
+  const body = text.startsWith(prefix) ? text.slice(prefix.length) : text
+  return body.replace(/^[ \t\r\n]+/, '')
+}
+
 const normalizeInput = (input = {}) => {
   const mode = input.mode
   if (!MODES.includes(mode)) {
@@ -178,7 +209,11 @@ const normalizeInput = (input = {}) => {
   if (input.sql.length > LIMITS.sqlChars) {
     return { error: makeError('PAYLOAD_TOO_LARGE', `sql 超过 ${LIMITS.sqlChars} 字符`) }
   }
-  return { mode, sql: input.sql.replace(/\r\n/g, '\n') }
+  const text = input.sql.replace(/\r\n/g, '\n')
+  if (mode !== 'mybatis') return { mode, sql: text, statement: '', prefix: '' }
+  const unwrapped = unwrapStatement(text)
+  if (unwrapped.error) return { error: unwrapped.error }
+  return { mode, sql: unwrapped.sql, statement: unwrapped.statement, prefix: unwrapped.prefix }
 }
 
 const normalizeEntry = (entry, source, label) => {
@@ -243,7 +278,7 @@ export function scan(input = {}) {
   if (normalized.error) {
     return { ok: false, dynamic: false, params: [], conditions: [], loops: [], errors: [normalized.error] }
   }
-  const { mode, sql } = normalized
+  const { mode, sql, statement } = normalized
   const parsed = parseTemplate(sql, mode)
   const dynamic = parsed.ok && dynamicNodeCount(parsed) > 0
 
@@ -255,6 +290,7 @@ export function scan(input = {}) {
       conditions: collectConditions(parsed),
       loops: collectLoops(parsed),
       errors: parsed.errors.map((error) => mapParseError(error, sql)),
+      statement,
     }
   }
 
@@ -266,6 +302,7 @@ export function scan(input = {}) {
       conditions: collectConditions(parsed),
       loops: collectLoops(parsed),
       errors: [],
+      statement,
     }
   }
 
@@ -284,6 +321,7 @@ export function scan(input = {}) {
     errors: staticScan.ok ? [] : staticScan.errors.map((error) => mapScanError(error, sql)),
     source: staticScan.source,
     staticScan,
+    statement,
   }
 }
 
@@ -501,9 +539,11 @@ export function render(input = {}) {
   const dynamic = dynamicNodeCount(parsed) > 0
   const result = dynamic ? renderDynamic(parsed, { ...input, mode: normalized.mode, sql: normalized.sql }) : renderStatic({ ...input, mode: normalized.mode, sql: normalized.sql })
   if (Date.now() - startedAt > LIMITS.timeoutMs) {
-    return { ok: false, sql: null, assumptions: result.assumptions || [], params: result.params || [], conditions: result.conditions || [], loops: result.loops || [], errors: [makeError('RENDER_TIMEOUT', `渲染超过 ${LIMITS.timeoutMs}ms`, 0, normalized.sql)] }
+    return { ok: false, sql: null, assumptions: result.assumptions || [], params: result.params || [], conditions: result.conditions || [], loops: result.loops || [], errors: [makeError('RENDER_TIMEOUT', `渲染超过 ${LIMITS.timeoutMs}ms`, 0, normalized.sql)], statement: normalized.statement }
   }
-  return result
+  // 剥掉外壳时注入的等长空白前缀，调用方拿到的是可执行 SQL
+  if (result.ok) result.sql = stripWrappedPrefix(result.sql, normalized.prefix)
+  return { ...result, statement: normalized.statement }
 }
 
 /**
@@ -612,6 +652,7 @@ export function describe() {
     limits: { ...LIMITS },
     notes: [
       '只读：不连数据库、不执行 SQL、不读文件、不读页签状态',
+      'sql 可以是一整条 <select>/<insert>/<update>/<delete>/<script> 语句：只剥一层外壳，返回的 sql 不含 XML 标签，line 仍对回原文；一次只接受一条语句',
       '动态条件判不了时默认关闭，并在 assumptions 里列出；调用方可用 decisions 显式覆盖',
       'foreach / -- @for 的行数由调用方给，不替调用方造集合',
       'mode 只接受 mybatis / beetlsql',

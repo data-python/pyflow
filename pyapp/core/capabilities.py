@@ -189,6 +189,7 @@ CAPABILITIES = [
                     'loops': {'type': 'array', 'description': '循环块与字段'},
                     'errors': {'type': 'array', 'description': '解析错误'},
                     'dynamic': {'type': 'boolean', 'description': '模板是否含动态标签（if / foreach 等）'},
+                    'statement': {'type': 'string', 'description': '剥掉语句外壳后的标签名（select / insert / update / delete / script），片段为空串'},
                 },
                 'description': (
                     '只读扫描 MyBatis / BeetlSQL 模板，返回参数、条件、循环和稳定 key，不渲染、不连库。'
@@ -204,7 +205,10 @@ CAPABILITIES = [
                         },
                         'sql': {
                             'type': 'string',
-                            'description': '模板完整原文，不要截断或补全',
+                            'description': (
+                                '模板完整原文，不要截断或补全。可以是一整条 <select>/<insert>/<update>/<delete>/<script> '
+                                '语句（外壳会被剥掉，只解析语句体，行号仍对回原文），也可以只是语句体片段；一次只接受一条语句'
+                            ),
                         },
                     },
                     'required': ['mode', 'sql'],
@@ -222,6 +226,7 @@ CAPABILITIES = [
                     'conditions': {'type': 'array', 'description': '条件求值结果'},
                     'loops': {'type': 'array', 'description': '循环展开结果'},
                     'errors': {'type': 'array', 'description': '渲染错误'},
+                    'statement': {'type': 'string', 'description': '剥掉语句外壳后的标签名，片段为空串；返回的 sql 不含 XML 外壳'},
                 },
                 'description': (
                     '按 values / decisions / rows 把模板渲染成可执行 SQL，返回 SQL 与假设清单，不执行、不连库。'

@@ -346,6 +346,42 @@ def test_bridge_scan_and_render():
     assert rendered['sql'] == 'SELECT * FROM t WHERE id = 7'
 
 
+@pytest.mark.skipif(not mcp._node_bin(), reason='本机没有 node')
+def test_bridge_accepts_whole_mapper_statement():
+    """真实用法是整条 <select> 贴进来；桥要剥壳，返回可执行 SQL 与对回原文的行号。"""
+    mapper = """<select id="pageQuery" resultType="map">
+  select * from t_user
+  <where>
+    <if test="id != null">and id = #{id}</if>
+  </where>
+  order by id
+</select>"""
+    scanned = mcp.call_sqlfill_bridge('scan', {'mode': 'mybatis', 'sql': mapper})
+    assert scanned['ok'] is True
+    assert scanned['statement'] == 'select'
+    assert [param['name'] for param in scanned['params']] == ['id']
+    assert scanned['conditions'][0]['line'] == 4
+
+    rendered = mcp.call_sqlfill_bridge('render', {
+        'mode': 'mybatis',
+        'sql': mapper,
+        'values': {'id': {'type': 'number', 'value': '42'}},
+    })
+    assert rendered['ok'] is True
+    assert rendered['statement'] == 'select'
+    assert '<' not in rendered['sql']
+    assert rendered['sql'].startswith('select * from t_user')
+    assert rendered['sql'].rstrip().endswith('order by id')
+    assert 'id = 42' in rendered['sql']
+
+    multi = mcp.call_sqlfill_bridge('scan', {
+        'mode': 'mybatis',
+        'sql': '<select id="a">select 1</select><select id="b">select 2</select>',
+    })
+    assert multi['ok'] is False
+    assert multi['errors'][0]['code'] == 'MULTI_STATEMENT'
+
+
 def test_bridge_reports_missing_script(monkeypatch):
     monkeypatch.setattr(mcp, '_bridge_path', lambda: '')
     out = mcp.call_sqlfill_bridge('scan', {})

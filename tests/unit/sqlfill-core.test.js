@@ -223,3 +223,86 @@ describe('sqlfill public core：错误与边界', () => {
     expect(info.limits.rowsPerLoop).toBe(200)
   })
 })
+
+describe('sqlfill public core：整条 mapper 语句', () => {
+  const mapper = `<select id="pageQuery" resultType="map">
+  select * from t_user
+  <where>
+    <if test="id != null">and id = #{id}</if>
+    <if test="name != null">and name like concat('%', #{name}, '%')</if>
+    <foreach collection="ids" item="x" open="and x in (" close=")" separator=",">#{x}</foreach>
+  </where>
+  order by id
+</select>`
+
+  it('扫描整条语句时剥掉外壳，行号仍对回原文', () => {
+    const result = scan({ mode: 'mybatis', sql: mapper })
+    expect(result.ok).toBe(true)
+    expect(result.statement).toBe('select')
+    // foreach 里的 #{x} 属于循环字段，不算顶层参数；顶层只有 id / name
+    expect(result.params.map((item) => item.name)).toEqual(['id', 'name'])
+    expect(result.conditions.map((item) => item.line)).toEqual([4, 5])
+    expect(result.loops[0].line).toBe(6)
+    expect(result.loops[0].item).toBe('x')
+    expect(result.loops[0].fields).toEqual(['__self'])
+  })
+
+  it('渲染整条语句得到可执行 SQL，不带 XML 残留', () => {
+    const loopKey = scan({ mode: 'mybatis', sql: mapper }).loops[0].key
+    const result = render({
+      mode: 'mybatis',
+      sql: mapper,
+      values: { id: { type: 'number', value: '42' } },
+      rows: { [loopKey]: [{ __self: { type: 'number', value: '1' } }, { __self: { type: 'number', value: '2' } }] },
+    })
+    expect(result.ok).toBe(true)
+    expect(result.statement).toBe('select')
+    expect(result.sql.startsWith('select * from t_user')).toBe(true)
+    expect(result.sql).not.toContain('<')
+    expect(result.sql).toContain('id = 42')
+  })
+
+  it('<insert> / <update> / <delete> / <script> 同样只剥一层', () => {
+    for (const [tag, body] of [
+      ['insert', 'insert into t(a) values (#{a})'],
+      ['update', 'update t set a = #{a} where id = #{id}'],
+      ['delete', 'delete from t where id = #{id}'],
+      ['script', 'select * from t where id = #{id}'],
+    ]) {
+      const sql = `<${tag} id="s">${body}</${tag}>`
+      const result = scan({ mode: 'mybatis', sql })
+      expect(result.ok, tag).toBe(true)
+      expect(result.statement, tag).toBe(tag)
+      expect(result.params.map((item) => item.name), tag).toEqual(tag === 'update' ? ['a', 'id'] : tag === 'insert' ? ['a'] : ['id'])
+    }
+  })
+
+  it('多条语句与残缺外壳分别拒绝，不猜着解析第一条', () => {
+    const multi = scan({ mode: 'mybatis', sql: '<select id="a">select 1</select><select id="b">select 2</select>' })
+    expect(multi.ok).toBe(false)
+    expect(multi.errors[0].code).toBe('MULTI_STATEMENT')
+
+    const broken = scan({ mode: 'mybatis', sql: '<select id="a">select 1' })
+    expect(broken.ok).toBe(false)
+    expect(broken.errors[0].code).toBe('STATEMENT_WRAP_INVALID')
+
+    const trailing = scan({ mode: 'mybatis', sql: '<select id="a">select 1</select> -- 注释' })
+    expect(trailing.ok).toBe(false)
+    expect(trailing.errors[0].code).toBe('STATEMENT_WRAP_INVALID')
+  })
+
+  it('BeetlSQL 与裸片段不受剥壳影响', () => {
+    const beetlSql = `select * from t where 1 = 1
+-- @if(!isEmpty(id)){
+and id = #{id}
+-- @}`
+    const beetl = render({ mode: 'beetlsql', sql: beetlSql, values: { id: { type: 'number', value: '7' } } })
+    expect(beetl.ok).toBe(true)
+    expect(beetl.statement).toBe('')
+    expect(beetl.sql).toContain('id = 7')
+
+    const plain = scan({ mode: 'mybatis', sql: 'select * from t where id = #{id}' })
+    expect(plain.ok).toBe(true)
+    expect(plain.statement).toBe('')
+  })
+})
