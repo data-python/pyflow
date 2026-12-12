@@ -431,6 +431,8 @@ const loadExisting = () => {
 }
 
 const coerce = (spec, raw) => {
+  // 目前 18 个 action 的入参只有 string / enum / object，number 与 boolean
+  // 两个分支还没有真实用例，先留着给后续能力，别当成已验证。
   if (spec.type === 'number' || spec.type === 'integer') {
     const num = Number(raw)
     return Number.isFinite(num) ? num : raw
