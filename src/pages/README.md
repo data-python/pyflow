@@ -59,6 +59,7 @@
 | 1-7 办公媒介 | 1-7 | `17-VideoEdit.vue` | - |
 | 3-3 Web开发 | 3-3 | `33-MybatisSqlFillPage.vue` | `p33_mysql_exec.py`、`p33_sqlfill_store.py` |
 | 3-3 Web开发 | 3-3 | `33-BeetlSqlFillPage.vue` | `p33_mysql_exec.py`、`p33_sqlfill_store.py` |
+| 3-3 Web开发 | 3-3 | `33-HttpRequestDebugPage.vue` | `p33_http_debug.py` |
 | 3-6 云原生 | 3-6 | `36-AliyunOss.vue` | - |
 | 4-5 工程化 | 4-5 | `45-DeployFe.vue` | `p45_deploy_fe_project_utils.py` |
 | 4-5 工程化 | 4-5 | `45-GithubMonitor.vue` | - |

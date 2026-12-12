@@ -206,6 +206,10 @@ export default [
         title: '[3-3]BeetlSQL参数填充',
       },
       {
+        name: 'HttpRequestDebugPage',
+        title: '[3-3]HTTP调试',
+      },
+      {
         name: 'AliyunOss',
         title: '[3-6]阿里云OSS',
       },

@@ -24,9 +24,17 @@ from samples import p17_rename as rename
 from samples import p17_excel_merge as excel_merge
 from samples import p17_md_image as md_image
 from samples import p17_pdf_tools as pdf_tools
+from samples import p33_http_debug as http_debug
 
 
 class ApiSample(ApiBase):
+    def httpRequestStart(self, payload=None):
+        '''action: 发一次请求（headers/body/verify/follow 全在 payload），只回 jobId'''
+        return http_debug.dispatch('start', payload or {})
+    def httpRequestState(self, jobId):
+        return http_debug.state(jobId)
+    def httpRequestCancel(self, jobId):
+        return http_debug.cancel(jobId)
     def pdfOp(self, action, payload=None):
         '''action: estimate / merge / split / rotate / progress / cancel，写盘与校验全在 Python'''
         return pdf_tools.dispatch(action, payload or {})
