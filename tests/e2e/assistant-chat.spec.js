@@ -291,3 +291,75 @@ test('模型调了未注册的工具时只标失败，对话不中断', async ({
   await dialog.getByRole('button', { name: '发送' }).click()
   await expect(dialog.getByText(/第二轮回复：再问一句/u)).toBeVisible({ timeout: 10_000 })
 })
+
+test('手填的 MySQL 连接能存到本机，存完下拉框直接能选', async ({ page }) => {
+  await page.addInitScript(() => {
+    let turn = 0
+    window.__saved = []
+    const stored = []
+    window.pywebview = {
+      api: {
+        aiStatus: async () => ({ ok: true, configured: true }),
+        mysqlProfiles: async () => ({ ok: true, profiles: stored.slice() }),
+        mysqlProfileSave: async (payload) => {
+          window.__saved.push({ ...payload })
+          stored.length = 0
+          stored.push({ id: 'p9', name: 'root@10.0.0.9:3306/demo', host: payload.host, port: 3306, user: payload.user, database: payload.database, hasPassword: true })
+          return { ok: true, id: 'p9', updatedAt: 1 }
+        },
+        mysqlProfileDelete: async () => ({ ok: true }),
+        mysqlExec: async () => ({ ok: false, needConfirm: true, kind: 'write', keyword: 'delete', errorCode: 'NEED_CONFIRM' }),
+        aiChat: async () => {
+          turn += 1
+          if (turn === 1) {
+            return {
+              ok: true,
+              content: '',
+              toolCalls: [{
+                id: 'call_exec',
+                type: 'function',
+                function: {
+                  name: 'sqlfill_exec',
+                  arguments: JSON.stringify({ sql: 'DELETE FROM sys_user WHERE id = 1', purpose: '删掉这个测试用户' }),
+                },
+              }],
+            }
+          }
+          return { ok: true, content: '等你确认。' }
+        },
+      },
+    }
+  })
+
+  await page.goto('/')
+  await page.getByRole('button', { name: '打开助手' }).click()
+  const dialog = page.getByRole('dialog')
+  await expect(dialog).toBeVisible()
+
+  await dialog.getByPlaceholder('输入问题，Enter 发送，Shift+Enter 换行').fill('删掉这个用户')
+  await dialog.getByRole('button', { name: '发送' }).click()
+
+  // 一条连接都没存过：先让人填，存按钮等主机填了才可用
+  await expect(page.getByTestId('exec-bar')).toBeVisible({ timeout: 10_000 })
+  await expect(page.getByTestId('exec-no-profile')).toBeVisible()
+  const save = page.getByTestId('exec-save')
+  await expect(save).toBeDisabled()
+
+  await page.locator('input[aria-label="执行主机"]').fill('10.0.0.9')
+  await page.locator('input[aria-label="执行用户"]').fill('root')
+  await page.locator('input[aria-label="执行密码"]').fill('Boom@Dev2026')
+  await page.locator('input[aria-label="执行数据库"]').fill('demo')
+  await expect(save).toBeEnabled()
+  await save.click()
+
+  await expect(page.getByTestId('exec-save-note')).toContainText('已加密存到本机')
+  await expect(page.getByTestId('exec-profile-select')).toHaveValue('p9')
+  await expect(page.getByTestId('exec-save')).toBeHidden()
+  await expect(page.getByTestId('exec-delete')).toBeVisible()
+
+  const saved = await page.evaluate(() => window.__saved)
+  expect(saved).toHaveLength(1)
+  expect(saved[0].host).toBe('10.0.0.9')
+  expect(saved[0].password).toBe('Boom@Dev2026')
+  expect(saved[0].database).toBe('demo')
+})

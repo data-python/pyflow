@@ -197,6 +197,112 @@ describe('ExecBar 只在需要二次确认时出现', () => {
 })
 
 // 顺手校验：settle 回传的结构能直接被 sqlfillActions 的摘要函数吃下
+describe('连接配置存本机：多套 + 下拉选', () => {
+  it('手填的连接能存下来，存完自动选中它并收起手填表单', async () => {
+    const exec = vi.fn(async () => needConfirm)
+    const saved = { id: 'p9', name: 'root@10.0.0.9:3306/demo', host: '10.0.0.9', port: 3306, user: 'root', database: 'demo', hasPassword: true }
+    let stored = []
+    const save = vi.fn(async (payload) => {
+      stored = [saved]
+      return { ok: true, id: 'p9', updatedAt: 1 }
+    })
+    const wrapper = await open({ sql: 'DELETE FROM t' }, {
+      mysqlProfiles: vi.fn(async () => ({ ok: true, profiles: stored })),
+      mysqlProfileSave: save,
+      mysqlProfileDelete: vi.fn(async () => ({ ok: true })),
+      mysqlExec: exec,
+    })
+
+    // 一条都没有时先让人填，存按钮要等主机填了才亮
+    expect(node('exec-no-profile')).toBeTruthy()
+    expect(button('exec-save').disabled).toBe(true)
+
+    await wrapper.get('input[aria-label="执行主机"]').setValue('10.0.0.9')
+    await wrapper.get('input[aria-label="执行用户"]').setValue('root')
+    await wrapper.get('input[aria-label="执行密码"]').setValue('Boom@Dev2026')
+    await wrapper.get('input[aria-label="执行数据库"]').setValue('demo')
+    await wrapper.get('input[aria-label="执行连接名"]').setValue('')
+
+    button('exec-save').click()
+    await settle()
+
+    expect(save).toHaveBeenCalledTimes(1)
+    expect(save.mock.calls[0][0]).toEqual({
+      name: '', host: '10.0.0.9', port: '3306', user: 'root', password: 'Boom@Dev2026', database: 'demo',
+    })
+    // 存完拉列表并选中新配置：手填表单收起，换成「删除」
+    expect(node('exec-profile-select').value).toBe('p9')
+    expect(node('exec-save')).toBeFalsy()
+    expect(node('exec-delete')).toBeTruthy()
+    expect(node('exec-save-note').textContent).toContain('已加密存到本机')
+    // 存连接不是执行指令，一条 SQL 都不该跑出去（本来没连接，探测都没发生过）
+    expect(exec).not.toHaveBeenCalled()
+  })
+
+  it('保存失败时把后端的原因留在条上，不假装成功', async () => {
+    const wrapper = await open({ sql: 'DELETE FROM t' }, {
+      mysqlProfiles: vi.fn(async () => ({ ok: true, profiles: [] })),
+      mysqlProfileSave: vi.fn(async () => ({ ok: false, error: '主机不能为空' })),
+      mysqlExec: vi.fn(async () => needConfirm),
+    })
+
+    await wrapper.get('input[aria-label="执行主机"]').setValue('bad host')
+    button('exec-save').click()
+    await settle()
+
+    expect(node('exec-save-note').textContent).toContain('主机不能为空')
+    expect(node('exec-save-note').className).toContain('bad')
+    expect(node('exec-profile-select').value).toBe('')
+  })
+
+  it('删除当前连接后接上下一条，没有别的就退回手填', async () => {
+    let stored = [
+      { id: 'p1', name: '本地库', host: 'db.local', port: 3306, user: 'root', database: 'demo', hasPassword: true },
+      { id: 'p2', name: '测试库', host: 'db2.local', port: 3306, user: 'root', database: 'demo2', hasPassword: true },
+    ]
+    const del = vi.fn(async (id) => {
+      stored = stored.filter((item) => item.id !== id)
+      return { ok: true }
+    })
+    const exec = vi.fn(async () => needConfirm)
+    const wrapper = await open({ sql: 'DELETE FROM t' }, {
+      mysqlProfiles: vi.fn(async () => ({ ok: true, profiles: stored })),
+      mysqlProfileDelete: del,
+      mysqlExec: exec,
+    })
+
+    expect(node('exec-profile-select').value).toBe('p1')
+    button('exec-delete').click()
+    await settle()
+
+    expect(del).toHaveBeenCalledWith('p1')
+    expect(node('exec-profile-select').value).toBe('p2')
+    // 删配置不触发执行，得人自己再点「确认执行」
+    expect(exec).toHaveBeenCalledTimes(1)
+
+    button('exec-delete').click()
+    await settle()
+
+    expect(del).toHaveBeenCalledWith('p2')
+    expect(node('exec-profile-select').value).toBe('')
+    expect(node('exec-save')).toBeTruthy()
+    expect(node('exec-no-profile')).toBeTruthy()
+  })
+
+  it('后端没给保存/删除接口时不摆这两个按钮', async () => {
+    await open({ sql: 'DELETE FROM t' }, {
+      mysqlProfiles: vi.fn(async () => ({
+        ok: true,
+        profiles: [{ id: 'p1', name: '本地库', host: 'db.local', port: 3306, user: 'root', database: 'demo', hasPassword: true }],
+      })),
+      mysqlExec: vi.fn(async () => needConfirm),
+    })
+
+    expect(node('exec-save')).toBeFalsy()
+    expect(node('exec-delete')).toBeFalsy()
+  })
+})
+
 describe('ExecBar 与 handler 的契约', () => {
   it('回传结构是 {result, connection}，并带后端字段', async () => {
     const wrapper = await open({}, profilesApi(vi.fn(readOk)))

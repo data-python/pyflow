@@ -149,7 +149,7 @@ const askXxx = (payload) => xxxBridge.ask({ sql: String(payload?.sql || '') })
 
 执行类动作再加一道 `createConfirmGate`（`src/core/confirmGate.js`）：`probe()` 先试、后端回 `needConfirm` 就停在 `confirming`、必须用户点 `accept()` 才跑 `commit()`。**不许失败自动重发确认。**
 
-执行确认不弹框：`ExecBar.vue` 挂在对话气泡下方（`visible` 由 bridge 控制，塞在消息列表和输入框之间），**但只在需要二次确认时才出现**。流程是 `probe()` 先跑一遍（`confirmWrite: false`）：后端回 `ok` 就当没这回事，结果直接回能力回路，气泡下面不留任何条；回 `needConfirm` 才展开确认条，用户点「确认执行」= `accept()` → `commit()`。条上常显「首关键字 X：执行后立即提交，无法回滚」。**`probe()` 绝不许带 `confirmWrite: true`，任何情况下都不许脚本替人点第二次。** 另外 `SELECT … INTO OUTFILE / DUMPFILE` 后端按首关键字会判成读，`ExecBar` 自己拦一道先问，别让它被静默执行。
+执行确认不弹框：`ExecBar.vue` 挂在对话气泡下方（`visible` 由 bridge 控制，塞在消息列表和输入框之间），**但只在需要二次确认时才出现**。流程是 `probe()` 先跑一遍（`confirmWrite: false`）：后端回 `ok` 就当没这回事，结果直接回能力回路，气泡下面不留任何条；回 `needConfirm` 才展开确认条，用户点「确认执行」= `accept()` → `commit()`。条上常显「首关键字 X：执行后立即提交，无法回滚」。**`probe()` 绝不许带 `confirmWrite: true`，任何情况下都不许脚本替人点第二次。** 另外 `SELECT … INTO OUTFILE / DUMPFILE` 后端按首关键字会判成读，`ExecBar` 自己拦一道先问，别让它被静默执行。连接配置不用另造存储：`mysql_conns` 一套表存多条、密码走 `p16_ai_settings` 的主密钥加密，条上手填完点「存为连接」即落库（`mysqlProfileSave`），选中已存连接时按钮变「删除」（`mysqlProfileDelete`）；下拉框只回连接名，不回密码。
 
 ## 6. 挂 MCP（只在动作声明了 mcp 通道时）
 

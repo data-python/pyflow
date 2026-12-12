@@ -19,6 +19,26 @@
         <button type="button" class="execbar__link" data-testid="exec-refresh" @click="loadProfiles">
           {{ loadingProfiles ? '读取中…' : '刷新' }}
         </button>
+        <button
+          v-if="!selectedId"
+          type="button"
+          class="execbar__link"
+          data-testid="exec-save"
+          :disabled="!canSave || saving"
+          @click="saveConn"
+        >
+          {{ saving ? '保存中…' : '存为连接' }}
+        </button>
+        <button
+          v-else-if="canDelete"
+          type="button"
+          class="execbar__link is-danger"
+          data-testid="exec-delete"
+          :disabled="busy || deleting"
+          @click="removeConn"
+        >
+          {{ deleting ? '删除中…' : '删除' }}
+        </button>
       </div>
 
       <div v-if="!selectedId" class="execbar__fields">
@@ -27,11 +47,16 @@
         <label><span>用户</span><input v-model="form.user" class="execbar__input" placeholder="root" aria-label="执行用户" /></label>
         <label><span>密码</span><input v-model="form.password" class="execbar__input" type="password" placeholder="可留空" aria-label="执行密码" /></label>
         <label><span>库</span><input v-model="form.database" class="execbar__input" placeholder="可留空" aria-label="执行数据库" /></label>
+        <label><span>名称</span><input v-model="form.name" class="execbar__input" placeholder="留空自动取名" aria-label="执行连接名" /></label>
       </div>
+      <p class="execbar__hint" data-testid="exec-store-note">
+        连接存在本机 ~/.pyflow/sqlfill.sqlite3，密码用主密钥 AES-256-GCM 加密；列表与下拉框只回连接名，不回密码。
+      </p>
       <p v-if="!profiles.length" class="execbar__hint" data-testid="exec-no-profile">
-        还没有保存的连接：直接填主机就能执行；想存下来，去 SQL 填充结果卡片的「执行」里保存一次。
+        还没有保存的连接：直接填主机就能执行；点「存为连接」存到本机，下次从下拉框直接选。
       </p>
       <p v-else-if="keepPassword" class="execbar__hint">密码沿用已保存的，不回显。</p>
+      <p v-if="saveNote" class="execbar__note-line" :class="saveNote.ok ? 'ok' : 'bad'" data-testid="exec-save-note">{{ saveNote.text }}</p>
 
       <p v-if="confirming" class="execbar__warn" data-testid="exec-confirm-bar">
         首关键字 {{ gate.state.keyword.toUpperCase() }}：执行后立即提交，无法回滚。
@@ -78,10 +103,13 @@ const profiles = ref([])
 const loadingProfiles = ref(false)
 const selectedId = ref('')
 const keepPassword = ref(false)
+const saving = ref(false)
+const deleting = ref(false)
+const saveNote = ref(null)
 const errorText = ref('')
 // hidden：读语句探测时已经跑完，不留痕迹；confirm：等用户点头；error / setup：要人处理
 const bar = ref('hidden')
-const form = reactive({ host: '', port: '3306', user: 'root', password: '', database: '' })
+const form = reactive({ host: '', port: '3306', user: 'root', password: '', database: '', name: '' })
 
 const sqlText = computed(() => String(props.sql || '').trim())
 // 首关键字要跳过行注释与块注释，否则 `-- 备注\nDELETE` 会被当成注释开头的“读”
@@ -118,6 +146,14 @@ const gate = createConfirmGate({
 const busy = computed(() => gate.state.phase === 'running')
 const confirming = computed(() => bar.value === 'confirm' && gate.state.phase === 'confirming')
 const canExec = computed(() => hasApi.value && Boolean(sqlText.value) && Boolean(selectedId.value || form.host.trim()))
+// 只有手填的新连接能存；已有配置走「更新」，这里不掺和，避免把已存密码覆盖成空
+const canSave = computed(() =>
+  hasApi.value
+  && !selectedId.value
+  && Boolean(form.host.trim())
+  && typeof apiOf()?.mysqlProfileSave === 'function',
+)
+const canDelete = computed(() => hasApi.value && Boolean(selectedId.value) && typeof apiOf()?.mysqlProfileDelete === 'function')
 
 const settle = (result) => {
   bar.value = 'hidden'
@@ -146,7 +182,7 @@ const applyProfile = (id) => {
   keepPassword.value = false
   if (!profile) {
     selectedId.value = ''
-    Object.assign(form, { host: '', port: '3306', user: 'root', password: '', database: '' })
+    Object.assign(form, { host: '', port: '3306', user: 'root', password: '', database: '', name: '' })
     return
   }
   selectedId.value = profile.id
@@ -159,6 +195,69 @@ const applyProfile = (id) => {
   })
   keepPassword.value = Boolean(profile.hasPassword)
   localStorage.setItem(LAST_KEY, profile.id)
+}
+
+/** 把手填的连接存到本机：密码由后端用主密钥加密，前端只传明文一次 */
+const saveConn = async () => {
+  if (!canSave.value || saving.value) return
+  saving.value = true
+  saveNote.value = null
+  try {
+    const res = await apiOf().mysqlProfileSave({
+      name: form.name,
+      host: form.host,
+      port: form.port,
+      user: form.user,
+      password: form.password,
+      database: form.database,
+    })
+    if (!res?.ok) {
+      saveNote.value = { ok: false, text: res?.error || '保存失败' }
+      return
+    }
+    await loadProfiles()
+    if (res.id) applyProfile(res.id)
+    saveNote.value = { ok: true, text: '已加密存到本机，下次从下拉框直接选' }
+  } catch (ex) {
+    saveNote.value = { ok: false, text: `保存失败：${ex?.message || ex}` }
+  } finally {
+    saving.value = false
+  }
+}
+
+const removeConn = async () => {
+  const id = selectedId.value
+  if (!id || !canDelete.value || deleting.value) return
+  deleting.value = true
+  saveNote.value = null
+  try {
+    const res = await apiOf().mysqlProfileDelete(id)
+    if (!res?.ok) {
+      saveNote.value = { ok: false, text: res?.error || '删除失败' }
+      return
+    }
+    if (localStorage.getItem(LAST_KEY) === id) localStorage.removeItem(LAST_KEY)
+    gate.reset()
+    errorText.value = ''
+    keepPassword.value = false
+    selectedId.value = ''
+    Object.assign(form, { host: '', port: '3306', user: 'root', password: '', database: '', name: '' })
+    await loadProfiles()
+    // 还有别的连接就接上下一条，没有就退回手填（否则下拉框指着一个已删的 id）。
+    // 这里不重跑探测：删配置不是执行指令，换成哪条连接得让人自己看一眼再点
+    const next = profiles.value[0]
+    if (next) {
+      applyProfile(next.id)
+      bar.value = 'confirm'
+    } else {
+      bar.value = 'setup'
+    }
+    saveNote.value = { ok: true, text: next ? '已删除该连接，已切到下一条' : '已删除该连接' }
+  } catch (ex) {
+    saveNote.value = { ok: false, text: `删除失败：${ex?.message || ex}` }
+  } finally {
+    deleting.value = false
+  }
 }
 
 /** 先探一次：读语句直接跑完收口，后端说需要确认才把条露出来 */
@@ -220,7 +319,9 @@ watch(() => props.visible, async (visible) => {
   bar.value = 'hidden'
   keepPassword.value = false
   selectedId.value = ''
-  Object.assign(form, { host: '', port: '3306', user: 'root', password: '', database: '' })
+  Object.assign(form, { host: '', port: '3306', user: 'root', password: '', database: '', name: '' })
+  saveNote.value = null
+  deleting.value = false
   profiles.value = []
   hasApi.value = typeof apiOf()?.mysqlExec === 'function'
   if (!hasApi.value) {
@@ -311,6 +412,12 @@ watch(() => props.visible, async (visible) => {
   border-radius: 4px;
   cursor: pointer;
 }
+
+.execbar__link.is-danger { color: rgb(var(--danger-6, 245, 63, 63)); }
+
+.execbar__note-line { margin: 0 0 8px; font-size: 12px; line-height: 1.6; }
+.execbar__note-line.ok { color: #1d7a3e; }
+.execbar__note-line.bad { color: rgb(var(--danger-6, 245, 63, 63)); }
 
 .execbar__fields { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 8px; margin-bottom: 8px; }
 .execbar__fields label { display: flex; gap: 4px; align-items: center; color: var(--color-text-3); font-size: 12px; }

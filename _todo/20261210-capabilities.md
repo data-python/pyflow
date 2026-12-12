@@ -667,3 +667,12 @@ Linux 同样通过。Windows 主 exe 回落到 43.4MB，MCP exe 24.4MB。
 - 没有保存的连接时条会直接展开成「手动填连接」状态（主机/端口/用户/密码/库），因为连探测都发不出去；有连接就默认带上次用的（记在 `localStorage` 的 `pyflow.exec.profile`），密码沿用已保存的不回显。
 - 换连接会把探测重来一遍（写语句的探测不落库）；探测失败把错误留在条上允许重试；取消回 `DECLINED`；执行成功条自己收口。
 - 测试：`tests/unit/exec-bar.test.js` 11 条替换原 `exec-dialog.test.js`（含「查询不出现条」「写才出现」「INTO OUTFILE 先问」）；`assistant-chat-tools.test.js` 覆盖「查询不问人」与「写语句探测后才摆条」；e2e `assistant-chat.spec.js` 同口径。
+
+### 连接配置就地存，别让人为了存一条连接跳去别的页（2026-12-12）
+
+存储层没动：`p33_mysql_exec.py` 的 `mysql_conns` 表一套表存多条，密码走 `p16_ai_settings.seal_secret`（AES-256-GCM，主密钥在 `~/.pyflow/settings.key`，Windows 用 DPAPI 包着），`list_profiles` 只回 `hasPassword` 不回密文，库在 `~/.pyflow/sqlfill.sqlite3`。这次只补了 AI 抽屉这一侧：
+
+- 确认条手填状态下多一个「存为连接」：`mysqlProfileSave` 收 `name/host/port/user/password/database`，名字留空由后端按 `user@host:port/db` 生成，存完自动刷新下拉框并选中新配置。
+- 选中已保存的连接时按钮换成「删除」（`mysqlProfileDelete`），删完接上下一条，没别的就退回手填；**删配置不重跑探测**，换到哪条连接得人自己看一眼再点「确认执行」。
+- 条上常驻一行说明：连接存哪、密码怎么加密、列表为什么不回密码。
+- 测试：`exec-bar.test.js` 加 4 条（存成功/存失败/删两条/后端没接口时不摆按钮），e2e 加 1 条走真实界面「填 → 存 → 下拉框能选」。
