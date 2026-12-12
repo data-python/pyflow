@@ -90,12 +90,15 @@ class ApiCore(ApiBase):
         '''
         ops = []
         for cap in capabilities.CAPABILITIES:
+            step_titles = {s.get('id'): s.get('name') for s in cap.get('steps') or []}
             for action in cap.get('actions') or []:
+                step = action.get('step')
                 ops.append({
                     'name': action.get('name'),
                     'capability': cap.get('id'),
                     'capabilityTitle': cap.get('title'),
-                    'step': action.get('step'),
+                    'step': step,
+                    'stepTitle': step_titles.get(step) or step,
                     'requiresUi': bool(action.get('requiresUi')),
                     'channels': list(action.get('channels') or []),
                     'description': action.get('description') or '',

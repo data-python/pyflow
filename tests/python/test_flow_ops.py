@@ -121,3 +121,39 @@ def test_desktop_only_ops_are_marked():
         assert ops[name]['requiresUi'] is True, name
     for name in ('sqlfill_scan', 'sqlfill_render', 'flow_run'):
         assert ops[name]['requiresUi'] is False, name
+
+
+def test_step_title_present():
+    for op in api().flowOps()['ops']:
+        assert op.get('stepTitle'), f'{op["name"]} 缺 stepTitle'
+
+
+def test_step_title_matches_contract_steps():
+    '''stepTitle 必须来自契约的 steps 表，不是随手编的。'''
+    titles = {}
+    for cap in capabilities.CAPABILITIES:
+        for step in cap.get('steps') or []:
+            titles[(cap['id'], step['id'])] = step.get('name')
+    for op in api().flowOps()['ops']:
+        expect = titles.get((op['capability'], op['step']))
+        if expect:
+            assert op['stepTitle'] == expect, op['name']
+
+
+def test_matches_contract_snapshot():
+    '''flowOps 和 mcp/contract.json 得是同一份东西，否则桌面端和 MCP 端会看到两套。'''
+    import json
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[2]
+    snapshot = json.loads((root / 'mcp' / 'contract.json').read_text('utf-8'))
+    ops = {op['name']: op for op in api().flowOps()['ops']}
+    for cap in snapshot['capabilities']:
+        for action in cap.get('actions') or []:
+            op = ops[action['name']]
+            assert op['capability'] == cap['id']
+            assert op['capabilityTitle'] == cap['title']
+            assert op['requiresUi'] == bool(action.get('requiresUi'))
+            assert op['channels'] == list(action.get('channels') or [])
+            assert op['parameters'] == action.get('parameters')
+            assert op['outputs'] == action.get('outputs')

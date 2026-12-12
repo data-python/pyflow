@@ -51,7 +51,7 @@
         <button
           :class="['fl__tab', tab === 'node' ? 'is-on' : '']"
           data-testid="fl-tab-node"
-          @click="tab = 'node'"
+          @click="openNodeTab"
         >
           节点
         </button>
@@ -81,7 +81,7 @@
             <option value="">选一个 action…</option>
             <optgroup v-for="group in opGroups" :key="group.id" :label="group.title">
               <option v-for="op in group.ops" :key="op.name" :value="op.name">
-                {{ op.name }}
+                {{ op.stepTitle }} · {{ op.name }}
               </option>
             </optgroup>
           </select>
@@ -198,7 +198,7 @@
               >
                 <option value="">选输出字段…</option>
                 <option v-for="field in fromFields(name)" :key="field" :value="field">
-                  {{ field }}
+                  {{ field }}（{{ fieldType(name, field) }}）
                 </option>
               </select>
             </div>
@@ -370,6 +370,24 @@ const fromFields = (param) => {
   if (!pick) return []
   const op = ops.value.find((o) => o.name === nodeOpMap.value[pick])
   return op ? Object.keys(op.outputs || {}) : []
+}
+
+const fieldType = (param, field) => {
+  const pick = draft.froms[param]?.node
+  const op = ops.value.find((o) => o.name === nodeOpMap.value[pick])
+  return op?.outputs?.[field]?.type || ''
+}
+
+const nextNodeId = () => {
+  const used = new Set(existingNodes.value.map((n) => n.id))
+  let index = 1
+  while (used.has(`n${index}`)) index += 1
+  return `n${index}`
+}
+
+const openNodeTab = () => {
+  tab.value = 'node'
+  if (!draft.id) draft.id = nextNodeId()
 }
 
 const modeOf = (name) => draft.modes[name] || 'value'
