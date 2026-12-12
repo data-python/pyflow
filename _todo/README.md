@@ -13,7 +13,7 @@
 | [mcp](20261209-mcp.md) | core/MCP 已落地，DeepSeek 待密钥 | sqlfill 纯引擎 MCP 化；headless core + stdio 的 scan/render 两个只读 tool；不接库、不读文件 |
 | [ctx](20261209-ctx.md) | 按需候选 | pywebview 6.2.1 无跨平台原生右键菜单；页面内默认 HTML 菜单，Qt 原生仅 Linux 可选，文件管理器壳扩展单列 |
 | [rn](20261207-rn.md) | 已落地 | 文件批量改名；预览、两阶段执行、两阶段撤销与中断恢复一批闭环 |
-| [md](20261207-md.md) | 优先候选 | 标准 Markdown 行内远程图片本地化；备份、原子改写、失败保留原文 |
+| [md](20261207-md.md) | 已落地 | 标准 Markdown 行内远程图片本地化；内容寻址命名、备份 + 原子改写、失败保留原文、可恢复（pytest 22 + e2e 3） |
 | [iv](20261207-iv.md) | 待样本 | 先收脱敏 XML/PDF 样本，再做已确认 XML 版式 → 去重 → CSV |
 | [pdf](20261207-pdf.md) | 按需候选 | 首批只用已有 pypdf 做合并、按范围拆分、旋转 |
 | [hp](20261207-hp.md) | 按需候选 | HTTP 请求/响应调试；Python 流式限量读取，首批不做历史和环境管理 |

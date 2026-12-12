@@ -128,6 +128,10 @@ export default [
         title: '[1-7]MD显示增强',
       },
       {
+        name: 'MarkdownImageLocalizePage',
+        title: '[1-7]MD图片本地化',
+      },
+      {
         name: 'JSON2CSV',
         title: '[1-7]JSON转CSV',
       },

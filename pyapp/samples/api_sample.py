@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 '''
 FilePath: pyapp/samples/api_sample.py
-Description: 示例方法 —— 48 个功能页的入口，整包可以删掉
+Description: 示例方法 —— 各功能页的入口，整包可以删掉
 
 这里的方法都对应一个具体页面。壳在装配 API 时会尝试导入本模块，
 导入失败就当这层不存在：不是崩溃，是"这份构建没带示例"。
@@ -22,9 +22,13 @@ from samples import p33_mysql_exec as mysql_exec
 from samples import p33_sqlfill_store as sqlfill_store
 from samples import p17_rename as rename
 from samples import p17_excel_merge as excel_merge
+from samples import p17_md_image as md_image
 
 
 class ApiSample(ApiBase):
+    def mdImage(self, action, payload=None):
+        '''action: scan / start / progress / cancel / batches / restore，识别与改写全在 Python'''
+        return md_image.dispatch(action, payload or {})
     def excelMerge(self, action, payload=None):
         '''action: preview / start / status / cancel，规则与校验全在 Python'''
         return excel_merge.dispatch(action, payload or {})

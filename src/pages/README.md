@@ -50,6 +50,7 @@
 | 1-7 办公媒介 | 1-7 | `17-PdfOutline.vue` | `p17_pdf_outline_utils.py` |
 | 1-7 办公媒介 | 1-7 | `17-MdEditor.vue` | - |
 | 1-7 办公媒介 | 1-7 | `17-MdCoolma.vue` | - |
+| 1-7 办公媒介 | 1-7 | `17-MarkdownImageLocalizePage.vue` | `p17_md_image.py` |
 | 1-7 办公媒介 | 1-7 | `17-JSON2CSV.vue` | `p17_convert_json_to_csv_utils.py` |
 | 1-7 办公媒介 | 1-7 | `17-QrCode.vue` | - |
 | 1-7 办公媒介 | 1-7 | `17-TextFilter.vue` | - |
