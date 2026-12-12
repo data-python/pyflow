@@ -8,6 +8,7 @@ Description: 地基方法 —— 删掉 samples 之后这些还必须能调
 桌面能力、存储原语都在这。插件能调的 fs.* 也落在这里。
 '''
 
+import copy
 import getpass
 import os
 import subprocess
@@ -80,6 +81,28 @@ class ApiCore(ApiBase):
     def capabilityMeta(self):
         '''契约自报家门：版本、能力与工具清单、prompt 体积、上限。'''
         return capabilities.contract_meta()
+    def flowOps(self):
+        '''节点库：把契约里每个 action 的入参、出参摊平，给前端建表单用。
+
+        outputs 在契约里是扁平 dict（字段名 -> {type, description}），
+        与 parameters.properties 不同构，前端要分开遍历。
+        整体深拷贝，调用方改返回值不会污染契约。
+        '''
+        ops = []
+        for cap in capabilities.CAPABILITIES:
+            for action in cap.get('actions') or []:
+                ops.append({
+                    'name': action.get('name'),
+                    'capability': cap.get('id'),
+                    'capabilityTitle': cap.get('title'),
+                    'step': action.get('step'),
+                    'requiresUi': bool(action.get('requiresUi')),
+                    'channels': list(action.get('channels') or []),
+                    'description': action.get('description') or '',
+                    'parameters': copy.deepcopy(action.get('parameters') or {}),
+                    'outputs': copy.deepcopy(action.get('outputs') or {}),
+                })
+        return {'ok': True, 'ops': ops}
     def flowCheck(self, flow):
         '''只做静态校验与分层，不执行任何节点。'''
         problems = flow_contract.validate_flow(flow)

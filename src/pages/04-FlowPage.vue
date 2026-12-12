@@ -40,13 +40,186 @@
 
   <div class="fl__work">
     <div class="fl__pane" :style="{ width: leftWidth + 'px' }">
+      <div class="fl__tabs">
+        <button
+          :class="['fl__tab', tab === 'json' ? 'is-on' : '']"
+          data-testid="fl-tab-json"
+          @click="tab = 'json'"
+        >
+          JSON
+        </button>
+        <button
+          :class="['fl__tab', tab === 'node' ? 'is-on' : '']"
+          data-testid="fl-tab-node"
+          @click="tab = 'node'"
+        >
+          节点
+        </button>
+        <span class="fl__count">{{ nodeCount }} 个节点</span>
+      </div>
+
       <textarea
+        v-if="tab === 'json'"
         v-model="text"
         class="fl__editor"
         placeholder="flow JSON 放这里"
         spellcheck="false"
         data-testid="fl-text"
       ></textarea>
+
+      <div v-else class="fl__form">
+        <div class="fl__frow">
+          <span class="fl__label">节点 id</span>
+          <input v-model="draft.id" class="fl__ctl" data-testid="fl-node-id" placeholder="n1" />
+          <span class="fl__label">动作</span>
+          <select
+            v-model="draft.op"
+            class="fl__ctl"
+            data-testid="fl-node-op"
+            @change="onOpChange"
+          >
+            <option value="">选一个 action…</option>
+            <optgroup v-for="group in opGroups" :key="group.id" :label="group.title">
+              <option v-for="op in group.ops" :key="op.name" :value="op.name">
+                {{ op.name }}
+              </option>
+            </optgroup>
+          </select>
+        </div>
+
+        <div class="fl__frow">
+          <span class="fl__label">改已有</span>
+          <select
+            v-model="editingId"
+            class="fl__ctl"
+            data-testid="fl-node-pick"
+            @change="loadExisting"
+          >
+            <option value="">从 flow 里挑一个节点…</option>
+            <option v-for="n in existingNodes" :key="n.id" :value="n.id">
+              {{ n.id }} · {{ n.op }}
+            </option>
+          </select>
+          <Button size="mini" data-testid="fl-node-clear" @click="resetDraft">清空</Button>
+        </div>
+
+        <div v-if="currentOp" class="fl__meta">
+          <Tag v-if="currentOp.requiresUi" color="orange" data-testid="fl-node-ui">
+            桌面专属，flow 里跑不了
+          </Tag>
+          <span class="fl__hint">{{ currentOp.description }}</span>
+        </div>
+
+        <div v-if="currentOp" class="fl__params" data-testid="fl-params">
+          <div
+            v-for="(spec, name) in currentOp.parameters.properties"
+            :key="name"
+            class="fl__param"
+            :data-param="name"
+          >
+            <div class="fl__param-head">
+              <span class="fl__param-name">{{ name }}</span>
+              <span v-if="isRequired(name)" class="fl__req">*</span>
+              <span class="fl__modes">
+                <button
+                  :class="['fl__mode', modeOf(name) === 'value' ? 'is-on' : '']"
+                  :data-testid="`fl-mode-${name}-value`"
+                  @click="setMode(name, 'value')"
+                >
+                  值
+                </button>
+                <button
+                  :class="['fl__mode', modeOf(name) === '$in' ? 'is-on' : '']"
+                  :data-testid="`fl-mode-${name}-in`"
+                  @click="setMode(name, '$in')"
+                >
+                  $in
+                </button>
+                <button
+                  :class="['fl__mode', modeOf(name) === '$from' ? 'is-on' : '']"
+                  :data-testid="`fl-mode-${name}-from`"
+                  @click="setMode(name, '$from')"
+                >
+                  $from
+                </button>
+              </span>
+            </div>
+            <div class="fl__param-desc">{{ spec.description }}</div>
+
+            <template v-if="modeOf(name) === 'value'">
+              <select
+                v-if="spec.enum"
+                v-model="draft.values[name]"
+                class="fl__ctl"
+                :data-testid="`fl-val-${name}`"
+              >
+                <option value="">（未选）</option>
+                <option v-for="opt in spec.enum" :key="opt" :value="opt">{{ opt }}</option>
+              </select>
+              <textarea
+                v-else-if="spec.type === 'object' || spec.type === 'array'"
+                v-model="draft.values[name]"
+                class="fl__ctl fl__ctl--area"
+                :data-testid="`fl-val-${name}`"
+                placeholder="填 JSON"
+                spellcheck="false"
+              ></textarea>
+              <input
+                v-else
+                v-model="draft.values[name]"
+                class="fl__ctl"
+                :data-testid="`fl-val-${name}`"
+              />
+            </template>
+
+            <select
+              v-else-if="modeOf(name) === '$in'"
+              v-model="draft.ins[name]"
+              class="fl__ctl"
+              :data-testid="`fl-in-${name}`"
+            >
+              <option value="">选 flow 输入字段…</option>
+              <option v-for="key in inputKeys" :key="key" :value="key">{{ key }}</option>
+            </select>
+
+            <div v-else class="fl__pair">
+              <select
+                v-model="draft.froms[name].node"
+                class="fl__ctl"
+                :data-testid="`fl-from-${name}`"
+              >
+                <option value="">选上游节点…</option>
+                <option v-for="n in fromNodes" :key="n.id" :value="n.id">{{ n.id }}</option>
+              </select>
+              <select
+                v-model="draft.froms[name].field"
+                class="fl__ctl"
+                :data-testid="`fl-field-${name}`"
+              >
+                <option value="">选输出字段…</option>
+                <option v-for="field in fromFields(name)" :key="field" :value="field">
+                  {{ field }}
+                </option>
+              </select>
+            </div>
+          </div>
+        </div>
+
+        <div class="fl__bar">
+          <Button
+            type="primary"
+            size="small"
+            data-testid="fl-node-insert"
+            :disabled="!draft.op"
+            @click="insertNode"
+          >
+            {{ isEditing ? '更新节点' : '插入节点' }}
+          </Button>
+          <span v-if="draft.op" class="fl__hint">
+            {{ isEditing ? 'id 已存在，点按钮会覆盖它' : '插到 flow 末尾' }}
+          </span>
+        </div>
+      </div>
     </div>
     <div class="fl__handle" data-testid="fl-handle" @mousedown="startDrag"></div>
     <div class="fl__pane fl__pane--grow">
@@ -57,7 +230,7 @@
 </template>
 
 <script setup>
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
 
 const SAMPLE_FLOW = {
   version: '1',
@@ -128,7 +301,203 @@ const refreshList = async () => {
 onMounted(async () => {
   hasApi.value = await waitApi()
   await refreshList()
+  await loadOps()
 })
+
+/* ---------- 节点表单 ---------- */
+
+const tab = ref('json')
+const ops = ref([])
+const editingId = ref('')
+const draft = reactive({
+  id: '',
+  op: '',
+  modes: {},
+  values: {},
+  ins: {},
+  froms: {},
+})
+
+const loadOps = async () => {
+  if (!hasApi.value) return
+  try {
+    const res = await window.pywebview.api.flowOps()
+    ops.value = res?.ok ? res.ops || [] : []
+  } catch {
+    ops.value = []
+  }
+}
+
+const opGroups = computed(() => {
+  const map = new Map()
+  for (const op of ops.value) {
+    if (!map.has(op.capability)) {
+      map.set(op.capability, { id: op.capability, title: op.capabilityTitle, ops: [] })
+    }
+    map.get(op.capability).ops.push(op)
+  }
+  return [...map.values()]
+})
+
+const currentOp = computed(() => ops.value.find((o) => o.name === draft.op) || null)
+
+const nodeCount = computed(() => {
+  const flow = flowParsed.value
+  return flow.ok ? (flow.value?.nodes || []).length : 0
+})
+
+const existingNodes = computed(() => {
+  const flow = flowParsed.value
+  return flow.ok ? flow.value?.nodes || [] : []
+})
+
+const inputKeys = computed(() => {
+  const flow = flowParsed.value
+  if (!flow.ok) return []
+  return Object.keys(flow.value?.inputs?.properties || {})
+})
+
+const fromNodes = computed(() => existingNodes.value.filter((n) => n.id !== draft.id))
+
+const nodeOpMap = computed(() => {
+  const map = {}
+  for (const node of existingNodes.value) map[node.id] = node.op
+  return map
+})
+
+const fromFields = (param) => {
+  const pick = draft.froms[param]?.node
+  if (!pick) return []
+  const op = ops.value.find((o) => o.name === nodeOpMap.value[pick])
+  return op ? Object.keys(op.outputs || {}) : []
+}
+
+const modeOf = (name) => draft.modes[name] || 'value'
+
+const setMode = (name, mode) => {
+  draft.modes[name] = mode
+  if (mode === '$from' && !draft.froms[name]) draft.froms[name] = { node: '', field: '' }
+}
+
+const isRequired = (name) => (currentOp.value?.parameters.required || []).includes(name)
+
+const isEditing = computed(
+  () => !!draft.id && existingNodes.value.some((n) => n.id === draft.id),
+)
+
+const onOpChange = () => {
+  draft.modes = {}
+  draft.values = {}
+  draft.ins = {}
+  draft.froms = {}
+}
+
+const resetDraft = () => {
+  draft.id = ''
+  draft.op = ''
+  draft.modes = {}
+  draft.values = {}
+  draft.ins = {}
+  draft.froms = {}
+  editingId.value = ''
+}
+
+const loadExisting = () => {
+  const flow = flowParsed.value
+  if (!flow.ok || !editingId.value) return
+  const node = (flow.value.nodes || []).find((n) => n.id === editingId.value)
+  if (!node) return
+  draft.id = node.id
+  draft.op = node.op
+  draft.modes = {}
+  draft.values = {}
+  draft.ins = {}
+  draft.froms = {}
+  for (const [name, value] of Object.entries(node.args || {})) {
+    if (value && typeof value === 'object' && '$in' in value) {
+      draft.modes[name] = '$in'
+      draft.ins[name] = value.$in
+    } else if (value && typeof value === 'object' && '$from' in value) {
+      draft.modes[name] = '$from'
+      const [head, ...rest] = String(value.$from).split('.')
+      draft.froms[name] = { node: head, field: rest.join('.') }
+    } else {
+      draft.modes[name] = 'value'
+      draft.values[name] =
+        value && typeof value === 'object' ? JSON.stringify(value) : String(value)
+    }
+  }
+  info.value = { text: `已载入节点 · ${node.id}`, color: 'blue' }
+}
+
+const coerce = (spec, raw) => {
+  if (spec.type === 'number' || spec.type === 'integer') {
+    const num = Number(raw)
+    return Number.isFinite(num) ? num : raw
+  }
+  if (spec.type === 'boolean') return raw === true || raw === 'true'
+  if (spec.type === 'object' || spec.type === 'array') {
+    try {
+      return JSON.parse(raw)
+    } catch {
+      return raw
+    }
+  }
+  return raw
+}
+
+const insertNode = () => {
+  error.value = ''
+  info.value = null
+  const flow = flowParsed.value
+  if (!flow.ok) {
+    error.value = `flow 不是合法 JSON：${flow.error}`
+    return
+  }
+  const id = (draft.id || '').trim()
+  if (!id) {
+    error.value = '节点 id 不能为空'
+    return
+  }
+  if (!/^[a-z][a-z0-9_]*$/.test(id)) {
+    error.value = '节点 id 只能小写字母开头，后接字母、数字或下划线'
+    return
+  }
+  if (!currentOp.value) {
+    error.value = '先选一个 action'
+    return
+  }
+  const specs = currentOp.value.parameters.properties || {}
+  const args = {}
+  for (const name of Object.keys(specs)) {
+    const mode = modeOf(name)
+    if (mode === 'value') {
+      const raw = draft.values[name]
+      if (raw === '' || raw === undefined || raw === null) continue
+      args[name] = coerce(specs[name] || {}, raw)
+    } else if (mode === '$in') {
+      if (draft.ins[name]) args[name] = { $in: draft.ins[name] }
+    } else {
+      const from = draft.froms[name] || {}
+      if (from.node && from.field) args[name] = { $from: `${from.node}.${from.field}` }
+    }
+  }
+  const missing = (currentOp.value.parameters.required || []).filter((name) => !(name in args))
+  if (missing.length) {
+    error.value = `必填参数没给：${missing.join('、')}`
+    return
+  }
+  const next = JSON.parse(JSON.stringify(flow.value))
+  next.nodes = next.nodes || []
+  const node = { id, op: currentOp.value.name, args }
+  const index = next.nodes.findIndex((n) => n.id === id)
+  if (index >= 0) next.nodes[index] = node
+  else next.nodes.push(node)
+  text.value = JSON.stringify(next, null, 2)
+  setResult({ saved: index >= 0 ? 'updated' : 'inserted', node })
+  info.value = { text: `已${index >= 0 ? '更新' : '插入'} · ${id}`, color: 'green' }
+  resetDraft()
+}
 
 const setResult = (value) => {
   resultText.value = JSON.stringify(value, null, 2)
@@ -345,6 +714,133 @@ onBeforeUnmount(() => {
   min-width: 0;
 }
 .fl__pane--grow {
+  flex: 1;
+}
+.fl__tabs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--color-border-2);
+  background: var(--color-fill-1);
+}
+.fl__tab {
+  padding: 4px 12px;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  font-size: 12px;
+  color: var(--color-text-2);
+  cursor: pointer;
+}
+.fl__tab.is-on {
+  background: rgb(var(--primary-6));
+  color: #fff;
+}
+.fl__count {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--color-text-3);
+}
+.fl__form {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px;
+  overflow: auto;
+}
+.fl__frow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.fl__ctl {
+  height: 28px;
+  min-width: 0;
+  padding: 0 6px;
+  border: 1px solid var(--color-border-2);
+  border-radius: 4px;
+  background: var(--color-bg-2);
+  font-size: 12px;
+  outline: none;
+}
+.fl__ctl--area {
+  height: 56px;
+  padding: 4px 6px;
+  font-family: var(--font-mono, monospace);
+  resize: vertical;
+}
+.fl__meta {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 6px 8px;
+  border-radius: 4px;
+  background: var(--color-fill-1);
+}
+.fl__hint {
+  font-size: 12px;
+  color: var(--color-text-3);
+  line-height: 1.5;
+}
+.fl__params {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.fl__param {
+  padding: 8px;
+  border: 1px solid var(--color-border-2);
+  border-radius: 4px;
+}
+.fl__param-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.fl__param-name {
+  font-family: var(--font-mono, monospace);
+  font-size: 12px;
+  font-weight: 600;
+}
+.fl__req {
+  color: rgb(var(--danger-6));
+  font-size: 12px;
+}
+.fl__modes {
+  margin-left: auto;
+  display: flex;
+  gap: 2px;
+}
+.fl__mode {
+  padding: 2px 8px;
+  border: 1px solid var(--color-border-2);
+  border-radius: 3px;
+  background: transparent;
+  font-size: 11px;
+  color: var(--color-text-2);
+  cursor: pointer;
+}
+.fl__mode.is-on {
+  border-color: rgb(var(--primary-6));
+  color: rgb(var(--primary-6));
+  background: var(--color-primary-light-1);
+}
+.fl__param-desc {
+  margin: 4px 0 6px;
+  font-size: 11px;
+  color: var(--color-text-3);
+  line-height: 1.5;
+}
+.fl__param .fl__ctl {
+  width: 100%;
+}
+.fl__pair {
+  display: flex;
+  gap: 6px;
+}
+.fl__pair .fl__ctl {
   flex: 1;
 }
 .fl__editor {
