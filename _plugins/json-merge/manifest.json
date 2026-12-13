@@ -1,0 +1,9 @@
+{
+  "id": "json-merge",
+  "name": "JSON 合并",
+  "version": "0.1.0",
+  "description": "挑几个 JSON 文件拼成一个数组。读文件和落盘都问壳要路径，插件只经手字符串。",
+  "trust": "official",
+  "capabilities": ["fs.pickFiles", "fs.readFile", "fs.saveFile", "fs.writeFile"],
+  "minShell": "20261210"
+}

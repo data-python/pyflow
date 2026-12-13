@@ -1,0 +1,42 @@
+# pyflow Python 依赖（Python 3.11+，3.14.7 已验证）
+pywebview==6.2.1
+pyinstaller==6.22.3
+tinyaes==1.1.2
+# PyPDF2 已停止维护，改用 pypdf
+pypdf==7.2.0
+removebg==0.4
+beautifulsoup4==4.15.0
+requests==2.34.2
+# 设置页 API key 落 SQLite 前的 AES-256-GCM 加密
+cryptography==51.0.1
+paramiko==5.1.0
+Pillow==13.0.0
+gne==0.4.3
+tinydb==4.9.0
+# 同表头 XLSX 纵向汇总（office.md B1）唯一新增依赖；不引 pandas
+openpyxl==3.1.5
+# SQL 挖空填充页「执行」链路：纯 Python 驱动，无 C 扩展，PyInstaller 友好；
+# MySQL 8 的 caching_sha2_password 认证依赖上面的 cryptography
+pymysql==1.2.4
+
+# MCP 服务（pyapp/p30_mcp.py）：官方 Python SDK，stdio 传输。
+# 2.x 是当前稳定线，FastMCP 在 2.x 里改名为 MCPServer；这里用的是低层 Server，
+# 因为工具 schema 必须原样来自 capabilities.py，不能由函数签名反推。
+mcp==2.3.0
+
+# Linux 侧 pywebview 只有 GTK / Qt 两个后端，GTK 要系统 PyGObject（CI 装不干净），
+# 所以固定走 Qt，这三个包只在 Linux 装，Windows 用系统 WebView2、mac 用 pyobjc。
+#
+# 绑定必须是 PySide6，不能用 PyQt5：PyQt 只有 GPLv3 或 Riverbank 商业授权，没有 LGPL，
+# 打进二进制就是整包传染 GPL。PySide6 是 Qt 官方的 LGPLv3 绑定（QtWebEngine 的 Qt 部分
+# 同样可选 LGPLv3），闭源分发只要动态链接 + 附 LGPL 声明即可。
+# 装 Essentials + WebEngine 两个轮子，不装全量 PySide6 元包；注意 WebEngine 的元数据仍硬依赖
+# PySide6_Addons（PySide6/__init__.py 就在 Addons 里，剥掉它 qtpy 直接认不出绑定），
+# 所以 Addons 会一并装上。PyInstaller 只收实际 import 到的模块，Addons 里没用到的不进产物。
+PySide6-Essentials==6.12.1; sys_platform == "linux"
+PySide6-WebEngine==6.12.1.140; sys_platform == "linux"
+qtpy==2.4.3; sys_platform == "linux"
+
+# handright 不在这里：它的元数据还钉着 pillow<11，和上面的 Pillow 13 冲突，
+# 单独用 requirements-handright.txt + --no-deps 安装（见 README）
+# cup 依赖 netifaces（新 Python 无轮子、需本地编译），项目内也没 import，已移除

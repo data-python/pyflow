@@ -1,0 +1,4 @@
+# 开发 / 测试依赖：应用运行与打包都用不到，不进 pyinstaller 收集范围
+pytest==9.2.0
+pytest-cov==7.1.0
+pytest-mock==3.17.0

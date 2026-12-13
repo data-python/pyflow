@@ -1,0 +1,9 @@
+{
+  "id": "raw-echo",
+  "name": "通道自检",
+  "version": "0.1.0",
+  "description": "验证裸 iframe 通道：能力调用能不能出去、拒绝码能不能回来。",
+  "trust": "community",
+  "capabilities": ["app.info", "app.capabilities"],
+  "minShell": "20261210"
+}
